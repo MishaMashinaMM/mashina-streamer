@@ -19,6 +19,7 @@
 #define KEY_FX 256u
 #define KEY_LFO 512u
 #define KEY_REC 1024u
+#define KEY_EDIT 2048u
 static volatile unsigned led_dim_us=3;
 static void pa_level(unsigned pin,int high){if(high)PA(0)|=1u<<pin;else PA(0)&=~(1u<<pin);}
 static void key_init(void){
@@ -72,6 +73,7 @@ static unsigned keys_scan(unsigned *enc,unsigned k[6],unsigned scan_knobs,unsign
         if(a[2]&(1u<<5))keys|=KEY_ENV;
         if(a[5]&(1u<<5))keys|=KEY_SAVE;
         if(a[8]&(1u<<6))keys|=KEY_GLO;
+        if(a[9]&(1u<<6))keys|=KEY_EDIT;
         if(a[6]&(1u<<5))keys|=KEY_FX;
         if(a[0]&(1u<<5))keys|=KEY_LFO;
         if(a[7]&(1u<<6))keys|=KEY_REC;

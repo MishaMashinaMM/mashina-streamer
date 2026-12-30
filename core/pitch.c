@@ -50,6 +50,16 @@ int pv_prepare(pv_player *p,unsigned t,mf_volume *v,const mf_entry *e,
     p->track[t]=(pv_track){.sample=i,.root=root,.channel=channel,.rate=p->sample[i].rate,.min_buffered=UINT32_MAX};
     p->mask|=1u<<t;return 0;
 }
+int pv_prepare_region(pv_player *p,mf_volume *v,const mf_entry *e,pv_memory *memory,uint32_t start,uint32_t end){
+    if(p->samples||p->multi_samples||p->mask||bind(p,v,memory))return -1;
+    pv_sample *s=&p->sample[0];
+    if(read_source(s,v,e)||start>=end||end>s->samples)return -1;
+    s->data_offset+=2u*start;s->samples=end-start;
+    if(cache_source(p,s,0,PV_PAGE,1))return -1;
+    p->samples=1;p->arena_used=PV_PAGE;
+    p->track[0]=(pv_track){.sample=0,.root=60,.channel=0,.rate=s->rate,.min_buffered=UINT32_MAX};
+    p->mask=1;return 0;
+}
 int pv_note_number(const char *name){
     unsigned n=0;while(name[n])n++;
     if(n<7||name[n-4]!='.'||(name[n-3]!='W'&&name[n-3]!='w')||

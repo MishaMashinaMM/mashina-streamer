@@ -53,6 +53,7 @@ assignments until USB remount or reboot, or persist all of them together with SA
   K3 selects the whole bank (default first), and K4 browses its WAVs; K1 displays
   the selected file's suffix note read-only. File lists wrap both directions.
 - **PLAY on SEL or ENV assignment**: preview selected WAV at original speed.
+- **EDIT**: choose a WAV in SEL (or ENV), then press EDIT. K1/K2 set start/end, K3 zooms and K4 scrolls the waveform. Broad views are labeled approximate; zoom in for exact peaks and one-frame adjustment. PLAY auditions only the selected region; SEL returns to browsing. This initial editor is read-only: markers are temporary and no WAV or project is modified.
   PLAY again stops; EOF stops automatically. Preview temporarily pauses MIDI playback and restores it automatically.
 - **MASTER (physical volume knob)**: live output level, including previews. SELECT changes HOME/GLO/FX pages, stopping at the first and last page (no wrapping), never volume. HOME settings are independent of projects.
 

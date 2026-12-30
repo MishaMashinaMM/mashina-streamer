@@ -77,6 +77,8 @@ typedef struct {
    multi attacks and arm. All these operations are foreground only. */
 int pv_prepare(pv_player *p,unsigned track,mf_volume *v,const mf_entry *e,
                pv_memory *memory,unsigned root,unsigned channel);
+/* Exclusive one-source preview; bounds are PCM frames [start,end). */
+int pv_prepare_region(pv_player *p,mf_volume *v,const mf_entry *e,pv_memory *memory,uint32_t start,uint32_t end);
 int pv_prepare_multi(pv_player *p,unsigned track,mf_volume *v,uint32_t instrument,
                      pv_memory *memory,unsigned channel);
 /* MAP assignments are exact notes, independent of source filenames. */

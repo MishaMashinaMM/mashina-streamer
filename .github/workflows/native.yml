@@ -17,13 +17,13 @@ jobs:
         run: |
           set -e
           for flags in "-O2" "-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"; do
-            for t in pitch multisample project effects macros usb_perf record usb_host; do
+            for t in pitch multisample project effects macros usb_perf record usb_host sample_edit; do
               cc -std=c11 $flags -Wall -Wextra -Werror -Icore core/*.c tests/test_$t.c -o /tmp/streamer-$t
               /tmp/streamer-$t
             done
             cc -std=c11 $flags -Wall -Wextra -Werror -Ifirmware tests/test_encoder.c -o /tmp/streamer-encoder
             /tmp/streamer-encoder
-            cc -std=c11 $flags -Wall -Wextra -Werror -Ifirmware tests/test_display.c -o /tmp/streamer-display
+            cc -std=c11 $flags -Wall -Wextra -Werror -Ifirmware -Icore tests/test_display.c core/sample_edit.c -o /tmp/streamer-display
             /tmp/streamer-display
             cc -std=c11 $flags -Wall -Wextra -Werror -Ifirmware tests/test_panel_led.c -o /tmp/streamer-panel-led
             /tmp/streamer-panel-led

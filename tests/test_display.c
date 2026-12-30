@@ -26,6 +26,7 @@ static unsigned yields;
 #include "text.h"
 #include "mixer_ui.h"
 #include "record_ui.h"
+#include "edit_ui.h"
 static void reset_counts(void){transfers=area=yields=0;}
 static void save_name(const char *name,const char *cursor){
     textline(31,"SAVE CURRENT: UNSAVED",0x5e9f,1);
@@ -212,6 +213,23 @@ int main(void){
         for(unsigned i=n-1;i>0;i--)assert(ui_page_turn(&p,-1,n)&&p==i-1);
         assert(!ui_page_turn(&p,-127,n)&&p==0);
     }
+    /* EDIT waveform state shares only unused text slots, survives a view
+       reset, and updates only the affected marker columns. */
+    ui_edit_mode_set(1);
+    mw_wav w={44,22400,44100,1,16};assert(!se_init(&editor,&w));
+    assert(ui_begin_view(&view,ui_view_key(EDIT,0)));
+    assert(editor.valid&&editor.end==11200);
+    for(unsigned c=0;c<SE_COLS;c++){editor.peak[c][0]=-50;editor.peak[c][1]=70;}
+    ui_edit_wave(&editor);
+    reset_counts();ui_edit_wave(&editor);assert(!transfers);
+    assert(se_marker(&editor,0,1));
+    reset_counts();ui_edit_wave(&editor);
+    assert(transfers&&min_x==EDIT_X&&max_x==EDIT_X+4&&min_y==EDIT_Y&&max_y==EDIT_Y+EDIT_H);
+    assert(fb[EDIT_Y][EDIT_X+2]==pixel_swap(0xffe0));
+    reset_counts();ui_edit_wave(&editor);assert(!transfers);
+    assert(se_zoom(&editor,1));reset_counts();ui_edit_wave(&editor);
+    assert(area==SE_COLS*2u*EDIT_H&&min_y==EDIT_Y&&max_y==EDIT_Y+EDIT_H);
+    ui_edit_mode_set(0);
     /* Actual REC live-field helpers: zero transfers while unchanged; meter
        segment and duration digit edits are small and yield after each stripe. */
     assert(ui_begin_view(&view,ui_view_key(REC,0)));

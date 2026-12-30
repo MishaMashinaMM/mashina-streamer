@@ -29,20 +29,35 @@ static unsigned glyph(char c){if(c>='A'&&c<='Z')return (unsigned)(c-'A');if(c>='
 #ifndef UI_TRANSFER_YIELD
 #define UI_TRANSFER_YIELD() ((void)0)
 #endif
+#include "../core/sample_edit.h"
 #define UI_LINES 20u
+#define UI_EDIT_LINES 14u
 #define UI_BOXES 7u
 typedef struct {uint16_t fg,bg;uint8_t x,y,w,scale,anchor;uint8_t cells[40];} ui_line;
 typedef struct {uint8_t x,y,w,h;uint16_t color;} ui_box;
-static ui_line ui_lines[UI_LINES];
+/* EDIT needs fewer retained text fields. Reuse the unused text-cache
+   slots for its waveform and markers, not any live audio-stream pages. */
+static union {
+    ui_line normal[UI_LINES];
+    struct {ui_line lines[UI_EDIT_LINES];se_edit editor;} edit;
+} ui_cache;
+_Static_assert(sizeof ui_cache==sizeof(ui_line)*UI_LINES,"editor must not enlarge UI cache");
+static unsigned ui_edit_mode;
+#define ui_lines (ui_edit_mode?ui_cache.edit.lines:ui_cache.normal)
+#define editor (ui_cache.edit.editor)
+static unsigned ui_line_count(void){return ui_edit_mode?UI_EDIT_LINES:UI_LINES;}
+static void ui_edit_mode_set(unsigned on){
+    if(ui_edit_mode!=on){memset(&ui_cache,0,sizeof ui_cache);ui_edit_mode=on;}
+}
 static ui_box ui_boxes[UI_BOXES];
 static unsigned ui_box_count,ui_evict;
 static uint16_t rowpixels[240*8] __attribute__((aligned(4)));
 static void ui_cache_reset(void){
-    memset(ui_lines,0,sizeof ui_lines);ui_box_count=ui_evict=0;
+    memset(ui_lines,0,ui_line_count()*sizeof(ui_line));ui_box_count=ui_evict=0;
 }
 /* Called when a non-text operation clears a region. */
 static void ui_text_invalidate(unsigned y,unsigned h){
-    for(unsigned i=0;i<UI_LINES;i++){
+    for(unsigned i=0;i<ui_line_count();i++){
         ui_line *l=&ui_lines[i];
         if(l->scale&&l->y<y+h&&y<(unsigned)l->y+8u*l->scale)l->scale=0;
     }
@@ -110,11 +125,11 @@ static void text_region(unsigned x,unsigned y,unsigned w,const char *s,uint16_t 
     unsigned anchor=centered&&len?(w-(len*6u-1u)*scale)/2u:0;
     unsigned origin=x+anchor;
     ui_line *l=0,*free_slot=0;
-    for(unsigned i=0;i<UI_LINES;i++){
+    for(unsigned i=0;i<ui_line_count();i++){
         if(ui_lines[i].scale&&ui_lines[i].x==x&&ui_lines[i].y==y&&ui_lines[i].w==w){l=&ui_lines[i];break;}
         if(!ui_lines[i].scale&&!free_slot)free_slot=&ui_lines[i];
     }
-    if(!l)l=free_slot?free_slot:&ui_lines[ui_evict++%UI_LINES];
+    if(!l)l=free_slot?free_slot:&ui_lines[ui_evict++%ui_line_count()];
     unsigned all=l->scale!=scale||l->x!=x||l->y!=y||l->w!=w||l->fg!=color||l->bg!=bg||l->anchor!=anchor;
     if(all)draw_cells(x,y,w,origin,cells,0,len,color,bg,scale);
     else for(unsigned j=0;j<n;){

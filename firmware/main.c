@@ -16,6 +16,7 @@ static void ui_stream_yield(void);
 #include "text.h"
 #include "record_ui.h"
 #include "mixer_ui.h"
+#include "edit_ui.h"
 #include "keys.h"
 #include "encoder.h"
 #include "fm1_adc.h"
@@ -286,6 +287,7 @@ static void disconnect(const char *why){
     close_gate();playing=buffering=pending_stop=mounted=preview=auto_pending=prepared_mask=0;player.mask=0;
     perf_ready=perf_live=0;perf_live_stats=(up_stats){0};perf_live_result=(up_result){0};
     memset(&catalog,0,sizeof catalog);memset(&folders,0,sizeof folders);memset(&files,0,sizeof files);
+    if(screen==EDIT){editor.valid=0;editor.plot_dirty=1;}
     reset_tracks();project_eq=(fx_eq){0};cc_defaults(&macros);cc_rt=(cc_runtime){0};rec_wait=rec_delete=rec_pick=0;cc_rd=cc_wr;project_name[0]=0;save_confirm=0;if(save_done){save_done=0;ui_clear(186,54);}fm1_usb_host_off();status=why;dirty=1;
 }
 static void mount_usb(void){
@@ -399,11 +401,43 @@ static void map_assign_selected(void){
 static void dismiss_save_result(void){
     if(save_done){save_done=0;ui_clear(186,54);dirty=1;}
 }
+static int edit_scan(void){
+    const mf_entry *entry=st_selected(&files);mf_file f;
+    if(!entry||mf_open(&vol,&f,entry))return -1;
+    unsigned paused=suspend_performance();
+    status="READING WAVEFORM";probe_status(status);
+    int rc=se_scan(&editor,mf_read_at,&f);
+    if(rc<0){
+        if(sie_fault||vol.errors)return -1;
+        editor.valid=0;editor.plot_dirty=1;status="WAVEFORM READ ERROR";
+    }else status="TRIM PREVIEW ONLY";
+    resume_performance(paused);dirty=1;return 0;
+}
+static int edit_open(void){
+    const mf_entry *entry=st_selected(&files);mf_file f;mw_wav w;
+    if(!mounted||!entry){status="SELECT WAV IN SEL";return 0;}
+    unsigned paused=suspend_performance();
+    int rc=mf_open(&vol,&f,entry)||mw_parse(mf_read_at,&f,entry->size,&w)||se_init(&editor,&w);
+    if(rc){
+        if(sie_fault||vol.errors)return -1;
+        editor.valid=0;editor.plot_dirty=1;status="INVALID WAV";
+    }else rc=edit_scan();
+    resume_performance(paused);return rc;
+}
 static int enter_screen(unsigned s){
+    if(s==EDIT&&screen==EDIT)return 0;
+    unsigned old_screen=screen,return_sel=screen==EDIT&&editor.valid;
     play_events=0; /* Do not apply a pending PLAY to a different page. */
     if(preview)request_prepare();
     dismiss_save_result();if(s!=LFO){rec_delete=0;if(rec_wait==1||(rec_wait==2&&s!=FX&&s!=GLO))rec_wait=0;}screen=s;calibration=about=hold_armed=0;
-    panel_page_led=LED_BIT(s==HOME?LED_HOME:s==SEL?LED_SEL:s==ENV?LED_ENV:s==GLO?LED_GLO:s==FX?LED_FX:s==LFO?LED_LFO:s==REC?LED_REC:LED_SAVE);dirty=1;
+    ui_edit_mode_set(s==EDIT);
+    panel_page_led=LED_BIT(s==HOME?LED_HOME:s==SEL?LED_SEL:s==ENV?LED_ENV:s==GLO?LED_GLO:s==FX?LED_FX:s==LFO?LED_LFO:s==REC?LED_REC:s==EDIT?LED_EDIT:LED_SAVE);dirty=1;
+    if(s==EDIT){
+        editor.plot_dirty=1;
+        if(old_screen!=SEL&&old_screen!=ENV){status="SELECT WAV IN SEL";return 0;}
+        return edit_open();
+    }
+    if(s==SEL&&return_sel&&mounted){status="READY";return 0;}
     if(s==LFO||s==HOME||s==FX||(s==GLO&&rec_wait==2&&!mounted))return 0;
     if(!mounted)mount_usb();
     if(s==REC){
@@ -645,6 +679,17 @@ static int knob_service(void){
     if(screen==GLO){glo_knobs(k);return 0;}
     if(screen==FX){effect_knobs(k);return 0;}
     if(screen==LFO){rec_knobs(k);return 0;}
+    if(screen==EDIT){
+        if(!editor.valid)return 0;
+        uint32_t v=editor.view,span=editor.span,start=editor.start,end=editor.end;
+        (void)se_marker(&editor,0,k[0]);(void)se_marker(&editor,1,k[1]);
+        (void)se_zoom(&editor,k[2]);(void)se_scroll(&editor,k[3]);
+        if(v==editor.view&&span==editor.span&&start==editor.start&&end==editor.end)return 0;
+        if(preview)request_prepare();
+        dirty=1;
+        if(v!=editor.view||span!=editor.span)return edit_scan();
+        return 0;
+    }
     if(screen==REC){
         unsigned r=clamped(record_rate,k[0],2),g=clamped(record_gain,5*k[1],200);
         if(r!=record_rate||g!=record_gain){record_rate=r;record_gain=g;dirty=1;}
@@ -864,7 +909,8 @@ static void start_audio(unsigned audition){
     if(screen!=SAVE){status=audition?"PREPARING PREVIEW":"CACHING ATTACKS";probe_status(status);}
     memset(&player,0,sizeof player);vol.max_read_ticks=vol.reads=vol.errors=0;
     unsigned failed=active_slot;int rc;
-    if(audition)rc=pv_prepare(&player,0,&vol,e,&memory,60,0);
+    if(audition&&screen==EDIT)rc=pv_prepare_region(&player,&vol,e,&memory,editor.start,editor.end);
+    else if(audition)rc=pv_prepare(&player,0,&vol,e,&memory,60,0);
     else rc=st_prepare(&player,&vol,&memory,tracks,&failed);
     if(rc||pending_stop){prepare_failed(failed,rc);preview=0;if(audition&&mounted)request_prepare();return;}
     pv_arm(&player,&memory);prepared_mask=audition?0:player.mask;gate_mask=0;
@@ -883,6 +929,10 @@ static void play_action(void){
     if(screen==REC)return;
     if(screen==GLO&&glo_page==3){perf_toggle();return;}
     if(screen==SAVE){project_action();return;}
+    if(screen==EDIT){
+        if(editor.valid&&mounted)start_audio(1);
+        return;
+    }
     if(screen==SEL||screen==ENV){
         if(preview){request_prepare();return;}
         if(!mounted){mount_usb();if(mounted&&enter_screen(screen))disconnect("DIRECTORY ERROR");return;}
@@ -906,6 +956,7 @@ static void ui_status(void){
     char s[40]={0};unsigned n=0;
     if(screen==SAVE&&save_done)return;
     if(screen==REC){textline(226,record_status,record_active?GREEN:WHITE,1);return;}
+    if(screen==EDIT){textline(226,preview?"PREVIEW PLAYING":editor.valid?"TRIM PREVIEW ONLY":status,preview?GREEN:WHITE,1);return;}
     if(playing&&!preview&&screen!=SAVE){
         unsigned u=0;for(unsigned i=0;i<PV_TRACKS;i++)u+=player.track[i].underruns;
         uint32_t last=midi_last_note;
@@ -957,7 +1008,7 @@ static void ui_browser(void){
         else if(!j)str_add(s,&n,category?"  NO WAV FILES":"  OFF");
         text_region(6,103+j*13,228,s,j==files.selected&&j<files.count?WHITE:BLUE,j==files.selected&&j<files.count?BG:0,1,0);
     }
-    textline(207,screen==SEL?"PLAY: PREVIEW":"PLAY: PREVIEW | PRESET: TYPE",WHITE,1);
+    textline(207,screen==SEL?"PLAY: PREVIEW | EDIT: TRIM":"PLAY: PREVIEW | PRESET: TYPE",WHITE,1);
     textline(216,screen==ENV&&t->mode==ST_MAP?"OCT+: ASSIGN | ENV: RECALL":"",BLUE,1);
 }
 static void ui_save(void){
@@ -1184,12 +1235,47 @@ static void ui_glo(void){
     }
     textline(213,rec_wait==2?"TURN TARGET KNOB TO LEARN":"PLAY: PANIC | PRESET: TRK | SELECT: PAGE",BLUE,1);
 }
+static void edit_time(char s[40],uint32_t frames,uint32_t rate){
+    unsigned n=0;s[0]=0;
+    if(!rate){num_add(s,&n,frames);str_add(s,&n," F");return;}
+    num_add(s,&n,frames/rate);str_add(s,&n,".");
+    unsigned ms=(frames%rate)*1000u/rate;
+    if(ms<100u)str_add(s,&n,"0");
+    if(ms<10u)str_add(s,&n,"0");
+    num_add(s,&n,ms);str_add(s,&n,"S");
+}
+static void edit_cell(unsigned k,const char *label,const char *value){
+    unsigned x=(k&1u)*120u,y=146u+(k/2u)*30u;
+    border(x,y,120,30);ui_k_option(x,y,120,label,WHITE);
+    text_region(x+6,y+18,108,value,GREEN,0,1,1);
+}
+static void ui_edit(void){
+    const mf_entry *entry=st_selected(&files);char s[40]={0};unsigned n=0;
+    str_add(s,&n,"EDIT | ");
+    name_add(s,&n,editor.valid&&entry?entry->name:"SELECT WAV IN SEL",22);
+    textline(31,s,BLUE,1);
+    border(7,43,226,98);
+    ui_edit_wave(&editor);
+    if(editor.valid){
+        uint32_t rate=editor.span<2u*SE_COLS?0:editor.rate;
+        edit_time(s,editor.start,rate);edit_cell(0,"K1 START",s);
+        edit_time(s,editor.end,rate);edit_cell(1,"K2 END",s);
+        edit_time(s,editor.span,rate);edit_cell(2,"K3 VIEW WIDTH",s);
+        edit_time(s,editor.view,rate);edit_cell(3,"K4 SCROLL",s);
+        textline(207,editor.approximate?"OVERVIEW | ZOOM FOR DETAIL":rate?"EXACT WAVEFORM":"EXACT | F = SAMPLE FRAME",BLUE,1);
+        textline(216,"PLAY: PREVIEW | SEL: BACK",WHITE,1);
+    }else{
+        edit_cell(0,"K1 START","--");edit_cell(1,"K2 END","--");
+        edit_cell(2,"K3 VIEW WIDTH","--");edit_cell(3,"K4 SCROLL","--");
+        textline(207,"SELECT A WAV IN SEL FIRST",BLUE,1);textline(216,"SEL: BACK",WHITE,1);
+    }
+}
 static void ui_draw(void){
     static unsigned last_view=UINT32_MAX,last_save_op=UINT32_MAX;
     unsigned view=ui_view_key(screen,screen==GLO?glo_page:screen==FX?fx_page:screen==HOME?(calibration==2?2:about?3:home_page):0u);
     if(ui_begin_view(&last_view,view)){
         for(unsigned i=0;i<4;i++)eq_old[i]=127;
-        last_save_op=UINT32_MAX;record_meter_init=0;
+        last_save_op=UINT32_MAX;record_meter_init=0;if(screen==EDIT)editor.plot_dirty=1;
         if(screen!=ENV)textline(5,"MASHINA STREAMER",BLUE,2);
     }
     /* K1 changes only the operation body, never the page/header/frame. */
@@ -1204,6 +1290,7 @@ static void ui_draw(void){
     else if(screen==FX)ui_fx();
     else if(screen==LFO)ui_rec();
     else if(screen==REC)ui_record_screen();
+    else if(screen==EDIT)ui_edit();
     if(screen==SAVE&&save_done){
         /* The completed bar is invalidated by the explicit bottom clear
            after save, not by ordinary knob updates. */
@@ -1247,6 +1334,7 @@ void fm1_cstart(void){
             else if(b&KEY_SAVE){if(enter_screen(SAVE))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_GLO){if(enter_screen(GLO))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_FX){if(enter_screen(FX))disconnect("DIRECTORY ERROR");}
+            else if(b&KEY_EDIT){if(enter_screen(EDIT))disconnect("WAVEFORM READ ERROR");}
             else if(b&KEY_REC){if(screen==REC)record_action();else if(enter_screen(REC))disconnect("USB ERROR");}
             else if(b&KEY_LFO){if(screen==LFO&&rec_wait){rec_wait=0;dirty=1;}else if(enter_screen(LFO))disconnect("DIRECTORY ERROR");}
             else if(screen==LFO&&(b&(PREV|NEXT)))rec_buttons(b);

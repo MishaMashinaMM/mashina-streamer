@@ -317,7 +317,29 @@ static void stereo_controls(void){
     assert(out[0]==16384*128&&out[1]==0&&p.voice[0].pos==4);
     puts("STREAMER stereo, mixer, limiter and integrated per-track FX PASS");
 }
+static void preview_region(void){
+    disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];
+    setup(&d,&p,v,e,44100);
+    assert(pv_prepare_region(&p,&v[0],&e[0],&memory,20,20)<0);
+    assert(pv_prepare_region(&p,&v[0],&e[0],&memory,0,d.samples[0]+1)<0);
+    const unsigned start=3907,end=14001;
+    assert(!pv_prepare_region(&p,&v[0],&e[0],&memory,start,end));
+    assert(p.sample[0].data_offset==44+2u*start&&p.sample[0].samples==end-start);
+    pv_arm(&p,&memory);pv_event(&p,PV_EVENT(PV_ON,0,60),0);
+    for(unsigned pos=0;pos<end-start+128;pos+=128){
+        while(pv_service(&p)>0){}
+        int16_t out[256];int32_t mix[128];unsigned before=d.reads;
+        pv_render(&p,out,mix,128);assert(d.reads==before);
+        for(unsigned i=0;i<128;i++){
+            int16_t v=pos+i<end-start?sample(0,start+pos+i):0;
+            assert(out[2*i]==v&&out[2*i+1]==v);
+        }
+    }
+    assert(!pv_active(&p)&&!p.track[0].underruns);
+    puts("trim preview: exact unaligned start, streamed body, exclusive end PASS");
+}
 int main(void){
+    preview_region();
     stereo_controls();mix_levels();parser();exact(44100,6,60,65536);exact(22050,6,72,65536);
     exact(44100,1,72,131072);exact(44100,1,48,32768);
     exact(22050,1,67,49096);
