@@ -250,6 +250,19 @@ int main(void){
     t[0].mode=ST_MAP;t[0].enabled=1;t[0].map[36]=mapped;
     st_list bank_files;assert(!st_list_open(&v,&bank_files,bank[0].cluster,0));
     t[0].map[42]=st_reference(ST_INSTRUMENTS,bank[0].cluster,st_selected(&bank_files));
+    /* Selecting adjacent MAP notes preserves the retained browser window and
+       both existing and unassigned notes. Explicit assignment is separate. */
+    t[0].note=36;before=reads;
+    assert(st_map_status(&t[0],mapped)==ST_MAP_SELECTED);
+    unsigned pick=files.selected;
+    st_map_note(&t[0],1);assert(t[0].note==37&&st_map_status(&t[0],mapped)==ST_MAP_UNASSIGNED);
+    st_map_note(&t[0],5);assert(t[0].note==42&&st_map_status(&t[0],mapped)==ST_MAP_OTHER);
+    assert(st_ref_equal(t[0].map[36],mapped)&&t[0].map[37].cluster==0);
+    assert(st_ref_equal(t[0].map[42],st_reference(ST_INSTRUMENTS,bank[0].cluster,st_selected(&bank_files))));
+    st_map_note(&t[0],-999);assert(t[0].note==0);
+    st_map_note(&t[0],999);assert(t[0].note==127);
+    st_map_note(&t[0],-91);assert(t[0].note==36&&st_map_status(&t[0],mapped)==ST_MAP_SELECTED);
+    assert(reads==before&&files.selected==pick&&!strcmp(st_selected(&files)->name,"HIT11.WAV"));
     t[1].mode=ST_CLASSIC;t[1].enabled=1;t[1].root=60;t[1].classic=st_reference(ST_SAMPLES,drums,st_selected(&files));
     t[2].mode=ST_MULTI;t[2].enabled=1;t[2].instrument=bank[0].cluster;
     reset();unsigned failed=0;

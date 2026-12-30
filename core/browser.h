@@ -29,6 +29,11 @@ int st_list_find(mf_volume *v,st_list *l,uint32_t cluster,uint32_t size);
 const mf_entry *st_selected(const st_list *l);
 pv_map_ref st_reference(unsigned category,uint32_t folder,const mf_entry *e);
 unsigned st_category(pv_map_ref r);
+int st_ref_equal(pv_map_ref a,pv_map_ref b);
+/* Selecting a MAP note never changes the browser cursor or its assignments. */
+void st_map_note(st_track *t,int delta);
+enum {ST_MAP_UNASSIGNED,ST_MAP_SELECTED,ST_MAP_OTHER};
+unsigned st_map_status(const st_track *t,pv_map_ref selected);
 uint32_t st_folder(pv_map_ref r);
 int st_prepare(pv_player *p,mf_volume *v,pv_memory *memory,const st_track tracks[PV_TRACKS],unsigned *failed);
 #endif

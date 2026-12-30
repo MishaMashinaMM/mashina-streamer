@@ -15,8 +15,11 @@ New-chip hardware installation has not been verified. No OTA or raw flash tools.
    rows. PLAY auditions at original speed; second PLAY stops, EOF also stops.
    Check automatic MIDI return when preview stops. Check ENV/HOME/PRESETS/K mapping.
 3. GLO page 1: PRESETS selects track 1, K2 MIDI channel 1, K3 ON. ENV: PRESETS selects MAP (fixed one-shot); K1 MIDI note 36, K2 SAMPLES,
-   K3 IND_DRUMS, K4 choose WAV. Assign another note and return to 36; the
-   prior file should be recalled. OFF clears only selected note.
+   K3 IND_DRUMS, K4 choose WAV. Move K1 to an unassigned and already assigned
+   note; K2/K3/K4 must remain unchanged with no new assignment. Scroll K4
+   to assign the next WAV, or OCT+ to assign the current WAV without scrolling.
+   Return to 36; check MAP status and press ENV to recall its prior file.
+   OFF clears only selected note.
    Assign a WAV from INSTRUMENTS to another arbitrary note too. Use PLAY preview.
 4. Select track 2 in GLO; set its MIDI channel and ON. ENV PRESETS CLASSIC, choose root 60 and a WAV. Select track 3 in GLO, then ENV PRESETS MULTI, choose PIANO folder in ENV
    assignment. K1 should display file suffix note while K4 browses file list;

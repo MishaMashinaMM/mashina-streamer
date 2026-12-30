@@ -363,10 +363,22 @@ static int recall_env(void){
     if(!rc){*r=(pv_map_ref){0};status="ASSIGNMENT MISSING";return open_category(ST_OFF);}
     return 0;
 }
+static pv_map_ref browser_reference(void){
+    const mf_entry *folder=st_selected(&folders);
+    return st_reference(category,folder?folder->cluster:0,st_selected(&files));
+}
 static void save_assignment(void){
-    st_track *t=&tracks[active_slot];const mf_entry *folder=st_selected(&folders),*file=st_selected(&files);
+    st_track *t=&tracks[active_slot];const mf_entry *folder=st_selected(&folders);
     if(t->mode==ST_MULTI)t->instrument=folder?folder->cluster:0;
-    else *current_ref()=st_reference(category,folder?folder->cluster:0,file);
+    else *current_ref()=browser_reference();
+}
+/* OCT+ deliberately applies the current selection, including OFF. K1 alone
+   never assigns a file, clears a mapping, or causes a cache rebuild. */
+static void map_assign_selected(void){
+    if(!mounted||buffering)return;
+    pv_map_ref selected=browser_reference();
+    if(st_ref_equal(*current_ref(),selected))return;
+    request_prepare();*current_ref()=selected;dirty=1;
 }
 static void dismiss_save_result(void){
     if(save_done){save_done=0;ui_clear(186,54);dirty=1;}
@@ -609,13 +621,13 @@ static int knob_service(void){
     st_track *t=&tracks[active_slot];
     unsigned editing=k[1]||k[2]||k[3]||(screen==ENV&&(k[4]||(k[0]&&t->mode!=ST_MULTI)));
     if(!editing)return 0;
-    if(preview)request_prepare();
+    if(preview&&(k[1]||k[2]||k[3]||k[4]||t->mode!=ST_MAP))request_prepare();
     unsigned changing=screen==ENV&&(k[4]||k[1]||k[2]||(k[3]&&t->mode!=ST_MULTI));
     if(changing)request_prepare();
     /* Root changes and scrolling already-visible rows need no disk IO.
        Do not interrupt ongoing notes for read-only in-window selection. */
     int next_file=(int)files.selected+k[3];
-    unsigned needs_io=k[1]||k[2]||(screen==ENV&&k[0]&&t->mode==ST_MAP)||
+    unsigned needs_io=k[1]||k[2]||
         (k[3]&&files.count&&(next_file<0||(unsigned)next_file>=files.count));
     unsigned paused=!changing&&needs_io?suspend_performance():0;
     if(screen==ENV&&k[4]){
@@ -623,7 +635,7 @@ static int knob_service(void){
         if(m!=t->mode){t->mode=(uint8_t)m;if(recall_env())return -1;dirty=1;}
     }
     if(screen==ENV&&k[0]&&t->mode!=ST_MULTI){
-        if(t->mode==ST_MAP){t->note=(uint8_t)clamped(t->note,k[0],127);if(recall_env())return -1;}
+        if(t->mode==ST_MAP)st_map_note(t,k[0]);
         else{
             t->root=(uint8_t)clamped(t->root,k[0],127);
             if(playing&&(prepared_mask&(1u<<active_slot))){
@@ -793,6 +805,8 @@ static void ui_browser(void){
     else{
         str_add(s,&n,"ENV  T");num_add(s,&n,active_slot+1);str_add(s,&n,": ");str_add(s,&n,mode_name(t->mode));
         textline(5,s,BLUE,2);
+        unsigned map_state=t->mode==ST_MAP?st_map_status(t,browser_reference()):ST_MAP_UNASSIGNED;
+        textline(27,t->mode!=ST_MAP?"":map_state==ST_MAP_SELECTED?"MAP: SELECTED WAV":map_state==ST_MAP_OTHER?"MAP: OTHER WAV":"MAP: UNASSIGNED",map_state==ST_MAP_SELECTED?GREEN:BLUE,1);
     }
     /* Equal six-pixel inset from the cell's left and top edges.
        Independent retained regions allow the note to be twice the size
@@ -819,6 +833,7 @@ static void ui_browser(void){
         text_region(6,103+j*13,228,s,j==files.selected&&j<files.count?WHITE:BLUE,j==files.selected&&j<files.count?BG:0,1,0);
     }
     textline(207,screen==SEL?"PLAY: PREVIEW":"PLAY: PREVIEW | PRESET: TYPE",WHITE,1);
+    textline(216,screen==ENV&&t->mode==ST_MAP?"OCT+: ASSIGN | ENV: RECALL":"",BLUE,1);
 }
 static void ui_save(void){
     char s[40]={0};unsigned n=0;
@@ -1061,6 +1076,7 @@ void fm1_cstart(void){
             else if(b&KEY_FX){if(enter_screen(FX))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_LFO){if(screen==LFO&&rec_wait){rec_wait=0;dirty=1;}else if(enter_screen(LFO))disconnect("DIRECTORY ERROR");}
             else if(screen==LFO&&(b&(PREV|NEXT)))rec_buttons(b);
+            else if(screen==ENV&&tracks[active_slot].mode==ST_MAP&&(b&NEXT))map_assign_selected();
 
         }
         /* Do not confirm a SAVE action until its selected operation was drawn. */

@@ -71,6 +71,16 @@ pv_map_ref st_reference(unsigned category,uint32_t folder,const mf_entry *e){
     return e?(pv_map_ref){(category<<28)|(folder&0x0fffffffu),e->cluster,e->size}:(pv_map_ref){0};
 }
 unsigned st_category(pv_map_ref r){return r.folder>>28;}
+int st_ref_equal(pv_map_ref a,pv_map_ref b){return a.folder==b.folder&&a.cluster==b.cluster&&a.size==b.size;}
+void st_map_note(st_track *t,int delta){
+    if(delta< -(int)t->note)t->note=0;
+    else if(delta>127-(int)t->note)t->note=127;
+    else t->note=(uint8_t)(t->note+delta);
+}
+unsigned st_map_status(const st_track *t,pv_map_ref selected){
+    pv_map_ref actual=t->map[t->note];
+    return !actual.cluster?ST_MAP_UNASSIGNED:st_ref_equal(actual,selected)?ST_MAP_SELECTED:ST_MAP_OTHER;
+}
 uint32_t st_folder(pv_map_ref r){return r.folder&0x0fffffffu;}
 int st_prepare(pv_player *p,mf_volume *v,pv_memory *memory,const st_track tracks[PV_TRACKS],unsigned *failed){
     for(unsigned stage=0;stage<2;stage++)for(unsigned i=0;i<PV_TRACKS;i++){

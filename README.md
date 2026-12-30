@@ -49,7 +49,7 @@ assignments until USB remount or reboot, or persist all of them together with SA
 - **ENV**: single assignment page for the track selected in GLO. PRESETS changes its mode (MAP, CLASSIC, MULTI). The large heading shows the track and full mode name.
 - **ENV assignment**: K1 MAP note / CLASSIC root; K2 OFF, INSTRUMENTS or SAMPLES;
   K3 child folder; K4 WAV. Turning K2 or K3 selects the first alphabetical file.
-  Changing MAP note restores that note's actual assignment. In MULTI, K2 is fixed to INSTRUMENTS unless a loaded project has its own bank folder (K2 switches library/project),
+  Changing MAP note keeps K2–K4 and the visible WAV list unchanged, without editing its assignment. K2/K3/K4 edits assign to the selected note; OCT+ applies the highlighted WAV (or OFF) without scrolling. The MAP status shows SELECTED WAV, OTHER WAV or UNASSIGNED; press ENV again to recall the current note's actual assignment. In MULTI, K2 is fixed to INSTRUMENTS unless a loaded project has its own bank folder (K2 switches library/project),
   K3 selects the whole bank (default first), and K4 browses its WAVs; K1 displays
   the selected file's suffix note read-only. File lists wrap both directions.
 - **PLAY on SEL or ENV assignment**: preview selected WAV at original speed.
