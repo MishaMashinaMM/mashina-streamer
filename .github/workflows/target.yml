@@ -51,7 +51,7 @@ jobs:
       - name: Upload gated hardware-test candidate
         uses: actions/upload-artifact@v4
         with:
-          name: MASHINA-STREAMER-v0.7.1
+          name: MASHINA-STREAMER-v0.7.2
           path: build/stream-fwsc/
           if-no-files-found: error
           retention-days: 14
