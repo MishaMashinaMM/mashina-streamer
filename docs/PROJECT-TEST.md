@@ -1,4 +1,4 @@
-# MASHINA STREAMER v0.2 — project storage hardware test
+# MASHINA STREAMER v0.3.0 — project storage hardware test
 
 Install only the gated FWSC using verified MASHINA LOADER dry run and
 same-device backup match. Retain a known-good recovery FWSC. Use a backed-up
@@ -14,7 +14,7 @@ connected during saves. Read-only v0.1 playback already passed physical tests.
    sample categories appear as PRJ INSTRUMENTS / PRJ SAMPLES. Edit a channel or
    assignment, stop if playing, SAVE > SAVE > PLAY twice.
 4. SAVE > LOAD (K1), K4 select PUNKY01, PLAY twice. Verify edits, disabled tracks,
-   and assignments restored. MASTER follows the physical knob, never project data. No reboot needed.
+   mixer values and assignments restored. HOME settings remain independent. MASTER follows the physical knob, never project data. No reboot needed.
 5. SAVE AS PUNKY02; confirm both projects load separately. On a computer,
    inspect STREAMER/PROJECTS/PUNKY01 and PUNKY02: each contains its same-named
    MSP and relevant WAV trees; MAP/CLASSIC copy only assigned files and MULTI

@@ -1,4 +1,4 @@
-# MASHINA STREAMER v0.1 — first SEL/ENV hardware test
+# MASHINA STREAMER v0.3.0 — hardware test
 
 **Experimental candidate:** install only on a previously verified old-chip FM1
 using the current MASHINA LOADER, normal dry-run and same-device backup match.
@@ -30,9 +30,20 @@ New-chip hardware installation has not been verified. No OTA or raw flash tools.
    PLAY stops, ENV reopens the existing assignments. Test SEL/ENV auditions
    again. Report audible latency, U/DMA, voice activity or panel mapping issues.
    The physical MASTER knob controls listening volume; SELECT changes pages in HOME/GLO. GLO mixer controls apply on the next arm.
-6. All settings are session-only. Remount/reboot clears assignments. No
-   artificial reboot required for testing. Both OCT at boot returns UBOOT.
-   STREAMER never writes USB or device flash. Use the loader for recovery.
+6. HOME: SELECT changes between CONTROLS and AUDIO. Check button glow and
+   encoder speedup. K3 on AUDIO selects MIX GAIN OFF/LITE/FULL; compare overlapping
+   voices at a safe physical MASTER level. Check stereo/mono and speaker EQ.
+7. GLO: SELECT switches track overview and the six-row mixer table. PRESETS
+   selects a row. Adjust K1 volume, K2 pan, K3 transpose and K4 delay on several
+   tracks; check that only the affected values/selection rows redraw. PLAY arms
+   the new settings. Verify stereo pan at the audio out, transpose and gate
+   cancellation of delayed notes. Stop before editing, re-arm to apply changes.
+8. SAVE AS a new project on a backed-up FAT32 stick. Observe the bordered
+   progress bar/percentage. Alter the mixer, then LOAD the saved project and
+   verify all track values and assignments return, while HOME and MASTER remain
+   independent. See PROJECT-TEST.md for portability. No forced reboot needed.
+   Both OCT at boot returns UBOOT. No device flash writes; USB writes are
+   restricted to explicit SAVE/SAVE AS under STREAMER/PROJECTS.
 
 Package licensing: reused GPL-3.0-only hardware code retains original attribution.
 Unmodified Apache-2.0 JieLi AC79 SDK uboot.boot, cfg_tool.bin, cfg/eq_cfg_hw.bin

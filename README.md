@@ -1,7 +1,6 @@
 # MASHINA STREAMER
 
-Six-track FM1 USB-streaming sampler. v0.2 adds self-contained USB project storage to the tested sample browser,
-assignment workflow and independently playable track modes.
+Six-track FM1 USB-streaming sampler. v0.3.0 adds HOME device settings, six-track GLO mixer/tuning, stereo output and selectable mix gain to self-contained USB project storage, sample browsing and three simultaneous track modes.
 Derived from the MASHINA STREAM experimental engine; that repository remains separate.
 
 ## USB stick layout
