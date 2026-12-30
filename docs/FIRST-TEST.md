@@ -1,0 +1,40 @@
+# MASHINA STREAMER v0.1 — first SEL/ENV hardware test
+
+**Experimental candidate:** install only on a previously verified old-chip FM1
+using the current MASHINA LOADER, normal dry-run and same-device backup match.
+Keep a known-good recovery FWSC and backup existing performance data. Cancel on
+mismatch/compatibility errors. Do not disconnect power during installation.
+New-chip hardware installation has not been verified. No OTA or raw flash tools.
+
+1. On FAT32, prepare STREAMER/INSTRUMENTS/PIANO with e.g. PIANO036.WAV through
+   PIANO095.WAV. Prepare STREAMER/SAMPLES/IND_DRUMS with multiple deliberately
+   unsorted WAV filenames and a second sample folder. Use PCM16 mono WAVs at
+   11,025, 22,050 or 44,100 Hz. All folders must be within the fixed structure.
+2. Press SEL (SCL panel label) to mount/open browser. K2 category, K3 folder,
+   K4 WAV. Check alphabetical order, wrap in both directions, and eight visible
+   rows. PLAY auditions at original speed; second PLAY stops, EOF also stops.
+   Stop preview before browsing/editing. Check ENV/HOME/PRESETS/K mapping.
+3. ENV page 1: PRESETS selects track 1, K1 MAP, K2 MIDI channel 1,
+   K3 ON, K4 fixed one-shot. OCT+ assignment: K1 MIDI note 36, K2 SAMPLES,
+   K3 IND_DRUMS, K4 choose WAV. Assign another note and return to 36; the
+   prior file should be recalled. OFF clears only selected note.
+   Assign a WAV from INSTRUMENTS to another arbitrary note too. Use PLAY preview.
+4. Track 2: ENV page 1 CLASSIC, same or another MIDI channel, ON.
+   OCT+ root 60, choose a WAV. Track 3: MULTI, choose PIANO folder in ENV
+   assignment. K1 should display file suffix note while K4 browses file list;
+   K2 fixed INSTRUMENTS. Preview individual files. Other tracks can remain
+   empty or OFF.
+5. HOME, PLAY arm; use TRS notes to trigger MAP, play transposed CLASSIC and
+   exact MULTI, including same-channel layers or separate channels.
+   Check note-off in CLASSIC/MULTI GATE vs SHOT; MAP ignores note-off.
+   PLAY stops, ENV reopens the existing assignments. Test SEL/ENV auditions
+   again. Report audible latency, U/DMA, voice activity or panel mapping issues.
+   SELECT is inherited listening volume; no new global/track mixer.
+6. All settings are session-only. Remount/reboot clears assignments. No
+   artificial reboot required for testing. Both OCT at boot returns UBOOT.
+   STREAMER never writes USB or device flash. Use the loader for recovery.
+
+Package licensing: reused GPL-3.0-only hardware code retains original attribution.
+Unmodified Apache-2.0 JieLi AC79 SDK uboot.boot, cfg_tool.bin, cfg/eq_cfg_hw.bin
+are pinned/hashed; see LICENSES/Apache-2.0.txt and UPSTREAM.md. SPL metadata
+is not written by the application-only installer.

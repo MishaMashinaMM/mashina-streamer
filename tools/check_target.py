@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Fail closed on unexpected FM1 ELF sections, load ranges or raw image."""
+import pathlib
+import struct
+import sys
+
+XIP = (0x02000120, 0x02020120)
+RAM = (0x01C08000, 0x01C20000)
+NOINIT = (0x01C7C000, 0x01C7FD50)
+
+def inside(addr, size, bounds):
+    return bounds[0] <= addr <= bounds[1] and 0 <= size <= bounds[1]-addr
+
+def check(blob, raw):
+    def need(ok, reason):
+        if not ok:
+            raise ValueError(reason)
+    need(blob[:7] == b'\x7fELF\x01\x01\x01', 'expected ELF32 little endian')
+    fields = struct.unpack_from('<16sHHIIIIIHHHHHH', blob)
+    _, typ, _, _, entry, phoff, shoff, _, _, phentsz, phnum, shentsz, shnum, shstr = fields
+    need(typ == 2 and entry == XIP[0], 'wrong executable entry')
+    need(phentsz == 32 and shentsz == 40 and 0 < shstr < shnum, 'invalid headers')
+    sections = [struct.unpack_from('<10I', blob, shoff+i*shentsz) for i in range(shnum)]
+    ns = sections[shstr]
+    names = blob[ns[4]:ns[4]+ns[5]]
+    alloc = {}
+    for nameoff, kind, flags, addr, off, size, *_ in sections:
+        if not (flags & 2) or not size:
+            continue
+        name = names[nameoff:].split(b'\0', 1)[0].decode('ascii')
+        need(name not in alloc, f'duplicate {name}')
+        bounds = {'.text':XIP,'.data':RAM,'.bss':RAM,'.noinit':NOINIT}.get(name)
+        need(bounds is not None and inside(addr,size,bounds), f'unexpected allocation {name}')
+        need((kind == 8) == (name in ('.bss','.noinit')), f'wrong load type {name}')
+        need(not (flags & 4) or name == '.text', f'non-XIP executable {name}')
+        alloc[name] = (addr,size)
+    need('.text' in alloc and alloc['.text'][0] == XIP[0], 'no XIP text')
+    need('.bss' in alloc and alloc['.bss'][1] >= 73728, 'missing streaming and assignment RAM allocation')
+    if '.data' in alloc:
+        need(alloc['.data'][0]+alloc['.data'][1] <= alloc['.bss'][0], 'data and BSS overlap')
+    end = XIP[0]
+    for i in range(phnum):
+        kind, off, va, pa, filesz, memsz, _, _ = struct.unpack_from('<8I',blob,phoff+i*phentsz)
+        if kind != 1 or not filesz:
+            continue
+        need(inside(pa,filesz,XIP) and off+filesz <= len(blob), 'load image not confined to XIP')
+        start = pa-XIP[0]
+        need(raw[start:start+filesz] == blob[off:off+filesz], 'raw image does not match ELF')
+        end = max(end,pa+filesz)
+    need(end>XIP[0] and len(raw)==end-XIP[0], 'incorrect raw image length')
+    print('FM1 target layout PASS (not a flashable image)')
+    for name,(addr,size) in alloc.items():
+        print(f'{name:8s} 0x{addr:08x} {size:6d} bytes')
+    print(f'XIP image {len(raw)} / {XIP[1]-XIP[0]} bytes')
+
+if __name__ == '__main__':
+    check(pathlib.Path(sys.argv[1]).read_bytes(),pathlib.Path(sys.argv[2]).read_bytes())

@@ -1,0 +1,29 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#ifndef STREAMER_BROWSER_H
+#define STREAMER_BROWSER_H
+#include "pitch.h"
+#define ST_ROWS 8u
+#define ST_OFF 0u
+#define ST_INSTRUMENTS 1u
+#define ST_SAMPLES 2u
+#define ST_PROJECTS 3u
+#define ST_MAP 0u
+#define ST_CLASSIC 1u
+#define ST_MULTI 2u
+typedef struct {uint32_t root,category[4];} st_catalog;
+typedef struct {uint32_t parent;unsigned dirs,count,selected;mf_entry row[ST_ROWS];} st_list;
+typedef struct {
+    pv_map_ref map[128],classic;
+    uint32_t instrument;
+    uint8_t mode,channel,enabled,gate,root,note;
+} st_track;
+int st_mount(mf_volume *v,st_catalog *c);
+int st_list_open(mf_volume *v,st_list *l,uint32_t parent,unsigned dirs);
+int st_list_move(mf_volume *v,st_list *l,int steps);
+int st_list_find(mf_volume *v,st_list *l,uint32_t cluster,uint32_t size);
+const mf_entry *st_selected(const st_list *l);
+pv_map_ref st_reference(unsigned category,uint32_t folder,const mf_entry *e);
+unsigned st_category(pv_map_ref r);
+uint32_t st_folder(pv_map_ref r);
+int st_prepare(pv_player *p,mf_volume *v,pv_memory *memory,const st_track tracks[PV_TRACKS],unsigned *failed);
+#endif

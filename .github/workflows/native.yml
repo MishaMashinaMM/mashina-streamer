@@ -1,0 +1,26 @@
+name: STREAMER native checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Streaming, three modes, browser and encoder tests
+        run: |
+          set -e
+          for flags in "-O2" "-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"; do
+            for t in pitch multisample; do
+              cc -std=c11 $flags -Wall -Wextra -Werror -Icore core/*.c tests/test_$t.c -o /tmp/streamer-$t
+              /tmp/streamer-$t
+            done
+            cc -std=c11 $flags -Wall -Wextra -Werror -Ifirmware tests/test_encoder.c -o /tmp/streamer-encoder
+            /tmp/streamer-encoder
+          done
