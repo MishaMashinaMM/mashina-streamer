@@ -44,7 +44,7 @@ assignments until USB remount or reboot, or persist all of them together with SA
 ## Controls
 
 - **HOME**: system controls and audio settings; SELECT changes pages. PLAY is panic (stop voices without disabling MIDI).
-- **GLO**: SELECT changes pages, PRESETS selects track. Page 1: track type read-only, K2 MIDI channel, K3 ON/OFF, K4 gate/shot (MAP always SHOT). Page 2: K1 volume (0–100%), K2 pan (L100–R100), K3 transpose (±12 semitones), K4 trigger delay (0–250 ms). Page 3: global EQ low/mid/high (±15 dB), K4 ON/OFF. Volume/pan are live; transpose/delay apply to subsequent triggers.
+- **GLO**: SELECT changes pages, PRESETS selects track. Page 1: track type read-only, K2 MIDI channel, K3 ON/OFF, K4 gate/shot (MAP always SHOT). Page 2: K1 volume (0–100%), K2 pan (L100–R100), K3 transpose (±12 semitones), K4 trigger delay (0–250 ms). Page 3: global EQ low/mid/high (±15 dB), K4 ON/OFF. Page 4: USB performance (see below). Volume/pan are live; transpose/delay apply to subsequent triggers.
 - **SEL (SCL panel button)**: K2 category, K3 child folder, K4 alphabetically sorted WAV list.
 - **ENV**: single assignment page for the track selected in GLO. PRESETS changes its mode (MAP, CLASSIC, MULTI). The large heading shows the track and full mode name.
 - **ENV assignment**: K1 MAP note / CLASSIC root; K2 OFF, INSTRUMENTS or SAMPLES;
@@ -110,7 +110,7 @@ For v0.2 see [project hardware test](docs/PROJECT-TEST.md).
 
 HOME controls: hold time (0.3–0.6 s), continuous knob speedup, idle button glow (OFF/DIM/HIGH), encoder direction calibration (K4 right, hold PLAY, rotate each indicated knob clockwise; HOME cancels). Audio: stereo/mono, speaker EQ (FLAT/LOWCUT/BASS+), MIX GAIN (OFF/LITE/FULL), ABOUT. These preferences are session-only, independent of projects; no flash or settings-file writes. Speaker EQ affects the shared analog output. OFF bypasses dynamic gain (final codec saturation remains); LITE and FULL are progressively stronger linked stereo peak control before physical MASTER. They are not the synth's identical leveler DSP.
 
-GLO 1/3 shows the six tracks. GLO 2/3 shows all six tracks and their four mixer values in one table (K1–K4 column headers; PRESETS selects the highlighted row). MAP transpose changes playback pitch, not pad assignment; CLASSIC adds pitch shift to the existing root-relative range; MULTI selects the transposed exact note WAV (missing notes do not play). Offset is a positive trigger delay, not a sample start trim; gate note-off cancels pending triggers. There is no manual arming; mixer edits are live and source changes automatically rebuild caches. HOME/GLO PLAY is panic. No per-note mixer controls.
+GLO 1/4 shows the six tracks. GLO 2/4 shows all six tracks and their four mixer values in one table (K1–K4 column headers; PRESETS selects the highlighted row). MAP transpose changes playback pitch, not pad assignment; CLASSIC adds pitch shift to the existing root-relative range; MULTI selects the transposed exact note WAV (missing notes do not play). Offset is a positive trigger delay, not a sample start trim; gate note-off cancels pending triggers. There is no manual arming; mixer edits are live and source changes automatically rebuild caches. HOME/GLO PLAY is panic. No per-note mixer controls.
 
 ### Real-time processing (FX)
 All three modes support independent track effects. SELECT cycles nine pages,
@@ -153,3 +153,21 @@ Targets: all FX parameters (including global BPM), GLO volume, pan, transpose,
 trigger delay, global EQ gains and enable. Note routing and device-specific
 HOME settings are deliberately not macro targets. Macros and BPM save/load
 with a project. Reserved MIDI channel mode CC120–127 are not learnable.
+
+
+### GLO 4/4 — USB performance
+K4 clockwise runs a read-only benchmark of 96 successive physical 512-byte
+sector commands followed by 96 commands interleaved across six data-region
+areas. No filesystem or USB writes; real playback pauses briefly, then
+automatically resumes for subsequent notes. Results are measured decimal
+KB/s and average/peak physical sector latency; a cached sector is never
+counted as a physical read. The USB-only estimate for 11.025, 22.05, 44.1 kHz
+PCM16 mono uses 80% of interleaved throughput. It is not a polyphony
+guarantee or a new voice cap. The benchmark is synthetic, not actual file
+access; FAT fragmentation, pitch and DSP may change real performance.
+PLAY toggles passive live monitoring (one-second windows of physical reads,
+wall-time KB/s, average and peak latency, existing underrun/DMA-late counts).
+Benchmark rates remain visible; latency values switch to live mode when
+enabled. Idle live windows report zero load and no latency estimate. Results
+reset on media change. No automatic test on mount. K4 tests and PLAY monitor
+do not change track settings or save anything to the stick.

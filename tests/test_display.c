@@ -150,6 +150,26 @@ int main(void){
     reset_counts();ui_track_row(0,0,15,0,0,0,0xffff,0x5e9f,0x2124);
     ui_track_row(1,1,0,1,0,1,0xffff,0x5e9f,0x2124);
     assert(transfers==4&&area==2*240*16);
+    /* Seven performance cards + full 20 retained text regions. */
+    ui_cache_reset();ui_clear(0,240);
+    for(unsigned pass=0;pass<2;pass++){
+        if(pass)reset_counts();
+        textline(5,"MASHINA STREAMER",0x5e9f,2);
+        textline(31,"GLO 4/4 | USB PERFORMANCE",0x5e9f,1);
+        for(unsigned i=0;i<7;i++){
+            unsigned x=i<4?(i%2)*120:(i-4)*80,y=i<4?44+(i/2)*44:150,w=i<4?120:80,h=i<4?44:40;
+            ui_border(x,y,w,h,0x5e9f);
+            text_region(x+6,y+5,w-12,"VALUE",0xffff,0,1,0);
+            text_region(x+6,y+19,w-12,"42",0x07e0,0,2,1);
+        }
+        textline(137,"USB STREAM EST. (80% MONO)",0x5e9f,1);
+        textline(196,"LIVE: 32 KB/S",0xffff,1);
+        textline(213,"K4: RUN TEST | PLAY: LIVE MONITOR",0x5e9f,1);
+        textline(226,"READY",0xffff,1);
+        if(pass)assert(!transfers);
+    }
+    reset_counts();text_region(166,169,68,"45",0x07e0,0,2,1);
+    assert(transfers&&min_x>=166&&max_x<=234&&min_y==169&&max_y==185);
     puts("display dirty glyphs, cursor, name, list row, retained borders and invalidation PASS");
     return 0;
 }

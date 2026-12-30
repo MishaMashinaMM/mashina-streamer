@@ -27,7 +27,7 @@ static unsigned glyph(char c){if(c>='A'&&c<='Z')return (unsigned)(c-'A');if(c>='
    A changed character sends its own 6x8 (or 12x16) cell; a changed
    selection background sends that row only. No unchanged LCD transfers. */
 #define UI_LINES 20u
-#define UI_BOXES 4u
+#define UI_BOXES 7u
 typedef struct {uint16_t fg,bg;uint8_t x,y,w,scale,anchor;uint8_t cells[40];} ui_line;
 typedef struct {uint8_t x,y,w,h;uint16_t color;} ui_box;
 static ui_line ui_lines[UI_LINES];

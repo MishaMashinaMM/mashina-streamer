@@ -19,6 +19,7 @@
 #include "pitch.h"
 #include "browser.h"
 #include "project.h"
+#include "usb_perf.h"
 #include "midi.h"
 #include "fm1_uart.h"
 
@@ -50,6 +51,10 @@ static int32_t abuf[2u*HALF_WORDS] __attribute__((aligned(4)));
 static pv_output output_state;
 static fx_state effects;
 static fx_eq project_eq;
+static up_result perf_seq,perf_multi,perf_live_result;
+static up_stats perf_live_stats;
+static unsigned perf_live,perf_ready;
+static uint32_t perf_live_at;
 static cc_bank macros;
 static cc_runtime cc_rt;
 static uint32_t cc_events[16];
@@ -235,7 +240,10 @@ static void probe_status(const char *s){textline(226,s,WHITE,1);}
 static uint32_t ticks_cb(void *ctx){(void)ctx;return fm1_ticks();}
 static int read_sector(void *ctx,uint32_t lba,uint8_t *dst){
     (void)ctx;
+    unsigned measure=perf_live&&render_gate==1u&&lba!=us_lba;
+    uint32_t start=measure?fm1_ticks():0;
     if(us_read(lba)||sie_fault)return -1;
+    if(measure)up_add(&perf_live_stats,(fm1_ticks()-start)/FM1_TICKS_PER_US);
     memcpy(dst,us_sec,512);
     return 0;
 }
@@ -247,6 +255,7 @@ static void reset_tracks(void){
 }
 static void disconnect(const char *why){
     close_gate();playing=buffering=pending_stop=mounted=preview=auto_pending=prepared_mask=0;player.mask=0;
+    perf_ready=perf_live=0;perf_live_stats=(up_stats){0};perf_live_result=(up_result){0};
     memset(&catalog,0,sizeof catalog);memset(&folders,0,sizeof folders);memset(&files,0,sizeof files);
     reset_tracks();project_eq=(fx_eq){0};cc_defaults(&macros);cc_rt=(cc_runtime){0};rec_wait=rec_delete=rec_pick=0;cc_rd=cc_wr;project_name[0]=0;save_confirm=0;if(save_done){save_done=0;ui_clear(186,54);}fm1_usb_host_off();status=why;dirty=1;
 }
@@ -258,7 +267,41 @@ static void mount_usb(void){
     if(mf_mount(&vol,read_sector,ticks_cb,0,us_blocks)){disconnect("FAT32 REQUIRED");return;}
     int rc=st_mount(&vol,&catalog);
     if(rc!=1){disconnect(rc<0?"DIRECTORY ERROR":"STREAMER FOLDER REQUIRED");return;}
-    mounted=1;status="READY";dirty=1;
+    mounted=1;perf_ready=perf_live=0;perf_live_stats=(up_stats){0};perf_live_result=(up_result){0};status="READY";dirty=1;
+}
+static int perf_read(void *ctx,uint32_t lba){
+    (void)ctx;fm1_wdt_feed();us_lba=~0u;return us_read(lba)||sie_fault?-1:0;
+}
+static void perf_run(void){
+    if(!mounted){mount_usb();if(!mounted)return;}
+    if(vol.writing||buffering||preview)return;
+    unsigned paused=suspend_performance();perf_ready=0;perf_live=0;
+    perf_live_stats=(up_stats){0};perf_live_result=(up_result){0};
+    status="USB READ TEST - PLEASE WAIT";probe_status(status);
+    uint32_t end=vol.limit<us_blocks?vol.limit:us_blocks;
+    int rc=up_run(vol.data_lba,end,0,perf_read,ticks_cb,0,FM1_TICKS_PER_US,&perf_seq);
+    if(!rc)rc=up_run(vol.data_lba,end,1,perf_read,ticks_cb,0,FM1_TICKS_PER_US,&perf_multi);
+    if(rc==-1){disconnect("USB BENCHMARK FAILED");return;}
+    perf_ready=rc==0;status=rc?"USB TEST TOO SLOW":"USB READ TEST COMPLETE";
+    /* Do not replay panel/MIDI input held during the exclusive test. */
+    uint32_t ie=fm1_icfg();fm1_irq_off();
+    for(unsigned i=0;i<7;i++)knob_steps[i]=0;
+    play_events=button_events=0;cc_rd=cc_wr;
+    fm1_icfg_set(ie);fm1_irq_on();
+    resume_performance(paused);dirty=1;
+}
+static void perf_toggle(void){
+    if(!mounted){mount_usb();if(!mounted)return;}
+    perf_live^=1u;
+    perf_live_stats=(up_stats){0};perf_live_result=(up_result){0};perf_live_at=fm1_ticks();dirty=1;
+}
+static void perf_service(uint32_t now){
+    if(!perf_live)return;
+    uint32_t elapsed=now-perf_live_at;
+    if(elapsed<1000u*TICKS_MS)return;
+    perf_live_result=up_result_of(&perf_live_stats,elapsed/FM1_TICKS_PER_US);
+    perf_live_stats=(up_stats){0};perf_live_at=now;
+    if(screen==GLO&&glo_page==3)dirty=1;
 }
 static unsigned clamped(unsigned value,int delta,unsigned max){
     int n=(int)value+delta;return n<0?0u:(unsigned)n>max?max:(unsigned)n;
@@ -450,7 +493,8 @@ static void rec_buttons(unsigned b){
     dirty=1;
 }
 static void glo_knobs(const int32_t k[6]){
-    if(k[5]){glo_page=(glo_page+(k[5]>0?1u:2u))%3u;dirty=1;return;}
+    if(k[5]){glo_page=(glo_page+(k[5]>0?1u:3u))%4u;dirty=1;return;}
+    if(glo_page==3){if(k[3]>0&&rec_wait!=2)perf_run();return;}
     if(glo_page==2){
         for(unsigned i=0;i<4;i++)if(k[i]&&macro_target(CT_EQ_LOW+i))return;
         uint32_t ie=fm1_icfg();fm1_irq_off();
@@ -688,6 +732,7 @@ static void start_audio(unsigned audition){
     playing=1;pending_stop=0;if(screen!=SAVE)status=audition?"PREVIEW PLAYING":"MIDI READY";dirty=1;
 }
 static void play_action(void){
+    if(screen==GLO&&glo_page==3){perf_toggle();return;}
     if(screen==SAVE){project_action();return;}
     if(screen==SEL||screen==ENV){
         if(preview){request_prepare();return;}
@@ -869,7 +914,7 @@ static void ui_eq(void){
     static const char *const labels[]={"LOW","MID","HIGH","EQ"};
     static const char *const knobs[]={"K1","K2","K3","K4"};
     int values[4]={project_eq.low,project_eq.mid,project_eq.high,project_eq.on};
-    textline(31,"GLO 3/3 | GLOBAL EQ",BLUE,1);
+    textline(31,"GLO 3/4 | GLOBAL EQ",BLUE,1);
     for(unsigned i=0;i<4;i++){
         unsigned x=60*i;char v[40]={0};unsigned n=0;
         border(x,45,60,149);ui_k_option(x,45,60,knobs[i],WHITE);
@@ -892,9 +937,41 @@ static void ui_eq(void){
     }
     textline(213,rec_wait==2?"TURN TARGET KNOB TO LEARN":"SELECT: PAGE | PLAY: PANIC",BLUE,1);
 }
+static void perf_cell(unsigned x,unsigned y,unsigned w,unsigned h,const char *label,const char *value){
+    border(x,y,w,h);text_region(x+6,y+5,w-12,label,WHITE,0,1,0);
+    text_region(x+6,y+19,w-12,value,GREEN,0,2,1);
+}
+static void perf_num(char *s,unsigned value,unsigned valid,const char *suffix){
+    unsigned n=0;s[0]=0;if(valid){num_add(s,&n,value);str_add(s,&n,suffix);}else str_add(s,&n,"--");
+}
+static void perf_ms(char *s,unsigned us,unsigned valid){
+    unsigned n=0;s[0]=0;if(!valid){str_add(s,&n,"--");return;}
+    num_add(s,&n,us/1000);str_add(s,&n,".");num_add(s,&n,(us/100)%10);str_add(s,&n," MS");
+}
+static void ui_perf(void){
+    char s[40];unsigned n=0;
+    textline(31,"GLO 4/4 | USB PERFORMANCE",BLUE,1);
+    perf_num(s,perf_seq.kbps,perf_ready," KB/S");perf_cell(0,44,120,44,"SEQ READ",s);
+    perf_num(s,perf_multi.kbps,perf_ready," KB/S");perf_cell(120,44,120,44,"MULTI READ",s);
+    unsigned avg=perf_live?perf_live_result.avg_us:(perf_seq.avg_us+perf_multi.avg_us)/2;
+    unsigned peak=perf_live?perf_live_result.peak_us:perf_seq.peak_us>perf_multi.peak_us?perf_seq.peak_us:perf_multi.peak_us;
+    unsigned valid=perf_live?perf_live_result.peak_us!=0:perf_ready;
+    perf_ms(s,avg,valid);perf_cell(0,88,120,44,"AVG LATENCY",s);
+    perf_ms(s,peak,valid);perf_cell(120,88,120,44,"PEAK LATENCY",s);
+    textline(137,"USB STREAM EST. (80% MONO)",BLUE,1);
+    const unsigned rates[3]={11025,22050,44100};
+    const char *const labels[3]={"11K","22K","44K"};
+    for(unsigned i=0;i<3;i++){perf_num(s,up_capacity(perf_multi.kbps,rates[i]),perf_ready,"");perf_cell(i*80,150,80,40,labels[i],s);}
+    s[0]=0;
+    if(perf_live){str_add(s,&n,"LIVE: ");num_add(s,&n,perf_live_result.kbps);str_add(s,&n," KB/S | U:");unsigned u=0;for(unsigned i=0;i<PV_TRACKS;i++)u+=player.track[i].underruns;num_add(s,&n,u);str_add(s,&n," D:");num_add(s,&n,audio_late);}
+    else str_add(s,&n,perf_ready?"BENCHMARK | NOT ACTUAL VOICE LIMIT":status);
+    textline(196,s,WHITE,1);
+    textline(213,perf_live?"K4: TEST | PLAY: STOP MONITOR":"K4: RUN TEST | PLAY: LIVE MONITOR",BLUE,1);
+}
 static void ui_glo(void){
+    if(glo_page==3){ui_perf();return;}
     if(glo_page==2){ui_eq();return;}
-    textline(31,glo_page?"GLO 2/3 | MIXER / TUNING":"GLO 1/3 | TRACKS",BLUE,1);
+    textline(31,glo_page?"GLO 2/4 | MIXER / TUNING":"GLO 1/4 | TRACKS",BLUE,1);
     if(glo_page)ui_mixer_header(WHITE,BLUE);else ui_track_header(0,WHITE,BLUE);
     for(unsigned i=0;i<PV_TRACKS;i++){
         const st_track *t=&tracks[i];
@@ -979,7 +1056,7 @@ void fm1_cstart(void){
         }
         cc_service();
         master_refresh(0);
-        uint32_t now=fm1_ticks();
+        uint32_t now=fm1_ticks();perf_service(now);
         if(mounted&&!buffering&&!pv_active(&player)&&now-media_at>=100u*TICKS_MS){
             media_at=now;if(!(sie_rd(US_DEVCTL)&0x40u)||sie_fault)disconnect("USB REMOVED");
         }
