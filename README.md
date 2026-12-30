@@ -53,7 +53,10 @@ assignments until USB remount or reboot, or persist all of them together with SA
   K3 selects the whole bank (default first), and K4 browses its WAVs; K1 displays
   the selected file's suffix note read-only. File lists wrap both directions.
 - **PLAY on SEL or ENV assignment**: preview selected WAV at original speed.
-- **EDIT**: choose a WAV in SEL (or ENV), then press EDIT. K1/K2 set start/end, K3 zooms and K4 scrolls the waveform. Broad views are labeled approximate; zoom in for exact peaks and one-frame adjustment. PLAY auditions only the selected region; SEL returns to browsing. This initial editor is read-only: markers are temporary and no WAV or project is modified.
+- **EDIT**: choose a WAV in SEL (or ENV), then press EDIT. SELECT switches between two pages without wrapping:
+  - **TRIM**: K1/K2 set start/end, K3 zooms and K4 scrolls the waveform. Broad views are approximate; zoom in for exact peaks and one-frame adjustment. PLAY auditions the selected original region.
+  - **PROCESS**: K1 gain 0–200% in 5% steps (turn past 200% for peak normalization), K2/K3 fade in/out 0–2000 ms, K4 reverse. The waveform shows the source, not rendered processing.
+  - **SAVE** twice on either EDIT page creates a new PCM16 mono WAV at the source rate, combining trim and processing. Results go to `STREAMER/SAMPLES/EDITED/edit001.wav` onward. The original file and its assignments remain unchanged. PLAY on PROCESS auditions the latest saved result while the current settings match it; otherwise it plays the unprocessed trim. SEL returns to the original browser selection. Playback pauses during exclusive export and resumes automatically.
   PLAY again stops; EOF stops automatically. Preview temporarily pauses MIDI playback and restores it automatically.
 - **MASTER (physical volume knob)**: live output level, including previews. SELECT changes HOME/GLO/FX pages, stopping at the first and last page (no wrapping), never volume. HOME settings are independent of projects.
 

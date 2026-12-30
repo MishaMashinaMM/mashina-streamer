@@ -49,11 +49,11 @@ New-chip hardware installation has not been verified. No OTA or raw flash tools.
    verify all track values, FX, EQ, BPM, macros and assignments return, while HOME and MASTER remain
    independent. See PROJECT-TEST.md for portability. No forced reboot needed.
    After loading the project, check that the panel LEDs remain steady in DIM and HIGH.
-12. Select a WAV in SEL or ENV, then open EDIT. K1/K2 adjust start/end, K3 zooms and K4 scrolls. Check the waveform and one-frame precision at maximum zoom. PLAY auditions only the selected region; SEL returns to browsing. This editor is read-only; no file or saved project is changed.
+12. Select a WAV in SEL or ENV, then open EDIT/TRIM. K1/K2 adjust start/end, K3 zooms and K4 scrolls. Check the waveform and one-frame precision at maximum zoom. PLAY auditions only the selected region. SELECT opens PROCESS (no wrapping): K1 gain or NORMALIZE, K2/K3 fades, K4 reverse. On either page press SAVE twice to create a new WAV in SAMPLES/EDITED. Verify the progress, new filename, preservation of the original WAV/assignment and automatic MIDI return. PLAY on PROCESS auditions the saved result; changing a processing setting or trim returns audition to the unprocessed trim until saved again. Check local-only LCD patches. SEL returns to the original browser entry.
 13. With a backed-up spare FAT32 stick and USB audio input connected through a powered hub before mounting, use REC at 44.1, 22.05 and 11.025 kHz. Check the meter, REC start/stop, sequential recNNN.wav files, playback of the new recordings and automatic MIDI resumption. If capture fails, note the retained error, packet count and BOT phase/owner. No playback during recording. Larger RAM buffers do not establish sustained USB scheduling correctness.
 14. Compare playback polyphony and underruns with the previous verified version, including a large MULTI bank and all three sample rates. Review the attached TARGET-LAYOUT.txt for actual application and RAM usage.
    Both OCT at boot returns UBOOT. No device flash writes; USB writes are
-   restricted to explicit project saves and new recordings under STREAMER/SAMPLES/RECORDINGS.
+   restricted to explicit project saves, new recordings under STREAMER/SAMPLES/RECORDINGS and new edited WAVs under STREAMER/SAMPLES/EDITED.
 
 Package licensing: reused GPL-3.0-only hardware code retains original attribution.
 Unmodified Apache-2.0 JieLi AC79 SDK uboot.boot, cfg_tool.bin, cfg/eq_cfg_hw.bin

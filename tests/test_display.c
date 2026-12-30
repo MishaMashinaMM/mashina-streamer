@@ -229,6 +229,14 @@ int main(void){
     reset_counts();ui_edit_wave(&editor);assert(!transfers);
     assert(se_zoom(&editor,1));reset_counts();ui_edit_wave(&editor);
     assert(area==SE_COLS*2u*EDIT_H&&min_y==EDIT_Y&&max_y==EDIT_Y+EDIT_H);
+    /* The two EDIT detail pages reuse the waveform and four bordered cells. */
+    ui_edit_cell(0,"K1 GAIN","100%");ui_edit_cell(1,"K2 FADE IN","0 MS");
+    ui_edit_cell(2,"K3 FADE OUT","0 MS");ui_edit_cell(3,"K4 REVERSE","OFF");
+    reset_counts();ui_edit_cell(0,"K1 GAIN","105%");
+    assert(transfers&&min_y==164&&max_y==172&&min_x>=6&&max_x<=114);
+    reset_counts();ui_edit_cell(0,"K1 GAIN","105%");ui_edit_wave(&editor);assert(!transfers);
+    unsigned editpage=0;assert(!ui_page_turn(&editpage,-1,2));assert(ui_page_turn(&editpage,1,2));
+    assert(!ui_page_turn(&editpage,1,2));assert(ui_page_turn(&editpage,-1,2));
     ui_edit_mode_set(0);
     /* Actual REC live-field helpers: zero transfers while unchanged; meter
        segment and duration digit edits are small and yield after each stripe. */

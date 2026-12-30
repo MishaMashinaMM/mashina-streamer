@@ -4,6 +4,11 @@
 #define EDIT_X 8u
 #define EDIT_Y 44u
 #define EDIT_H 96u
+static void ui_edit_cell(unsigned k,const char *label,const char *value){
+    unsigned x=(k&1u)*120u,y=146u+(k/2u)*30u;
+    ui_border(x,y,120,30,0x5e9f);ui_k_option(x,y,120,label,0xffff);
+    text_region(x+6,y+18,108,value,0x07e0,0,1,1);
+}
 /* Patch only affected columns when markers move; waveform scan changes
    repaint the waveform region, never the labels or complete page. */
 static void ui_edit_wave(se_edit *e){

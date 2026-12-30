@@ -1,0 +1,116 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "sample_process.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define FAT 32u
+#define FATSZ 520u
+#define DATA (FAT+2*FATSZ)
+#define BLOCKS (DATA+66000u)
+static uint8_t (*image)[512];
+static mf_volume v;
+static se_work work;
+static unsigned writes,corrupt_at,fail_lba=UINT32_MAX;
+static unsigned last_phase,last_percent,phase_mask,inject_corruption;
+static void le(uint8_t *p,uint32_t n,unsigned len){while(len--){*p++=(uint8_t)n;n>>=8;}}
+static uint32_t u32(const uint8_t *p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
+static int rd(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS||lba==fail_lba)return -1;memcpy(b,image[lba],512);return 0;}
+static int wr(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS)return -1;memcpy(image[lba],b,512);if(++writes==corrupt_at)image[lba][50]^=1;return 0;}
+static int sync_cb(void *ctx){(void)ctx;return 0;}
+static void setup(void){
+    image=calloc(BLOCKS,512);assert(image);
+    uint8_t *b=image[0];le(b+11,512,2);b[13]=1;le(b+14,FAT,2);b[16]=2;
+    le(b+32,BLOCKS,4);le(b+36,FATSZ,4);le(b+44,2,4);le(b+48,1,2);le(b+50,6,2);b[510]=0x55;b[511]=0xaa;
+    memcpy(image[6],b,512);b=image[1];le(b,0x41615252,4);le(b+484,0x61417272,4);le(b+488,65999,4);le(b+492,3,4);le(b+508,0xaa550000,4);memcpy(image[7],b,512);
+    b=image[FAT];le(b,0x0ffffff8,4);le(b+4,0x0fffffff,4);le(b+8,0x0fffffff,4);memcpy(image[FAT+FATSZ],b,512);
+    assert(!mf_mount(&v,rd,0,0,BLOCKS));
+}
+static void clean(void){assert(!v.writing&&!v.write_failed&&!memcmp(image[FAT],image[FAT+FATSZ],FATSZ*512));assert(u32(image[FAT]+4)&0x08000000u);}
+typedef struct {uint32_t len,rate;unsigned silence,extreme;} generator;
+static int32_t value(const generator *g,uint32_t i){
+    if(g->silence)return 0;
+    if(g->extreme)return i&1?32767:-32768;
+    return (int32_t)(i%20001u)-10000;
+}
+static int generated(void *ctx,uint32_t off,uint8_t *dst,uint32_t n){
+    generator *g=ctx;uint8_t h[44]={0};memcpy(h,"RIFF",4);le(h+4,36+2*g->len,4);
+    memcpy(h+8,"WAVEfmt ",8);le(h+16,16,4);le(h+20,1,2);le(h+22,1,2);le(h+24,g->rate,4);le(h+28,2*g->rate,4);le(h+32,2,2);le(h+34,16,2);memcpy(h+36,"data",4);le(h+40,2*g->len,4);
+    for(unsigned i=0;i<n;i++,off++){
+        if(off<44)dst[i]=h[off];
+        else{uint16_t s=(uint16_t)value(g,(off-44)/2u);dst[i]=(uint8_t)(s>>((off&1u)*8u));}
+    }
+    return 0;
+}
+static void progress(void *ctx,unsigned phase,unsigned percent){
+    (void)ctx;assert(phase<4&&percent<=100);
+    if(phase==last_phase)assert(percent>=last_percent);
+    else if(last_phase!=UINT32_MAX)assert(phase>last_phase);
+    last_phase=phase;last_percent=percent;phase_mask|=1u<<phase;
+    if(inject_corruption&&phase==SE_WRITE&&percent){corrupt_at=writes+1;inject_corruption=0;}
+}
+static void begin_progress(void){last_phase=UINT32_MAX;last_percent=phase_mask=0;}
+static mw_wav parse(const mf_entry *e,mf_file *f){mw_wav w;assert(!mf_open(&v,f,e)&&!mw_parse(mf_read_at,f,e->size,&w));return w;}
+static void verify(const mf_entry *e,const generator *g,uint32_t first,uint32_t count,const se_process *p){
+    mf_file f;mw_wav w=parse(e,&f);assert(w.sample_rate==g->rate&&w.data_bytes==2u*count&&e->size==44u+2u*count);
+    uint32_t peak=0;for(uint32_t i=0;i<count;i++){int32_t x=value(g,first+i);unsigned a=x<0?(unsigned)-x:(unsigned)x;if(a>peak)peak=a;}
+    uint32_t a=g->rate*p->fade_in_ms/1000u,b=g->rate*p->fade_out_ms/1000u;if(a>count)a=count;if(b>count)b=count;
+    uint8_t buf[512];for(uint32_t at=0;at<count;){
+        uint32_t n=count-at;if(n>256)n=256;assert(!mf_read_at(&f,w.data_offset+2*at,buf,2*n));
+        for(unsigned i=0;i<n;i++){
+            uint32_t pos=at+i,rev=count-1u-pos;
+            int32_t x=value(g,first+(p->reverse?rev:pos));
+            if(p->gain_step==SE_GAIN_NORMALIZE){if(peak)x=x*32767/(int32_t)peak;}
+            else x=x*(int32_t)(5*p->gain_step)/100;
+            if(pos<a)x=x*(int32_t)(a>1?pos*32768u/(a-1u):0)/32768;
+            if(rev<b)x=x*(int32_t)(b>1?rev*32768u/(b-1u):0)/32768;
+            if(x>32767)x=32767;
+            if(x< -32768)x=-32768;
+            assert((uint16_t)x==(uint16_t)(buf[2*i]|buf[2*i+1]<<8));
+        }
+        at+=n;
+    }
+}
+int main(void){
+    setup();mf_entry root,samples,srcdir,original,saved,edited,e;generator g={.len=70001,.rate=44100};
+    assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_mkdir(&v,v.root,"STREAMER",&root));
+    assert(!mf_mkdir(&v,root.cluster,"SAMPLES",&samples));assert(!mf_mkdir(&v,samples.cluster,"INPUT",&srcdir));
+    assert(!mf_put(&v,srcdir.cluster,"SOURCE.WAV",44u+2*g.len,generated,&g,0,&original));
+    assert(!mf_write_end(&v));clean();
+    mf_file f;mw_wav w=parse(&original,&f);se_edit edit;assert(!se_init(&edit,&w));edit.start=7;edit.end=g.len-3;
+    se_process p;se_defaults(&p);uint32_t sc=samples.cluster;
+    begin_progress();assert(!se_save_wav(&v,root.cluster,&sc,&original,&edit,&p,&work,wr,sync_cb,progress,0,&saved));
+    assert(!strcmp(saved.name,"EDIT001.WAV")||!strcmp(saved.name,"edit001.wav"));assert(sc==samples.cluster&&phase_mask==14u&&last_percent==100);
+    verify(&saved,&g,edit.start,edit.end-edit.start,&p);clean();
+    /* Existing file and directory both count toward the fresh-name sequence. */
+    assert(mf_find_dir(&v,sc,"EDITED",&edited)==1);
+    assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_mkdir(&v,edited.cluster,"edit009.wav",&e));assert(!mf_write_end(&v));
+    p=(se_process){.gain_step=SE_GAIN_NORMALIZE,.reverse=1,.fade_in_ms=20,.fade_out_ms=40};
+    begin_progress();assert(!se_save_wav(&v,root.cluster,&sc,&original,&edit,&p,&work,wr,sync_cb,progress,0,&saved));
+    assert(!strcmp(saved.name,"EDIT010.WAV")||!strcmp(saved.name,"edit010.wav"));assert(phase_mask==15u);
+    verify(&saved,&g,edit.start,edit.end-edit.start,&p);clean();
+    /* Verify every original frame, independently of the saved results. */
+    se_defaults(&p);verify(&original,&g,0,g.len,&p);
+    /* Read failure in peak pass must not open a write transaction. */
+    p.gain_step=SE_GAIN_NORMALIZE;fail_lba=DATA+original.cluster-2+1;v.data_cached=UINT32_MAX;
+    unsigned before=writes;begin_progress();assert(se_save_wav(&v,root.cluster,&sc,&original,&edit,&p,&work,wr,sync_cb,progress,0,&saved)<0);
+    assert(writes==before);clean();
+    /* Source failure during export reclaims unpublished chain. */
+    p.gain_step=20;begin_progress();assert(se_save_wav(&v,root.cluster,&sc,&original,&edit,&p,&work,wr,sync_cb,progress,0,&saved)<0);
+    fail_lba=UINT32_MAX;v.data_cached=UINT32_MAX;assert(!mf_find_file(&v,edited.cluster,"edit011.wav",&e));clean();
+    /* Saturation, silence normalization, short/overlapping fades and rates. */
+    for(unsigned k=0;k<3;k++){
+        generator shortg={.len=k?7:100,.rate=k==0?11025:k==1?22050:44100,.extreme=k!=1,.silence=k==1};
+        const char *name=k==0?"LOUD.WAV":k==1?"SILENT.WAV":"SHORT.WAV";
+        assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,srcdir.cluster,name,44+2*shortg.len,generated,&shortg,0,&e));assert(!mf_write_end(&v));
+        w=parse(&e,&f);assert(!se_init(&edit,&w));p=(se_process){.gain_step=k==1?SE_GAIN_NORMALIZE:40,.fade_in_ms=k==2?2000:0,.fade_out_ms=k==2?2000:0,.reverse=k==2};
+        begin_progress();assert(!se_save_wav(&v,root.cluster,&sc,&e,&edit,&p,&work,wr,sync_cb,progress,0,&saved));verify(&saved,&shortg,0,shortg.len,&p);clean();
+    }
+    /* Guard wrong root and dirty-media readback failure. */
+    before=writes;assert(se_save_wav(&v,srcdir.cluster,&sc,&e,&edit,&p,&work,wr,sync_cb,0,0,&saved)<0&&writes==before);
+    begin_progress();inject_corruption=1;
+    assert(se_save_wav(&v,root.cluster,&sc,&e,&edit,&p,&work,wr,sync_cb,progress,0,&saved)<0&&v.write_failed);
+    assert(!inject_corruption&&!(phase_mask&(1u<<SE_COMPLETE))&&!v.writing);
+    assert(!mf_find_file(&v,edited.cluster,"edit014.wav",&saved));
+    free(image);puts("EDIT save new WAV: multi-window reverse, trim, exact normalization, fades, saturation, silence, names, source preservation and write safety PASS");
+}
