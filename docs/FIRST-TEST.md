@@ -29,7 +29,7 @@ New-chip hardware installation has not been verified. No OTA or raw flash tools.
    Check note-off in CLASSIC/MULTI GATE vs SHOT; MAP ignores note-off.
    PLAY stops, ENV reopens the existing assignments. Test SEL/ENV auditions
    again. Report audible latency, U/DMA, voice activity or panel mapping issues.
-   The physical MASTER knob controls listening volume; SELECT does not; no new global/track mixer.
+   The physical MASTER knob controls listening volume; SELECT changes pages in HOME/GLO. GLO mixer controls apply on the next arm.
 6. All settings are session-only. Remount/reboot clears assignments. No
    artificial reboot required for testing. Both OCT at boot returns UBOOT.
    STREAMER never writes USB or device flash. Use the loader for recovery.

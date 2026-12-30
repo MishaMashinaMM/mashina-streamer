@@ -12,7 +12,12 @@
 #define PV_MAX_SECTORS (PV_MAX_VOICES*8u)
 #define PV_NO_BLOCK 255u
 #define PV_MIX_SUM 0u
-#define PV_MIX_AVG 1u
+#define PV_MIX_AVG 1u /* legacy native comparison */
+#define PV_LIMIT_OFF 0u
+#define PV_LIMIT_LITE 1u
+#define PV_LIMIT_FULL 2u
+#define PV_OFFSET_MAX 250u
+#define PV_TRANSPOSE_MAX 12
 #define PV_ON 1u
 #define PV_OFF 2u
 #define PV_PANIC 3u
@@ -34,6 +39,9 @@ typedef struct {
     unsigned sample,root,channel;
     uint32_t instrument;
     uint16_t record,count,rate;
+    uint8_t attenuation; /* 0 = unity, 100 = mute */
+    int8_t pan,transpose;
+    uint8_t delay_ms;
     volatile uint32_t underruns,min_buffered,triggers;
 } pv_track;
 typedef struct {
@@ -43,9 +51,13 @@ typedef struct {
     uint8_t blocks[PV_BLOCKS];
     uint32_t offset,released;
     volatile uint32_t produced,consumed,epoch,generation,active,pos;
-    uint32_t frac,step,age;
+    uint32_t frac,step,age,delay;
     volatile unsigned track,note;
 } pv_voice;
+typedef struct {
+    int32_t low[2];
+    unsigned limiter_gain;
+} pv_output;
 typedef struct {
     pv_sample sample[PV_TRACKS];
     pv_track track[PV_TRACKS];
@@ -84,6 +96,8 @@ void pv_render(pv_player *p,int16_t *out,int32_t *mix,uint32_t frames);
    Returns number of saturated stereo frames; gain is applied BEFORE clipping. */
 uint32_t pv_render_bus(pv_player *p,int32_t *out,int32_t *mix,uint32_t frames,
                        unsigned mode,unsigned gain);
+/* Product stereo bus; state owned by audio IRQ, cleared before arming. */
+uint32_t pv_render_stereo(pv_player *p,int32_t *out,uint32_t frames,pv_output *state,unsigned limiter,unsigned mono,unsigned eq,unsigned gain);
 unsigned pv_active(const pv_player *p);
 unsigned pv_track_active(const pv_player *p,unsigned t);
 uint32_t pv_track_rate(const pv_player *p,unsigned t);

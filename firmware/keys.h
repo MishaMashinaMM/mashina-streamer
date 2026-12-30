@@ -15,6 +15,8 @@
 #define KEY_SEL 16u
 #define KEY_ENV 32u
 #define KEY_SAVE 64u
+#define KEY_GLO 128u
+static volatile unsigned led_dim_us=3;
 static void pa_level(unsigned pin,int high){if(high)PA(0)|=1u<<pin;else PA(0)&=~(1u<<pin);}
 static void key_init(void){
     const uint32_t outs=(1u<<1)|(1u<<3)|(1u<<4)|(1u<<9)|(1u<<10),in=(1u<<0)|(1u<<5)|(1u<<6)|(1u<<8);
@@ -34,8 +36,9 @@ static void led_lines(unsigned rows){
 static void led_pulse(unsigned col,unsigned active){
     unsigned dim=panel_led_rows(col,0x3fffu),bright=panel_led_rows(col,active);
     if(!dim)return;
-    led_lines(dim);fm1_delay_us(3);
-    if(bright){led_lines(bright);fm1_delay_us(29);}
+    unsigned d=led_dim_us;
+    if(d){led_lines(dim);fm1_delay_us(d);}
+    if(bright){led_lines(bright);fm1_delay_us(32u-d);}
     led_lines(0);
 }
 static unsigned keys_scan(unsigned *enc,unsigned k[5],unsigned scan_knobs,unsigned active){
@@ -56,6 +59,7 @@ static unsigned keys_scan(unsigned *enc,unsigned k[5],unsigned scan_knobs,unsign
         if(a[4]&(1u<<5))keys|=KEY_SEL; /* printed SCL/SEL role */
         if(a[2]&(1u<<5))keys|=KEY_ENV;
         if(a[5]&(1u<<5))keys|=KEY_SAVE;
+        if(a[8]&(1u<<6))keys|=KEY_GLO;
     }else{
         /* Light-only columns: no input settle/read or encoder work while armed.
            Blank between every latch; note LEDs remain off. */

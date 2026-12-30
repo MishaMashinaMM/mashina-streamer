@@ -59,6 +59,8 @@ int main(void){
     assert(!sp_save(&v,&blank,"EMPTY",0,&w,empty,wr,sync_cb,progress,&log)&&log.complete==1&&!log.intermediate);
     memset(&log,0,sizeof log);
     tracks[0].enabled=1;tracks[0].channel=4;tracks[0].note=36;
+    tracks[0].attenuation=35;tracks[0].pan=-100;tracks[0].delay_ms=250;tracks[0].transpose=12;
+    tracks[1].pan=100;tracks[1].transpose=-12;
     for(unsigned i=0;i<128;i++)tracks[0].map[i]=st_reference(2,drums.cluster,&c);
     tracks[0].classic=st_reference(1,piano.cluster,&b);
     tracks[1].mode=ST_CLASSIC;tracks[1].root=60;tracks[1].classic=st_reference(1,piano.cluster,&a);

@@ -18,6 +18,8 @@ typedef struct {
     pv_map_ref map[128],classic;
     uint32_t instrument;
     uint8_t mode,channel,enabled,gate,root,note;
+    uint8_t attenuation,delay_ms;
+    int8_t pan,transpose;
 } st_track;
 int st_mount(mf_volume *v,st_catalog *c);
 int st_list_open(mf_volume *v,st_list *l,uint32_t parent,unsigned dirs);

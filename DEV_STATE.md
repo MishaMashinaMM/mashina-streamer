@@ -21,3 +21,8 @@ Same 128 KiB XIP / 96 KiB RAM guards, pinned SDK hashes, app-only tag/layout, pi
 
 ## Next
 Await explicit approval before merging and triggering a gated FWSC; physical dirty-update, progress and SAVE/LOAD/SAVE AS and project independence with backed-up FAT32 USB; consolidate feedback before mixer/FX or file management.
+
+## Pending HOME/GLO checkpoint
+- HOME CONTROLS/AUDIO: SELECT pages; K1–K4 hold duration, acceleration (continuous mixer/note values), idle LED, encoder direction calibration; stereo/mono, simple shared-output speaker EQ, OFF/LITE/FULL linked stereo peak control, About. HOME settings session-only; calibration is encoder direction, not physical remapping. GLO PA6 col8 / LED7 from pinned panel mapping; GLO 1 overview, 2 mixer/tuning with PRESETS track and K1 volume, K2 pan, K3 ±12 ST, K4 positive delay 0–250ms. HOME/GLO PLAY arms; SEL/ENV previews unaffected by project track parameters. Stop before editing (preserve armed scan timing). Prior HOME shortcut footer removed. Retained cells and 6px insets.
+- Stereo bus reuses codec DMA free half for accumulation, removes mono scratch buffer. No changes to audio arena, voice count, flash or USB write bounds. OFF sum/clamp, LITE/FULL progressively lower linked peak threshold before physical master; not identical synth leveler. MAP pitch shift preserves pad note, CLASSIC transposes, MULTI shifts lookup note; delay in output frames, note-off/retrigger cancels pending gate. MSP2 72-byte header records four mixer bytes per track, prior MSP1 load neutral; CRC and same FAT safety. 
+- Optimized and ASan/UBSan native suite and 32-bit freestanding syntax passed; target/physical test still pending. Do not merge/main/build FWSC until explicitly approved.

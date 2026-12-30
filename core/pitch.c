@@ -173,12 +173,22 @@ static void note_on(pv_player *p,unsigned t,unsigned note){
     int diff=0;
     if(tr->instrument){
         const pv_sample *records=p->memory->records+tr->record;
+        int target=(int)note;
+        if(tr->instrument<UINT32_MAX-PV_TRACKS)target+=tr->transpose;
+        else diff=tr->transpose; /* MAP keeps pad mapping, transposes its WAV */
+        if(target<0||target>127){p->rejected++;return;}
+        unsigned lookup=(unsigned)target;
         unsigned lo=0,hi=tr->count;
-        while(lo<hi){unsigned m=(lo+hi)/2u;if(records[m].note<note)lo=m+1u;else hi=m;}
-        if(lo==tr->count||records[lo].note!=note){p->rejected++;return;}
+        while(lo<hi){unsigned m=(lo+hi)/2u;if(records[m].note<lookup)lo=m+1u;else hi=m;}
+        if(lo==tr->count||records[lo].note!=lookup){p->rejected++;return;}
         s=&records[lo];
     }else{s=&p->sample[tr->sample];diff=(int)note-(int)tr->root;}
-    if(diff< -24||diff>24){p->rejected++;return;}
+    if(!tr->instrument){
+        if(diff< -24||diff>24){p->rejected++;return;}
+        diff+=tr->transpose;
+    }
+    unsigned up=0,down=0;
+    if(diff>24){diff-=12;up=1;}else if(diff< -24){diff+=12;down=1;}
     unsigned pick=p->capacity,idle=p->capacity,old=p->capacity;
     uint32_t oldest=0;
     for(unsigned i=0;i<p->capacity;i++){
@@ -196,7 +206,8 @@ static void note_on(pv_player *p,unsigned t,unsigned note){
     }
     pv_voice *a=&p->voice[pick];
     stop(a);a->track=t;a->note=note;a->source=s;a->pos=0;a->frac=0;
-    a->step=ratios[diff+24]>>(s->rate==11025?2u:s->rate==22050?1u:0u);
+    a->step=(ratios[diff+24]<<up)>>(down+(s->rate==11025?2u:s->rate==22050?1u:0u));
+    a->delay=((uint32_t)tr->delay_ms*44100u+500u)/1000u;
     /* Dense banks may have insufficient attack time for a full USB read.
        Wait for body headroom BEFORE emitting any audio, not mid-attack. */
     unsigned wait=tr->instrument&&s->cached<s->samples&&
@@ -270,7 +281,7 @@ int pv_service(pv_player *p){
         uint32_t blocks=(a->produced/PV_SECTOR+!!(a->produced&(PV_SECTOR-1u)))-a->released;
         if(blocks>=quota)continue;
         uint32_t fill=available(a,s),r=a->step;
-        if(pick==p->capacity||fill*rate<best*r){pick=i;best=fill;rate=r;chosen_gen=gen;}
+        if(pick==p->capacity||fill*(rate>>4)<best*(r>>4)){pick=i;best=fill;rate=r;chosen_gen=gen;}
     }
     if(pick==p->capacity)return 0;
     pv_voice *a=&p->voice[pick];p->next=(pick+1u)%p->capacity;
@@ -307,33 +318,48 @@ static inline int peek(const pv_player *p,const pv_voice *a,const pv_sample *s,
     }
     *out=pcm(c->ptr+2u*(i-c->first));return 1;
 }
-static unsigned collect_mix(pv_player *p,int32_t *mix,uint32_t frames){
-    for(uint32_t j=0;j<frames;j++)mix[j]=0;
+static unsigned collect_mix(pv_player *p,int32_t *mix,uint32_t frames,unsigned stereo){
+    unsigned stride=stereo?2u:1u;
+    for(uint32_t j=0;j<frames*stride;j++)mix[j]=0;
     if(!p)return 1;
     unsigned count=0;
     for(unsigned i=0;i<p->capacity;i++){
         pv_voice *a=&p->voice[i];if(!a->active)continue;
         const pv_sample *s=sample_of(p,a);pv_track *t=&p->track[a->track];
+        uint32_t start=a->delay<frames?a->delay:frames;
+        a->delay-=start;
+        if(start==frames)continue;
         if(a->active==2u){
             if(!all_read(a,s)&&available(a,s)<attack_min(s))continue;
             a->active=1;
         }
         count++;
         uint32_t pos=a->pos,frac=a->frac;
+        int32_t l=128,r=128;
+        if(stereo){
+            int32_t vol=(100-t->attenuation)*128/100;
+            l=t->pan>0?vol*(100-t->pan)/100:vol;
+            r=t->pan<0?vol*(100+t->pan)/100:vol;
+        }
         /* Original 44.1 kHz pitch: mix contiguous PCM spans instead of
            performing per-frame cache lookups and phase calculations. */
         if(a->step==65536u&&!frac){
-            uint32_t j=0;
+            uint32_t j=start;
             while(j<frames&&pos<s->samples){
                 uint32_t n;const uint8_t *q=span(p,a,s,pos,&n);
                 if(!q){t->underruns+=frames-j;break;}
                 if(n>frames-j)n=frames-j;
-                for(uint32_t k=0;k<n;k++)mix[j+k]+=pcm(q+2u*k);
+                if(!stereo){for(uint32_t k=0;k<n;k++)mix[j+k]+=pcm(q+2u*k);}
+                else if(l==128&&r==128){
+                    for(uint32_t k=0;k<n;k++){int32_t x=pcm(q+2u*k);mix[2*(j+k)]+=x;mix[2*(j+k)+1]+=x;}
+                }else{
+                    for(uint32_t k=0;k<n;k++){int32_t x=pcm(q+2u*k);mix[2*(j+k)]+=x*l/128;mix[2*(j+k)+1]+=x*r/128;}
+                }
                 pos+=n;j+=n;
             }
         }else{
           pv_cursor cursor={0};
-          for(uint32_t j=0;j<frames;j++){
+          for(uint32_t j=start;j<frames;j++){
             if(pos>=s->samples)break;
             int16_t x,y;
             if(!peek(p,a,s,&cursor,pos,&x)){t->underruns+=frames-j;break;}
@@ -342,7 +368,8 @@ static unsigned collect_mix(pv_player *p,int32_t *mix,uint32_t frames){
                 if(!peek(p,a,s,&cursor,pos+1u,&y)){t->underruns+=frames-j;break;}
                 val+=((int32_t)y-x)*(int32_t)(frac>>1)/32768;
             }
-            mix[j]+=val;
+            if(!stereo)mix[j]+=val;
+            else{mix[2*j]+=val*l/128;mix[2*j+1]+=val*r/128;}
             uint32_t f=frac+a->step;pos+=f>>16;frac=f&65535u;
           }
         }
@@ -358,12 +385,12 @@ static unsigned collect_mix(pv_player *p,int32_t *mix,uint32_t frames){
     return count?count:1u;
 }
 void pv_render(pv_player *p,int16_t *out,int32_t *mix,uint32_t frames){
-    int32_t count=(int32_t)collect_mix(p,mix,frames);
+    int32_t count=(int32_t)collect_mix(p,mix,frames,0);
     for(uint32_t j=0;j<frames;j++)out[2u*j]=out[2u*j+1u]=(int16_t)(mix[j]/count);
 }
 uint32_t pv_render_bus(pv_player *p,int32_t *out,int32_t *mix,uint32_t frames,
                        unsigned mode,unsigned gain){
-    int32_t count=(int32_t)collect_mix(p,mix,frames);
+    int32_t count=(int32_t)collect_mix(p,mix,frames,0);
     int32_t g=(int32_t)(gain>128u?128u:gain);
     if(mode==PV_MIX_AVG){
         /* Preserve the previous PCM16 average and codec scale exactly.
@@ -379,6 +406,57 @@ uint32_t pv_render_bus(pv_player *p,int32_t *out,int32_t *mix,uint32_t frames,
         if(x>8388607){x=8388607;clipped++;}
         else if(x< -8388608){x= -8388608;clipped++;}
         out[2u*j]=out[2u*j+1u]=x;
+    }
+    return clipped;
+}
+
+
+/* Linked stereo peak control before physical MASTER. OFF is exact SUM,
+   LITE protects peaks near full scale, FULL provides stronger headroom.
+   A fast attack and gradual block release avoid voice-count gain changes.
+   Final clamp remains mandatory for representable codec words. */
+uint32_t pv_render_stereo(pv_player *p,int32_t *out,uint32_t frames,pv_output *state,
+                          unsigned limiter,unsigned mono,unsigned eq,unsigned gain){
+    collect_mix(p,out,frames,1);
+    if(!p){*state=(pv_output){0};return 0;}
+    uint32_t peak=0;
+    if(eq||mono||limiter){
+        for(uint32_t j=0;j<frames;j++){
+            if(mono)out[2*j]=out[2*j+1]=(out[2*j]+out[2*j+1])/2;
+            for(unsigned c=0;c<2;c++){
+                int32_t x=out[2*j+c];
+                if(eq){
+                    state->low[c]+=(x-state->low[c])/64;
+                    x=eq==1?x-state->low[c]:x+state->low[c]/2;
+                    out[2*j+c]=x;
+                }else state->low[c]=0;
+                uint32_t a=(uint32_t)(x<0?-x:x);if(a>peak)peak=a;
+            }
+        }
+    }
+    unsigned q=1024;
+    if(limiter){
+        unsigned threshold=limiter==PV_LIMIT_LITE?56000u:24000u;
+        unsigned target=peak>threshold?threshold*1024u/peak:1024u;
+        q=state->limiter_gain?state->limiter_gain:1024u;
+        if(target<q)q=target;
+        else if(target>q){unsigned d=(target-q)/32u;q+=d?d:1u;}
+        if(!q)q=1;
+    }
+    state->limiter_gain=q;
+    if(!eq){state->low[0]=state->low[1]=0;}
+    int32_t g=(int32_t)(gain>128?128:gain);uint32_t clipped=0;
+    for(uint32_t j=0;j<frames;j++){
+        unsigned clip=0;
+        for(unsigned c=0;c<2;c++){
+            int32_t x=out[2*j+c];
+            if(q!=1024)x=x*(int32_t)q/1024;
+            x*=g;
+            if(x>8388607){x=8388607;clip=1;}
+            else if(x< -8388608){x= -8388608;clip=1;}
+            out[2*j+c]=x;
+        }
+        clipped+=clip;
     }
     return clipped;
 }

@@ -44,7 +44,8 @@ assignments until USB remount or reboot, or persist all of them together with SA
 
 ## Controls
 
-- **HOME**: performance overview, PRESETS selects track, PLAY arms/disarms assigned tracks.
+- **HOME**: system controls and audio settings; SELECT changes pages. PLAY arms/disarms assigned tracks.
+- **GLO**: track overview and combined mixer/tuning page; SELECT changes pages, PRESETS selects track. K1 volume (0–100%), K2 pan (L100–R100), K3 transpose (±12 semitones), K4 trigger delay (0–250 ms). Mixer settings apply on the next arm.
 - **SEL (SCL panel button)**: K2 category, K3 child folder, K4 alphabetically sorted WAV list.
 - **ENV**: PRESETS selects track. Page 1: K1 mode, K2 channel, K3 ON/OFF, K4 trigger
   (MAP fixed ONE SHOT). OCT+ opens assignment page, OCT- returns.
@@ -55,12 +56,11 @@ assignments until USB remount or reboot, or persist all of them together with SA
   the selected file's suffix note read-only. File lists wrap both directions.
 - **PLAY on SEL or ENV assignment**: preview selected WAV at original speed.
   PLAY again stops; EOF stops automatically. Stop before making other changes.
-- **MASTER (physical volume knob)**: live output level, including previews. SELECT does not change volume. No per-track volume/pan or global
-  setting pages in this stage.
+- **MASTER (physical volume knob)**: live output level, including previews. SELECT changes HOME/GLO pages, never volume. HOME settings are independent of projects.
 
-Connect a powered USB OTG stick and TRS MIDI controller. Press HOME/SEL/ENV/SAVE to
-mount, then assign tracks. HOME PLAY arms TRS performance. No external MIDI triggers
-during file preview. No manual rename/delete/move/conversion, FX, EQ, ADSL or sequencer in this stage.
+Connect a powered USB OTG stick and TRS MIDI controller. Press SEL/ENV/SAVE or PLAY to
+mount, then assign tracks. HOME or GLO PLAY arms TRS performance. No external MIDI triggers
+during file preview. No manual rename/delete/move/conversion, FX, global performance EQ, ADSL or sequencer in this stage.
 
 The existing 17 voice descriptors are shared by all modes. The 60 KiB streaming arena
 is smaller than the original 72 KiB to retain six full 128-note MAP tables and browsing
@@ -82,7 +82,7 @@ remain live after loading or saving. Reboot is not needed.
 Each project is a directory under STREAMER/PROJECTS with its same-named MSP
 settings file and independent INSTRUMENTS/SAMPLES folders. MAP and CLASSIC copy
 only assigned WAVs; MULTI copies its complete bank. Inactive mode assignments,
-disabled tracks are included. Physical MASTER volume is live and never restored from a project. Identical dependencies
+disabled tracks are included, together with track volume, pan, transpose and trigger delay (MSP2; MSP1 loads with neutral mixer settings). Physical MASTER volume is live and never restored from a project. Identical dependencies
 are reused; conflicting files are never overwritten (use SAVE AS with a new name).
 Previously referenced multisample banks cannot gain unexpected notes during an
 update. Old unreferenced project WAVs are retained. Project loading validates
@@ -108,3 +108,10 @@ See [DEV_STATE.md](DEV_STATE.md) and [AGENTS.md](AGENTS.md).
 GPL-3.0-only. Hardware and engine provenance in firmware/UPSTREAM.md.
 
 For v0.2 see [project hardware test](docs/PROJECT-TEST.md).
+
+
+### HOME and track mixer
+
+HOME controls: hold time (0.3–0.6 s), continuous knob speedup, idle button glow (OFF/DIM/HIGH), encoder direction calibration (K4 right, hold PLAY, rotate each indicated knob clockwise; HOME cancels). Audio: stereo/mono, speaker EQ (FLAT/LOWCUT/BASS+), MIX GAIN (OFF/LITE/FULL), ABOUT. These preferences are session-only, independent of projects; no flash or settings-file writes. Speaker EQ affects the shared analog output. OFF bypasses dynamic gain (final codec saturation remains); LITE and FULL are progressively stronger linked stereo peak control before physical MASTER. They are not the synth's identical leveler DSP.
+
+GLO 1/2 shows the six tracks. GLO 2/2 shows the track list and four mixer values. MAP transpose changes playback pitch, not pad assignment; CLASSIC adds pitch shift to the existing root-relative range; MULTI selects the transposed exact note WAV (missing notes do not play). Offset is a positive trigger delay, not a sample start trim; gate note-off cancels pending triggers. Stop playback before editing, then PLAY to re-arm. No new FX or per-note controls.

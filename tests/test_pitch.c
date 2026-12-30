@@ -271,8 +271,45 @@ static void mix_levels(void){
     for(unsigned i=0;i<8;i++)assert(!out[i]);
     puts("STREAM SUM fixed voice levels, AVG compatibility, gain-before-clip PASS");
 }
+static void stereo_controls(void){
+    pv_player p={0};pv_output state={0};p.memory=&memory;p.samples=1;p.arena_used=PV_PAGE;
+    p.sample[0]=(pv_sample){.cached=128,.samples=128,.rate=44100};
+    for(unsigned i=0;i<128;i++)le(memory.pages[0]+2*i,20000,2);
+    for(unsigned t=0;t<PV_TRACKS;t++)p.track[t]=(pv_track){.root=60,.min_buffered=UINT32_MAX,.rate=44100};
+    pv_arm(&p,&memory);int32_t out[256];
+    p.mask=1;p.track[0].pan=-100;p.track[0].attenuation=50;
+    pv_event(&p,PV_EVENT(PV_ON,0,60),1);
+    assert(!pv_render_stereo(&p,out,4,&state,PV_LIMIT_OFF,0,0,128));
+    assert(out[0]==1280000&&out[1]==0);
+    pv_event(&p,PV_EVENT(PV_ON,0,60),1);
+    assert(!pv_render_stereo(&p,out,4,&state,PV_LIMIT_OFF,1,0,128));
+    assert(out[0]==640000&&out[1]==out[0]);
+    p.track[0].attenuation=0;p.track[0].pan=100;p.track[0].transpose=12;p.track[0].delay_ms=1;
+    pv_event(&p,PV_EVENT(PV_ON,0,60),1);
+    assert(p.voice[0].step==131072&&p.voice[0].delay==44);
+    assert(!pv_render_stereo(&p,out,48,&state,PV_LIMIT_OFF,0,0,128));
+    for(unsigned i=0;i<88;i++)assert(!out[i]);
+    assert(out[88]==0&&out[89]==2560000&&p.voice[0].pos==8);
+    pv_event(&p,PV_EVENT(PV_OFF,0,60),1);assert(!pv_active(&p));
+    pv_event(&p,PV_EVENT(PV_ON,0,60),1);pv_event(&p,PV_EVENT(PV_OFF,0,60),1);
+    assert(!pv_active(&p));
+    p.track[0].pan=0;p.track[0].transpose=0;p.track[0].delay_ms=0;p.mask=63;
+    pv_event(&p,PV_EVENT(PV_ON,0,60),0);
+    assert(pv_render_stereo(&p,out,4,&state,PV_LIMIT_OFF,0,0,128)==4&&out[0]==8388607);
+    pv_event(&p,PV_EVENT(PV_ON,0,60),0);state=(pv_output){0};
+    assert(!pv_render_stereo(&p,out,4,&state,PV_LIMIT_LITE,0,0,128));
+    int32_t lite=out[0];assert(lite>6000000&&lite<8388607&&out[1]==lite);
+    pv_event(&p,PV_EVENT(PV_ON,0,60),0);state=(pv_output){0};
+    assert(!pv_render_stereo(&p,out,4,&state,PV_LIMIT_FULL,0,0,128));
+    assert(out[0]>2000000&&out[0]<lite&&out[0]==out[1]);
+    pv_event(&p,PV_EVENT(PV_ON,0,60),0);
+    assert(!pv_render_stereo(&p,out,4,&state,PV_LIMIT_FULL,0,0,0)&&!out[0]&&!out[1]);
+    pv_stop(&p);p.mask=1;p.track[0].attenuation=100;pv_event(&p,PV_EVENT(PV_ON,0,60),0);
+    assert(!pv_render_stereo(&p,out,4,&state,PV_LIMIT_OFF,0,0,128)&&!out[0]&&!out[1]);
+    puts("STREAMER stereo pan, volume, mono, transpose, offset, gate and OFF/LITE/FULL PASS");
+}
 int main(void){
-    mix_levels();parser();exact(44100,6,60,65536);exact(22050,6,72,65536);
+    stereo_controls();mix_levels();parser();exact(44100,6,60,65536);exact(22050,6,72,65536);
     exact(44100,1,72,131072);exact(44100,1,48,32768);
     exact(22050,1,67,49096);
     exact(11025,6,60,16384);exact(11025,1,48,8192);

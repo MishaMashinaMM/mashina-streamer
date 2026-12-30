@@ -92,6 +92,27 @@ int main(void){
     ui_k_option(0,47,240,"K1: SAVE AS",0xffff);
     assert(min_x==6&&min_y==53&&max_x==234&&max_y==61);
     assert(glyph('|')!=glyph('?')&&font[glyph('|')][0]==4);
+    /* HOME four cards: changing one value does not redraw its label or other cells. */
+    ui_cache_reset();ui_clear(0,240);
+    for(unsigned k=0;k<4;k++){
+        unsigned x=(k&1u)*120,y=45+(k/2)*75;
+        ui_border(x,y,120,75,0x5e9f);ui_k_option(x,y,120,"K OPTION",0xffff);
+        text_region(x+6,y+30,108,"OFF",0x07e0,0,2,1);
+    }
+    reset_counts();text_region(6,150,108,"LITE",0x07e0,0,2,1);
+    assert(min_x>=6&&max_x<=114&&min_y==150&&max_y==166);
+    reset_counts();text_region(6,150,108,"LITE",0x07e0,0,2,1);assert(!transfers);
+    /* GLO: track highlights and K values are disjoint retained regions. */
+    ui_cache_reset();ui_clear(0,240);
+    for(unsigned i=0;i<6;i++)text_region(0,51+23*i,104,"TRACK",0xffff,i==0?0x2124:0,1,0);
+    for(unsigned k=0;k<4;k++) {
+        unsigned y=45+39*k;ui_border(106,y,134,39,0x5e9f);ui_k_option(106,y,134,"K OPTION",0xffff);
+        text_region(112,y+19,122,"100%",0x07e0,0,2,1);
+    }
+    reset_counts();text_region(112,64,122,"99%",0x07e0,0,2,1);
+    assert(min_x>=112&&max_x<=234&&min_y==64&&max_y==80);
+    reset_counts();for(unsigned i=0;i<6;i++)text_region(0,51+23*i,104,"TRACK",0xffff,i==1?0x2124:0,1,0);
+    assert(transfers==2&&max_x==104);
     puts("display dirty glyphs, cursor, name, list row, retained borders and invalidation PASS");
     return 0;
 }

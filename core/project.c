@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "project.h"
 #include <string.h>
-#define SP_MAGIC "MSP1"
+#define SP_MAGIC "MSP2"
+#define SP_V1_HEADER 48u
 #define SP_CLASSIC 128u
 #define SP_MULTI 129u
 static uint32_t get32(const uint8_t *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
@@ -44,18 +45,24 @@ static int project_dirs(mf_volume *v,uint32_t parent,st_catalog *c){
 }
 static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,uint32_t size,st_catalog *active){
     uint8_t *b=w->bytes;
-    if(size<SP_HEADER+4||memcmp(b,SP_MAGIC,4)||get32(b+4)!=size||crc(b,size-4)!=get32(b+size-4))return -1;
-    unsigned count=(size-SP_HEADER-4)/SP_RECORD;
-    if(count>SP_MAX||SP_HEADER+count*SP_RECORD+4!=size)return -1;
+    if(size<SP_V1_HEADER+4||get32(b+4)!=size||crc(b,size-4)!=get32(b+size-4))return -1;
+    unsigned old=!memcmp(b,"MSP1",4),header=old?SP_V1_HEADER:SP_HEADER;
+    if((!old&&memcmp(b,SP_MAGIC,4))||size<header+4)return -1;
+    unsigned count=(size-header-4)/SP_RECORD;
+    if(count>SP_MAX||header+count*SP_RECORD+4!=size)return -1;
     st_catalog cat=*lib;if(project_dirs(v,parent,&cat))return -1;
     memset(w->staged,0,sizeof w->staged);
     for(unsigned i=0;i<PV_TRACKS;i++){
-        const uint8_t *p=b+12+6*i;
+        const uint8_t *p=b+12+(old?6u:10u)*i;
         if(p[0]>ST_MULTI||p[1]>15||p[2]>1||p[3]>1||p[4]>127||p[5]>127)return -1;
         st_track *t=&w->staged[i];t->mode=p[0];t->channel=p[1];t->enabled=p[2];t->gate=p[3];t->root=p[4];t->note=p[5];
+        if(!old){
+            if(p[6]>100||p[7]>PV_OFFSET_MAX||p[8]>200||p[9]>2*PV_TRANSPOSE_MAX)return -1;
+            t->attenuation=p[6];t->delay_ms=p[7];t->pan=(int8_t)((int)p[8]-100);t->transpose=(int8_t)((int)p[9]-PV_TRANSPOSE_MAX);
+        }
     }
     for(unsigned i=0;i<count;i++){
-        const uint8_t *r=b+SP_HEADER+i*SP_RECORD;
+        const uint8_t *r=b+header+i*SP_RECORD;
         unsigned lane=r[0],kind=r[1],c=r[2];mf_entry folder,file;
         if(lane>=PV_TRACKS||kind>SP_MULTI||c<1||c>2||!bounded_name(r+4)||!cat.category[c+3]||
            mf_find_dir(v,cat.category[c+3],(const char *)r+4,&folder)!=1)return -1;
@@ -190,8 +197,10 @@ int sp_save(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_work *w
     memset(w->bytes,0,sizeof w->bytes);memcpy(w->bytes,SP_MAGIC,4);/* Bytes 8-11 reserved; physical MASTER is never restored from a project. */
     unsigned count=0;
     for(unsigned i=0;i<PV_TRACKS;i++){
-        const st_track *t=&tracks[i];uint8_t *p=w->bytes+12+6*i;
+        const st_track *t=&tracks[i];uint8_t *p=w->bytes+12+10*i;
         p[0]=t->mode;p[1]=t->channel;p[2]=t->enabled;p[3]=t->gate;p[4]=t->root;p[5]=t->note;
+        if(t->attenuation>100||t->delay_ms>PV_OFFSET_MAX||t->pan< -100||t->pan>100||t->transpose< -PV_TRANSPOSE_MAX||t->transpose>PV_TRANSPOSE_MAX)return -1;
+        p[6]=t->attenuation;p[7]=t->delay_ms;p[8]=(uint8_t)(t->pan+100);p[9]=(uint8_t)(t->transpose+PV_TRANSPOSE_MAX);
         }
     /* Copy complete banks first; MAP/CLASSIC may reuse but cannot alter them. */
     for(unsigned pass=0;pass<2;pass++)for(unsigned i=0;i<PV_TRACKS;i++){
