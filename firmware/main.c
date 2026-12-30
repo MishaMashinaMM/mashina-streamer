@@ -197,7 +197,7 @@ static void reset_tracks(void){
 static void disconnect(const char *why){
     close_gate();playing=buffering=pending_stop=mounted=preview=0;player.mask=0;
     memset(&catalog,0,sizeof catalog);memset(&folders,0,sizeof folders);memset(&files,0,sizeof files);
-    reset_tracks();project_name[0]=0;save_confirm=0;if(save_done){save_done=0;lcd_fill(0,186,240,54,0);lcd_sync();}fm1_usb_host_off();status=why;dirty=1;
+    reset_tracks();project_name[0]=0;save_confirm=0;if(save_done){save_done=0;ui_clear(186,54);}fm1_usb_host_off();status=why;dirty=1;
 }
 static void mount_usb(void){
     disconnect("MOUNTING USB");sie_fault=0;probe_status(status);
@@ -260,7 +260,7 @@ static void save_assignment(void){
     else *current_ref()=st_reference(category,folder?folder->cluster:0,file);
 }
 static void dismiss_save_result(void){
-    if(save_done){save_done=0;lcd_fill(0,186,240,54,0);lcd_sync();dirty=1;}
+    if(save_done){save_done=0;ui_clear(186,54);dirty=1;}
 }
 static int enter_screen(unsigned s){
     dismiss_save_result();screen=s;dirty=1;
@@ -286,8 +286,10 @@ static unsigned cycle_category(unsigned c,int delta,unsigned is_sel,unsigned mul
     return n?allowed[clamped(at,delta,n-1)]:c;
 }
 static int save_knobs(const int32_t k[5]){
-    if(k[0]||k[1]||k[2]||k[3])dismiss_save_result();
-    if(k[0]){save_op=clamped(save_op,k[0],2);save_confirm=0;dirty=1;}
+    if(k[0]){
+        unsigned next=clamped(save_op,k[0],2);
+        if(next!=save_op){dismiss_save_result();save_op=next;save_confirm=0;dirty=1;}
+    }
     if(save_op==0&&k[3]){if(st_list_move(&vol,&folders,k[3]))return -1;save_confirm=0;dirty=1;}
     if(save_op==2){
         static const char chars[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_- ";
@@ -357,7 +359,7 @@ static void project_progress(void *ctx,unsigned phase,unsigned percent){
     static unsigned last_phase=UINT32_MAX,last_percent=UINT32_MAX;
     if(ctx){last_phase=last_percent=UINT32_MAX;}
     if(phase==SP_SCANNING||last_phase==UINT32_MAX){
-        lcd_fill(0,186,240,54,0);lcd_sync();
+        ui_clear(186,54);
         lcd_fill(8,214,224,1,WHITE);lcd_fill(8,231,224,1,WHITE);
         lcd_fill(8,214,1,18,WHITE);lcd_fill(231,214,1,18,WHITE);lcd_sync();
         last_percent=UINT32_MAX;
@@ -400,7 +402,7 @@ static void project_action(void){
     vol.errors=0;
     int rc=save_op==0?sp_load(&vol,&catalog,name,&arena.project,tracks,&catalog):
         sp_save(&vol,&catalog,name,save_op==1,&arena.project,tracks,write_sector,sync_usb,project_progress,0);
-    if(save_op!=0){lcd_fill(0,186,240,54,0);lcd_sync();}
+    if(save_op!=0){ui_clear(186,54);}
     if(!rc){
         memcpy(project_name,name,9);
         status=save_op==0?"PROJECT LOADED":"PROJECT SAVED";
@@ -442,7 +444,7 @@ static void str_add(char *s,unsigned *i,const char *v){while(*v&&*i<39u)s[(*i)++
 static void name_add(char *s,unsigned *i,const char *v,unsigned max){while(*v&&*i<39u&&max--){char c=*v++;s[(*i)++]=c>='a'&&c<='z'?c-'a'+'A':c;}s[*i]=0;}
 static void num_add(char *s,unsigned *i,uint32_t n){char tmp[10];unsigned j=0;do{tmp[j++]=(char)('0'+n%10u);n/=10u;}while(n);while(j&&*i<39u)s[(*i)++]=tmp[--j];s[*i]=0;}
 static void border(unsigned x,unsigned y,unsigned w,unsigned h){
-    lcd_fill(x,y,w,1,BLUE);lcd_fill(x,y+h-1,w,1,BLUE);lcd_fill(x,y,1,h,BLUE);lcd_fill(x+w-1,y,1,h,BLUE);lcd_sync();
+    ui_border(x,y,w,h,BLUE);
 }
 static void ui_status(void){
     char s[40]={0};unsigned n=0;str_add(s,&n,status);
@@ -495,18 +497,24 @@ static void ui_save(void){
         s[0]=0;n=0;name_add(s,&n,new_name,8);textline(113,s,GREEN,2);
         s[0]=0;n=0;while(n<save_char)s[n++]=' ';s[n++]='^';s[n]=0;textline(132,s,BLUE,2);
         textline(90+65,"A-Z 0-9 _ - SPACE",BLUE,1);
-        for(unsigned j=0;j<2;j++)textline(168+j*13,"",WHITE,1);
     }else{
         textline(90,project_name[0]?"UPDATE CURRENT PROJECT":"NO CURRENT PROJECT",WHITE,1);
         textline(106,"UNCHANGED WAVS REUSED",BLUE,1);
-        for(unsigned j=0;j<6;j++)textline(119+j*13,"",WHITE,1);
     }
-    textline(207,save_confirm?"PLAY CONFIRM  HOME CANCEL":"PLAY SELECT   HOME EXIT",WHITE,1);
+    if(!save_done)textline(207,save_confirm?"PLAY CONFIRM  HOME CANCEL":"PLAY SELECT   HOME EXIT",WHITE,1);
 }
 static void ui_draw(void){
-    static unsigned last_view=UINT32_MAX;
-    unsigned view=screen==SAVE?6u+save_op:screen*2u+(screen==ENV?env_page:0u);
-    if(view!=last_view){lcd_fill(0,0,240,240,0);lcd_sync();last_view=view;textline(5,"MASHINA STREAMER",BLUE,2);}
+    static unsigned last_view=UINT32_MAX,last_save_op=UINT32_MAX;
+    unsigned view=screen*2u+(screen==ENV?env_page:0u);
+    if(view!=last_view){
+        ui_cache_reset();ui_clear(0,240);last_view=view;last_save_op=UINT32_MAX;
+        textline(5,"MASHINA STREAMER",BLUE,2);
+    }
+    /* K1 changes only the operation body, never the page/header/frame. */
+    if(screen==SAVE&&save_op!=last_save_op){
+        if(last_save_op!=UINT32_MAX)ui_clear(75,131);
+        last_save_op=save_op;
+    }
     if(screen==SAVE)ui_save();
     else if(screen==SEL||(screen==ENV&&env_page))ui_browser();
     else if(screen==ENV){
@@ -530,7 +538,11 @@ static void ui_draw(void){
         }
         textline(193,"ENV ASSIGN  SEL BROWSE  SAVE",WHITE,1);textline(207,"PLAY: ARM / STOP",WHITE,1);
     }
-    if(screen==SAVE&&save_done)project_progress(&save_done,SP_COMPLETE,100);else ui_status();
+    if(screen==SAVE&&save_done){
+        /* The completed bar is invalidated by the explicit bottom clear
+           after save, not by ordinary knob updates. */
+        if(save_done==1){project_progress(&save_done,SP_COMPLETE,100);save_done=2;}
+    }else ui_status();
 }
 static void fm1_fault(const fm1_crash_t *c){
     (void)c;fm1_audio_stop();fm1_usb_host_off();fm1_enter_uboot();

@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+#include <stdio.h>
+static uint16_t fb[240][240];
+static unsigned transfers,area,min_x,max_x,min_y,max_y;
+static void note(unsigned x,unsigned y,unsigned w,unsigned h){
+    assert(w&&h&&x+w<=240&&y+h<=240);
+    if(!transfers){min_x=x;max_x=x+w;min_y=y;max_y=y+h;}
+    else{if(x<min_x)min_x=x;if(x+w>max_x)max_x=x+w;if(y<min_y)min_y=y;if(y+h>max_y)max_y=y+h;}
+    transfers++;area+=w*h;
+}
+static void lcd_sync(void){}
+static void lcd_fill(uint32_t x,uint32_t y,uint32_t w,uint32_t h,uint16_t c){
+    note(x,y,w,h);uint16_t swap=(uint16_t)((c>>8)|(c<<8));
+    for(unsigned j=y;j<y+h;j++)for(unsigned i=x;i<x+w;i++)fb[j][i]=swap;
+}
+static void lcd_blit(unsigned x,unsigned y,unsigned w,unsigned h,const uint16_t *p){
+    note(x,y,w,h);
+    for(unsigned j=0;j<h;j++)memcpy(&fb[y+j][x],p+j*w,w*sizeof *p);
+}
+#include "text.h"
+static void reset_counts(void){transfers=area=0;}
+static void save_name(const char *name,const char *cursor){
+    textline(31,"SAVE CURRENT: UNSAVED",0x5e9f,1);
+    textline(54,"K1: SAVE AS",0xffff,1);ui_border(0,47,240,24,0x5e9f);
+    textline(85,"K2 POSITION   K3 CHARACTER",0xffff,1);
+    textline(113,name,0x07e0,2);textline(132,cursor,0x5e9f,2);
+    textline(155,"A-Z 0-9 _ - SPACE",0x5e9f,1);
+    textline(207,"PLAY SELECT   HOME EXIT",0xffff,1);textline(226,"READY",0xffff,1);
+}
+int main(void){
+    ui_cache_reset();ui_clear(0,240);
+    textline(5,"MASHINA STREAMER",0x5e9f,2);
+    save_name("PROJECT1","^");
+    reset_counts();save_name("PROJECT1","^");assert(!transfers);
+    /* K2: old and new caret only, two 12x16 cells. */
+    reset_counts();save_name("PROJECT1","  ^");assert(area==2*12*16&&min_y==132&&max_y==148&&min_x==0&&max_x==36);
+    /* K3: a single name character, title/frame/cursor unchanged. */
+    reset_counts();save_name("PRQJECT1","  ^");assert(area==12*16&&min_y==113&&max_y==129&&min_x==24&&max_x==36);
+    reset_counts();save_name("PRQJECT","  ^");assert(area==12*16&&min_x==84&&max_x==96);
+    for(unsigned j=113;j<129;j++)for(unsigned i=84;i<96;i++)assert(fb[j][i]==0);
+    /* K1: bordered operation label is patched, not its frame. */
+    reset_counts();textline(54,"K1: LOAD",0xffff,1);ui_border(0,47,240,24,0x5e9f);
+    assert(area<240*8&&min_y==54&&max_y==62);
+    assert(fb[54][0]==pixel_swap(0x5e9f)&&fb[54][239]==pixel_swap(0x5e9f));
+    /* LOAD K4: old and newly highlighted row only. */
+    ui_clear(75,131);
+    for(unsigned j=0;j<8;j++)textline_bg(90+j*13,"PROJECT",0xffff,j==0?0x2124:0,1);
+    reset_counts();for(unsigned j=0;j<8;j++)textline_bg(90+j*13,"PROJECT",0xffff,j==1?0x2124:0,1);
+    assert(transfers==2&&area==2*240*8&&min_y==90&&max_y==111);
+    /* A changed text run can cross a static divider; its pixels survive. */
+    ui_cache_reset();ui_clear(0,240);
+    ui_border(0,38,73,48,0x5e9f);ui_border(74,38,166,24,0x5e9f);
+    textline(44,"             INSTRUMENTS",0xffff,1);
+    reset_counts();textline(44,"            SAMPLES",0xffff,1);
+    assert(area<240*8&&min_y==44&&max_y==52);
+    assert(fb[44][72]==pixel_swap(0x5e9f)&&fb[44][74]==pixel_swap(0x5e9f));
+    reset_counts();textline(44,"            SAMPLES",0xffff,1);
+    ui_border(0,38,73,48,0x5e9f);assert(!transfers);
+    /* Explicit bottom clear invalidates status/progress, not header. */
+    textline(5,"MASHINA STREAMER",0x5e9f,2);textline(226,"PROJECT SAVED",0xffff,1);
+    ui_clear(186,54);reset_counts();textline(5,"MASHINA STREAMER",0x5e9f,2);assert(!transfers);
+    textline(226,"PROJECT SAVED",0xffff,1);assert(transfers==1&&min_y==226&&max_y==234);
+    puts("display dirty glyphs, cursor, name, list row, retained borders and invalidation PASS");
+    return 0;
+}

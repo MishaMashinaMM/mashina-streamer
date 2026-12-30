@@ -20,30 +20,96 @@ static const uint8_t font[][7]={
  {14,8,8,8,8,8,14},{14,2,2,2,2,2,14},{4,4,4,4,4,0,4},
  {4,4,8,0,0,0,0},{12,18,20,8,21,18,13},{0,0,0,0,0,4,8},
  {0,0,31,0,31,0,0},{10,10,31,10,31,10,10},{14,17,23,21,23,16,14},
- {17,2,4,8,16,17,0},{4,15,20,14,5,30,4}
+ {17,2,4,8,16,17,0},{4,15,20,14,5,30,4},{4,10,17,0,0,0,0}
 };
-static unsigned glyph(char c){if(c>='A'&&c<='Z')return (unsigned)(c-'A');if(c>='0'&&c<='9')return 26u+(unsigned)(c-'0');switch(c){case '-':return 36;case ':':return 37;case '.':return 38;case '/':return 39;case ' ':return 40;case '?':return 41;case '_':return 42;case '+':return 43;case '~':return 44;case '(':return 45;case ')':return 46;case '[':return 47;case ']':return 48;case '!':return 49;case '\'':return 50;case '&':return 51;case ',':return 52;case '=':return 53;case '#':return 54;case '@':return 55;case '%':return 56;case 36:return 57;default:return 41;}}
+static unsigned glyph(char c){if(c>='A'&&c<='Z')return (unsigned)(c-'A');if(c>='0'&&c<='9')return 26u+(unsigned)(c-'0');switch(c){case '-':return 36;case ':':return 37;case '.':return 38;case '/':return 39;case ' ':return 40;case '?':return 41;case '_':return 42;case '+':return 43;case '~':return 44;case '(':return 45;case ')':return 46;case '[':return 47;case ']':return 48;case '!':return 49;case '\'':return 50;case '&':return 51;case ',':return 52;case '=':return 53;case '#':return 54;case '@':return 55;case '%':return 56;case 36:return 57;case '^':return 58;default:return 41;}}
+/* Retain only the small visible text/box model, not a framebuffer.
+   A changed character sends its own 6x8 (or 12x16) cell; a changed
+   selection background sends that row only. No unchanged LCD transfers. */
+#define UI_LINES 16u
+#define UI_BOXES 4u
+typedef struct {uint16_t fg,bg;uint8_t y,scale;uint8_t cells[40];} ui_line;
+typedef struct {uint8_t x,y,w,h;uint16_t color;} ui_box;
+static ui_line ui_lines[UI_LINES];
+static ui_box ui_boxes[UI_BOXES];
+static unsigned ui_box_count,ui_evict;
 static uint16_t rowpixels[240*8] __attribute__((aligned(4)));
-static void textline_bg(unsigned y,const char *s,uint16_t color,uint16_t bg,unsigned scale){
-    unsigned h=8u*scale;uint16_t swap=(uint16_t)((color>>8)|(color<<8));
-    uint16_t bgswap=(uint16_t)((bg>>8)|(bg<<8));
-    /* Draw eight rows at a time. Only the boot title uses scale 2; this
-       releases 3840 bytes of RAM without adding playback LCD transfers. */
+static void ui_cache_reset(void){
+    memset(ui_lines,0,sizeof ui_lines);ui_box_count=ui_evict=0;
+}
+/* Called when a non-text operation clears a region. */
+static void ui_text_invalidate(unsigned y,unsigned h){
+    for(unsigned i=0;i<UI_LINES;i++){
+        ui_line *l=&ui_lines[i];
+        if(l->scale&&l->y<y+h&&y<(unsigned)l->y+8u*l->scale)l->scale=0;
+    }
+}
+static void ui_clear(unsigned y,unsigned h){
+    ui_text_invalidate(y,h);lcd_fill(0,y,240,h,0);lcd_sync();
+}
+static uint16_t pixel_swap(uint16_t c){return (uint16_t)((c>>8)|(c<<8));}
+/* Static page borders are written once. Subsequent text patches composite
+   intersecting border pixels locally to preserve the original grid. */
+static void ui_border(unsigned x,unsigned y,unsigned w,unsigned h,uint16_t color){
+    for(unsigned i=0;i<ui_box_count;i++){
+        const ui_box *b=&ui_boxes[i];
+        if(b->x==x&&b->y==y&&b->w==w&&b->h==h&&b->color==color)return;
+    }
+    if(ui_box_count<UI_BOXES)ui_boxes[ui_box_count++]=(ui_box){(uint8_t)x,(uint8_t)y,(uint8_t)w,(uint8_t)h,color};
+    lcd_fill(x,y,w,1,color);lcd_fill(x,y+h-1,w,1,color);
+    lcd_fill(x,y,1,h,color);lcd_fill(x+w-1,y,1,h,color);lcd_sync();
+}
+static void overlay_boxes(unsigned x,unsigned y,unsigned w){
+    for(unsigned i=0;i<ui_box_count;i++){
+        const ui_box *b=&ui_boxes[i];
+        unsigned bx=b->x,by=b->y,br=bx+b->w-1u,bb=by+b->h-1u;
+        if(y>bb||y+7u<by||x>br||x+w-1u<bx)continue;
+        uint16_t col=pixel_swap(b->color);
+        unsigned left=x>bx?x:bx,right=x+w-1u<br?x+w-1u:br;
+        for(unsigned r=0;r<8;r++){
+            unsigned yy=y+r;if(yy<by||yy>bb)continue;
+            if(yy==by||yy==bb){for(unsigned xx=left;xx<=right;xx++)rowpixels[r*w+xx-x]=col;}
+            else{
+                if(bx>=x&&bx<x+w)rowpixels[r*w+bx-x]=col;
+                if(br>=x&&br<x+w)rowpixels[r*w+br-x]=col;
+            }
+        }
+    }
+}
+static void draw_cells(unsigned y,const uint8_t *cells,unsigned first,unsigned end,uint16_t color,uint16_t bg,unsigned scale){
+    unsigned x=first*6u*scale,w=(end-first)*6u*scale,h=8u*scale;
+    uint16_t fg=pixel_swap(color),back=pixel_swap(bg);
     for(unsigned band=0;band<h;band+=8u){
         lcd_sync();
-        if(!bg)memset(rowpixels,0,sizeof rowpixels);
-        else for(unsigned i=0;i<240u*8u;i++)rowpixels[i]=bgswap;
-        for(unsigned j=0;s[j]&&j<240u/(6u*scale);j++){
-            const uint8_t *g=font[glyph(s[j])];
-            for(unsigned r=0;r<7;r++)for(unsigned x=0;x<5;x++)if(g[r]&(16u>>x))
+        for(unsigned i=0;i<w*8u;i++)rowpixels[i]=back;
+        for(unsigned j=first;j<end;j++){
+            const uint8_t *g=font[cells[j]];
+            for(unsigned r=0;r<7;r++)for(unsigned a=0;a<5;a++)if(g[r]&(16u>>a))
                 for(unsigned dy=0;dy<scale;dy++)for(unsigned dx=0;dx<scale;dx++){
                     unsigned yy=r*scale+dy;
-                    if(yy>=band&&yy<band+8u)
-                        rowpixels[(yy-band)*240+j*6*scale+x*scale+dx]=swap;
+                    if(yy>=band&&yy<band+8u)rowpixels[(yy-band)*w+(j-first)*6u*scale+a*scale+dx]=fg;
                 }
         }
-        lcd_blit(0,y+band,240,8,rowpixels);lcd_sync();
+        overlay_boxes(x,y+band,w);lcd_blit(x,y+band,w,8,rowpixels);lcd_sync();
     }
-
+}
+static void textline_bg(unsigned y,const char *s,uint16_t color,uint16_t bg,unsigned scale){
+    unsigned n=240u/(6u*scale);
+    uint8_t cells[40];memset(cells,40,sizeof cells);
+    for(unsigned j=0;j<n&&s[j];j++)cells[j]=(uint8_t)glyph(s[j]);
+    ui_line *l=0,*free_slot=0;
+    for(unsigned i=0;i<UI_LINES;i++){
+        if(ui_lines[i].scale&&ui_lines[i].y==y){l=&ui_lines[i];break;}
+        if(!ui_lines[i].scale&&!free_slot)free_slot=&ui_lines[i];
+    }
+    if(!l)l=free_slot?free_slot:&ui_lines[ui_evict++%UI_LINES];
+    unsigned all=l->scale!=scale||l->y!=y||l->fg!=color||l->bg!=bg;
+    if(all)draw_cells(y,cells,0,n,color,bg,scale);
+    else for(unsigned j=0;j<n;){
+        if(cells[j]==l->cells[j]){j++;continue;}
+        unsigned first=j++;while(j<n&&cells[j]!=l->cells[j])j++;
+        draw_cells(y,cells,first,j,color,bg,scale);
+    }
+    l->y=(uint8_t)y;l->scale=(uint8_t)scale;l->fg=color;l->bg=bg;memcpy(l->cells,cells,sizeof cells);
 }
 static void textline(unsigned y,const char *s,uint16_t color,unsigned scale){textline_bg(y,s,color,0,scale);}

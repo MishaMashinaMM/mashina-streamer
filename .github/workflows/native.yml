@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Streaming, three modes, browser, projects and encoder tests
+      - name: Streaming, three modes, browser, projects, encoder and display tests
         run: |
           set -e
           for flags in "-O2" "-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"; do
@@ -23,4 +23,6 @@ jobs:
             done
             cc -std=c11 $flags -Wall -Wextra -Werror -Ifirmware tests/test_encoder.c -o /tmp/streamer-encoder
             /tmp/streamer-encoder
+            cc -std=c11 $flags -Wall -Wextra -Werror -Ifirmware tests/test_display.c -o /tmp/streamer-display
+            /tmp/streamer-display
           done
