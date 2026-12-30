@@ -162,6 +162,9 @@ static void release_all(pv_player *p,pv_voice *a){
 }
 static void stop(pv_voice *a){a->active=0;if(++a->generation==0)a->generation=1;}
 void pv_stop(pv_player *p){for(unsigned i=0;i<p->capacity;i++)stop(&p->voice[i]);}
+void pv_stop_track(pv_player *p,unsigned t){
+    for(unsigned i=0;i<p->capacity;i++)if(p->voice[i].active&&p->voice[i].track==t)stop(&p->voice[i]);
+}
 unsigned pv_active(const pv_player *p){unsigned n=0;for(unsigned i=0;i<p->capacity;i++)n+=!!p->voice[i].active;return n;}
 unsigned pv_track_active(const pv_player *p,unsigned t){unsigned n=0;for(unsigned i=0;i<p->capacity;i++)if(p->voice[i].active&&p->voice[i].track==t)n++;return n;}
 uint32_t pv_track_rate(const pv_player *p,unsigned t){

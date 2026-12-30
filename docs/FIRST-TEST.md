@@ -13,31 +13,28 @@ New-chip hardware installation has not been verified. No OTA or raw flash tools.
 2. Press SEL (SCL panel label) to mount/open browser. K2 category, K3 folder,
    K4 WAV. Check alphabetical order, wrap in both directions, and eight visible
    rows. PLAY auditions at original speed; second PLAY stops, EOF also stops.
-   Stop preview before browsing/editing. Check ENV/HOME/PRESETS/K mapping.
-3. ENV page 1: PRESETS selects track 1, K1 MAP, K2 MIDI channel 1,
-   K3 ON, K4 fixed one-shot. OCT+ assignment: K1 MIDI note 36, K2 SAMPLES,
+   Check automatic MIDI return when preview stops. Check ENV/HOME/PRESETS/K mapping.
+3. GLO page 1: PRESETS selects track 1, K2 MIDI channel 1, K3 ON. ENV: PRESETS selects MAP (fixed one-shot); K1 MIDI note 36, K2 SAMPLES,
    K3 IND_DRUMS, K4 choose WAV. Assign another note and return to 36; the
    prior file should be recalled. OFF clears only selected note.
    Assign a WAV from INSTRUMENTS to another arbitrary note too. Use PLAY preview.
-4. Track 2: ENV page 1 CLASSIC, same or another MIDI channel, ON.
-   OCT+ root 60, choose a WAV. Track 3: MULTI, choose PIANO folder in ENV
+4. Select track 2 in GLO; set its MIDI channel and ON. ENV PRESETS CLASSIC, choose root 60 and a WAV. Select track 3 in GLO, then ENV PRESETS MULTI, choose PIANO folder in ENV
    assignment. K1 should display file suffix note while K4 browses file list;
    K2 fixed INSTRUMENTS. Preview individual files. Other tracks can remain
    empty or OFF.
-5. HOME, PLAY arm; use TRS notes to trigger MAP, play transposed CLASSIC and
+5. Without pressing PLAY, use TRS notes to trigger MAP, play transposed CLASSIC and
    exact MULTI, including same-channel layers or separate channels.
    Check note-off in CLASSIC/MULTI GATE vs SHOT; MAP ignores note-off.
-   PLAY stops, ENV reopens the existing assignments. Test SEL/ENV auditions
+   HOME/GLO PLAY stops sounding voices but leaves MIDI enabled. ENV reopens existing assignments. Test SEL/ENV auditions
    again. Report audible latency, U/DMA, voice activity or panel mapping issues.
-   The physical MASTER knob controls listening volume; SELECT changes pages in HOME/GLO. GLO mixer controls apply on the next arm.
+   The physical MASTER knob controls listening volume; SELECT changes pages in HOME/GLO. GLO mixer controls apply live; transpose and offset apply on subsequent notes.
 6. HOME: SELECT changes between CONTROLS and AUDIO. Check button glow and
    encoder speedup. K3 on AUDIO selects MIX GAIN OFF/LITE/FULL; compare overlapping
    voices at a safe physical MASTER level. Check stereo/mono and speaker EQ.
 7. GLO: SELECT switches track overview and the six-row mixer table. PRESETS
    selects a row. Adjust K1 volume, K2 pan, K3 transpose and K4 delay on several
-   tracks; check that only the affected values/selection rows redraw. PLAY arms
-   the new settings. Verify stereo pan at the audio out, transpose and gate
-   cancellation of delayed notes. Stop before editing, re-arm to apply changes.
+   tracks; check that only the affected values/selection rows redraw. MIDI automatically resumes after cache changes. Verify stereo pan at the audio out, transpose and gate
+   cancellation of delayed notes. No manual arming. Test automatic resumption after audition and edits.
 8. SAVE AS a new project on a backed-up FAT32 stick. Observe the bordered
    progress bar/percentage. Alter the mixer, then LOAD the saved project and
    verify all track values and assignments return, while HOME and MASTER remain

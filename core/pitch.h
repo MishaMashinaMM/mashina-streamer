@@ -85,6 +85,8 @@ int pv_cache_multi(pv_player *p);
 int pv_note_number(const char *name);
 void pv_arm(pv_player *p,pv_memory *memory);
 void pv_stop(pv_player *p);
+/* Audio owner or foreground with audio IRQ excluded. */
+void pv_stop_track(pv_player *p,unsigned track);
 void pv_event(pv_player *p,unsigned e,unsigned gate);
 void pv_event_mask(pv_player *p,unsigned e,unsigned gate_mask);
 int pv_service(pv_player *p);

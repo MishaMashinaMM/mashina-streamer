@@ -130,6 +130,26 @@ int main(void){
     ui_mixer_row(1,1,100,-100,-12,250,1,0xffff,0x5e9f,0x2124);
     for(unsigned i=2;i<6;i++)ui_mixer_row(i,i!=5,100,-100,-12,250,0,0xffff,0x5e9f,0x2124);
     assert(!transfers);
+    /* GLO 1 uses identical geometry and retained fields. MAP is always SHOT. */
+    ui_cache_reset();ui_clear(0,240);
+    textline(5,"MASHINA STREAMER",0x5e9f,2);textline(31,"GLO 1/2 | TRACKS",0x5e9f,1);
+    ui_track_header(0,0xffff,0x5e9f);
+    for(unsigned i=0;i<6;i++)ui_track_row(i,i%3,0,1,1,i==0,0xffff,0x5e9f,0x2124);
+    textline(213,"PLAY: PANIC | PRESET: TRK | SELECT: PAGE",0x5e9f,1);textline(226,"MIDI READY",0xffff,1);
+    reset_counts();ui_track_header(0,0xffff,0x5e9f);
+    for(unsigned i=0;i<6;i++)ui_track_row(i,i%3,0,1,1,i==0,0xffff,0x5e9f,0x2124);
+    textline(213,"PLAY: PANIC | PRESET: TRK | SELECT: PAGE",0x5e9f,1);textline(226,"MIDI READY",0xffff,1);
+    assert(!transfers);
+    reset_counts();ui_track_row(0,0,15,1,1,1,0xffff,0x5e9f,0x2124);
+    assert(transfers&&min_x>=96&&max_x<=144&&min_y==82&&max_y==98);
+    reset_counts();ui_track_row(0,0,15,0,1,1,0xffff,0x5e9f,0x2124);
+    assert(transfers&&min_x>=144&&max_x<=192&&min_y==82&&max_y==98);
+    reset_counts();ui_track_row(0,0,15,0,0,1,0xffff,0x5e9f,0x2124);assert(!transfers);
+    reset_counts();ui_track_row(1,1,0,1,0,0,0xffff,0x5e9f,0x2124);
+    assert(transfers&&min_x>=192&&max_x<=240&&min_y==104&&max_y==120);
+    reset_counts();ui_track_row(0,0,15,0,0,0,0xffff,0x5e9f,0x2124);
+    ui_track_row(1,1,0,1,0,1,0xffff,0x5e9f,0x2124);
+    assert(transfers==4&&area==2*240*16);
     puts("display dirty glyphs, cursor, name, list row, retained borders and invalidation PASS");
     return 0;
 }

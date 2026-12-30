@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
  * Adapted from FM1 TIMER5 HAL in MATRIX: OSC /4 = 6 MHz.
- * STREAM scans three columns while armed, additional K encoder columns while stopped.
+ * STREAMER scans full panel for live controls, with audio IRQ at higher priority.
  */
 #pragma once
 #include <stdint.h>

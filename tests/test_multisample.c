@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "pitch.h"
 #include "browser.h"
+#include "midi.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -265,6 +266,30 @@ int main(void){
     pv_event_mask(&player,PV_EVENT(PV_OFF,0,36),6u);assert(pv_active(&player)==1&&pv_track_active(&player,0)==1);
     pv_event_mask(&player,PV_EVENT(PV_ON,0,42),6u);assert(pv_track_active(&player,0)==2);
     pv_stop(&player);assert(!pv_service(&player));pool_check();
+    /* Pad controller bytes -> running-status MIDI parser -> independent
+       track channel routing -> prepared source -> actual stereo bus. */
+    t[0].channel=9;t[1].channel=0;t[2].channel=9;
+    t[2].enabled=0;reset();assert(!st_prepare(&player,&v,&memory,t,&failed));pv_arm(&player,&memory);
+    stream_midi parser={0};unsigned event;
+    const uint8_t pad[]={0x99,36,0xf8,100,42,100};
+    for(unsigned i=0;i<sizeof pad;i++)if((event=midi_pitched_byte(&parser,pad[i])))pv_event_mask(&player,event,6u);
+    assert(pv_track_active(&player,0)==2&&!pv_track_active(&player,1)&&!pv_track_active(&player,2));
+    for(unsigned i=0;i<20;i++)assert(pv_service(&player)>=0);
+    int32_t stereo[128];pv_output output={0};
+    assert(!pv_render_stereo(&player,stereo,64,&output,PV_LIMIT_OFF,0,0,128));
+    unsigned nonzero=0;for(unsigned i=0;i<128;i++)nonzero+=stereo[i]!=0;assert(nonzero);
+    pv_stop_track(&player,0);assert(!pv_active(&player));assert(!pv_service(&player));
+    player.track[0].channel=2;
+    /* Old channel ignored, new channel accepted without touching cache. */
+    assert(!midi_pitched_byte(&parser,0x99)&&!midi_pitched_byte(&parser,36));
+    pv_event_mask(&player,midi_pitched_byte(&parser,127),6u);assert(!pv_active(&player));
+    assert(!midi_pitched_byte(&parser,0x92)&&!midi_pitched_byte(&parser,36));
+    pv_event_mask(&player,midi_pitched_byte(&parser,127),6u);assert(pv_track_active(&player,0)==1);
+    player.mask&=~1u;pv_stop_track(&player,0);assert(!pv_active(&player));
+    pv_event_mask(&player,PV_EVENT(PV_ON,2,36),6u);assert(!pv_active(&player));
+    player.mask|=1u;pv_event_mask(&player,PV_EVENT(PV_ON,2,36),6u);assert(pv_track_active(&player,0)==1);
+    pv_stop(&player);assert(!pv_service(&player));pool_check();
+    puts("STREAMER TRS MIDI byte parser, channel 10 MAP routing, stereo output and live channel/enable PASS");
     puts("STREAMER alphabetical browser/wrap/recall, MAP+CLASSIC+MULTI and per-track gate PASS");
     puts("STREAM nested FAT, LFN, exact multisample mapping, mixed modes, dense caches PASS");
 }

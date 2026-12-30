@@ -43,7 +43,7 @@ static void led_pulse(unsigned col,unsigned active){
 }
 static unsigned keys_scan(unsigned *enc,unsigned k[5],unsigned scan_knobs,unsigned active){
     unsigned a[11]={0},b[2]={0};
-    /* Keep the verified three-column armed INPUT scan; other columns are light-only. */
+    /* Three shared PLAY/SELECT/PRESETS columns, followed by the full panel scan. */
     shift(0xf7feu);fm1_delay_us(10);a[0]=~PA(4);b[0]=~PB(4);led_pulse(0,active);
     shift(0xeffdu);fm1_delay_us(10);a[1]=~PA(4);b[1]=~PB(4);led_pulse(1,active);
     shift(0xfbffu);fm1_delay_us(10);a[10]=~PA(4);led_pulse(10,active);

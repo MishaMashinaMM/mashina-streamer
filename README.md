@@ -43,23 +43,20 @@ assignments until USB remount or reboot, or persist all of them together with SA
 
 ## Controls
 
-- **HOME**: system controls and audio settings; SELECT changes pages. PLAY arms/disarms assigned tracks.
-- **GLO**: track overview and combined mixer/tuning page; SELECT changes pages, PRESETS selects track. K1 volume (0–100%), K2 pan (L100–R100), K3 transpose (±12 semitones), K4 trigger delay (0–250 ms). Mixer settings apply on the next arm.
+- **HOME**: system controls and audio settings; SELECT changes pages. PLAY is panic (stop voices without disabling MIDI).
+- **GLO**: SELECT changes pages, PRESETS selects track. Page 1: track type read-only, K2 MIDI channel, K3 ON/OFF, K4 gate/shot (MAP always SHOT). Page 2: K1 volume (0–100%), K2 pan (L100–R100), K3 transpose (±12 semitones), K4 trigger delay (0–250 ms). Volume/pan are live; transpose/delay apply to subsequent triggers.
 - **SEL (SCL panel button)**: K2 category, K3 child folder, K4 alphabetically sorted WAV list.
-- **ENV**: PRESETS selects track. Page 1: K1 mode, K2 channel, K3 ON/OFF, K4 trigger
-  (MAP fixed ONE SHOT). OCT+ opens assignment page, OCT- returns.
+- **ENV**: single assignment page for the track selected in GLO. PRESETS changes its mode (MAP, CLASSIC, MULTI). The large heading shows the track and full mode name.
 - **ENV assignment**: K1 MAP note / CLASSIC root; K2 OFF, INSTRUMENTS or SAMPLES;
   K3 child folder; K4 WAV. Turning K2 or K3 selects the first alphabetical file.
   Changing MAP note restores that note's actual assignment. In MULTI, K2 is fixed to INSTRUMENTS unless a loaded project has its own bank folder (K2 switches library/project),
   K3 selects the whole bank (default first), and K4 browses its WAVs; K1 displays
   the selected file's suffix note read-only. File lists wrap both directions.
 - **PLAY on SEL or ENV assignment**: preview selected WAV at original speed.
-  PLAY again stops; EOF stops automatically. Stop before making other changes.
+  PLAY again stops; EOF stops automatically. Preview temporarily pauses MIDI playback and restores it automatically.
 - **MASTER (physical volume knob)**: live output level, including previews. SELECT changes HOME/GLO pages, never volume. HOME settings are independent of projects.
 
-Connect a powered USB OTG stick and TRS MIDI controller. Press SEL/ENV/SAVE or PLAY to
-mount, then assign tracks. HOME or GLO PLAY arms TRS performance. No external MIDI triggers
-during file preview. No manual rename/delete/move/conversion, FX, global performance EQ, ADSL or sequencer in this stage.
+Connect a powered USB OTG stick and TRS MIDI controller. Press SEL/ENV/SAVE/GLO to mount, then assign tracks or load a project. MIDI input is ready automatically after cache preparation; there is no manual arming. During preview, source changes or project IO, playback pauses safely and resumes automatically. Directory reads may interrupt active voices briefly; subsequent notes play as soon as MIDI is ready. No manual rename/delete/move/conversion, FX, global performance EQ, ADSL or sequencer in this stage.
 
 The existing 17 voice descriptors are shared by all modes. The 60 KiB streaming arena
 is smaller than the original 72 KiB to retain six full 128-note MAP tables and browsing
@@ -68,7 +65,7 @@ measurements. Passive U and DMA counters indicate playback streaming issues.
 
 ## SAVE — USB projects
 
-Stop playback, then press SAVE. K1 chooses LOAD, SAVE or SAVE AS. LOAD uses K4 to
+Press SAVE. K1 chooses LOAD, SAVE or SAVE AS. Actual project IO temporarily pauses MIDI and resumes automatically after success. LOAD uses K4 to
 select a project folder. SAVE updates the current project. SAVE AS uses K2 to
 select one of eight positions and K3 to choose a character (A–Z, digits, underscore,
 hyphen; trailing spaces shorten the name). PLAY selects, PLAY again confirms.
@@ -113,4 +110,4 @@ For v0.2 see [project hardware test](docs/PROJECT-TEST.md).
 
 HOME controls: hold time (0.3–0.6 s), continuous knob speedup, idle button glow (OFF/DIM/HIGH), encoder direction calibration (K4 right, hold PLAY, rotate each indicated knob clockwise; HOME cancels). Audio: stereo/mono, speaker EQ (FLAT/LOWCUT/BASS+), MIX GAIN (OFF/LITE/FULL), ABOUT. These preferences are session-only, independent of projects; no flash or settings-file writes. Speaker EQ affects the shared analog output. OFF bypasses dynamic gain (final codec saturation remains); LITE and FULL are progressively stronger linked stereo peak control before physical MASTER. They are not the synth's identical leveler DSP.
 
-GLO 1/2 shows the six tracks. GLO 2/2 shows all six tracks and their four mixer values in one table (K1–K4 column headers; PRESETS selects the highlighted row). MAP transpose changes playback pitch, not pad assignment; CLASSIC adds pitch shift to the existing root-relative range; MULTI selects the transposed exact note WAV (missing notes do not play). Offset is a positive trigger delay, not a sample start trim; gate note-off cancels pending triggers. Stop playback before editing, then PLAY to re-arm. No new FX or per-note controls.
+GLO 1/2 shows the six tracks. GLO 2/2 shows all six tracks and their four mixer values in one table (K1–K4 column headers; PRESETS selects the highlighted row). MAP transpose changes playback pitch, not pad assignment; CLASSIC adds pitch shift to the existing root-relative range; MULTI selects the transposed exact note WAV (missing notes do not play). Offset is a positive trigger delay, not a sample start trim; gate note-off cancels pending triggers. There is no manual arming; mixer edits are live and source changes automatically rebuild caches. HOME/GLO PLAY is panic. No new FX or per-note controls.
