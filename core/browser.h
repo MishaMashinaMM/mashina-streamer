@@ -20,6 +20,7 @@ typedef struct {
     uint8_t mode,channel,enabled,gate,root,note;
     uint8_t attenuation,delay_ms;
     int8_t pan,transpose;
+    fx_params fx;
 } st_track;
 int st_mount(mf_volume *v,st_catalog *c);
 int st_list_open(mf_volume *v,st_list *l,uint32_t parent,unsigned dirs);

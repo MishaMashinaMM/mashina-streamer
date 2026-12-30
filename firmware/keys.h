@@ -16,6 +16,8 @@
 #define KEY_ENV 32u
 #define KEY_SAVE 64u
 #define KEY_GLO 128u
+#define KEY_FX 256u
+#define KEY_LFO 512u
 static volatile unsigned led_dim_us=3;
 static void pa_level(unsigned pin,int high){if(high)PA(0)|=1u<<pin;else PA(0)&=~(1u<<pin);}
 static void key_init(void){
@@ -60,6 +62,8 @@ static unsigned keys_scan(unsigned *enc,unsigned k[5],unsigned scan_knobs,unsign
         if(a[2]&(1u<<5))keys|=KEY_ENV;
         if(a[5]&(1u<<5))keys|=KEY_SAVE;
         if(a[8]&(1u<<6))keys|=KEY_GLO;
+        if(a[6]&(1u<<5))keys|=KEY_FX;
+        if(a[0]&(1u<<5))keys|=KEY_LFO;
     }else{
         /* Light-only columns: no input settle/read or encoder work while armed.
            Blank between every latch; note LEDs remain off. */

@@ -60,12 +60,14 @@ int main(void){
     memset(&log,0,sizeof log);
     tracks[0].enabled=1;tracks[0].channel=4;tracks[0].note=36;
     tracks[0].attenuation=35;tracks[0].pan=-100;tracks[0].delay_ms=250;tracks[0].transpose=12;
+    tracks[0].fx=(fx_params){84,7,15,25,23,2,90,20,15,5,63,10};
+    fx_eq saved_eq={-15,7,15,1},loaded_eq={0};
     tracks[1].pan=100;tracks[1].transpose=-12;
     for(unsigned i=0;i<128;i++)tracks[0].map[i]=st_reference(2,drums.cluster,&c);
     tracks[0].classic=st_reference(1,piano.cluster,&b);
     tracks[1].mode=ST_CLASSIC;tracks[1].root=60;tracks[1].classic=st_reference(1,piano.cluster,&a);
     tracks[2].mode=ST_MULTI;tracks[2].instrument=piano.cluster;tracks[2].enabled=1;
-    assert(!sp_save(&v,&cat,"PUNKY01",0,&w,tracks,wr,sync_cb,progress,&log));assert(log.complete==1&&log.intermediate>=3);identical_fats();
+    assert(!sp_save_fx(&v,&cat,"PUNKY01",0,&w,tracks,wr,sync_cb,progress,&log,&saved_eq));assert(log.complete==1&&log.intermediate>=3);identical_fats();
     mf_entry project,folder,sample,prjcat;
     assert(mf_find_dir(&v,cat.category[3],"PUNKY01",&project)==1);
     assert(mf_find_file(&v,project.cluster,"PUNKY01.MSP",&e)==1);assert(image[DATA+e.cluster-2][8]==0);
@@ -78,7 +80,8 @@ int main(void){
     assert(tracks[2].instrument!=piano.cluster);
     /* Reopen with fresh FAT caches, no dependency on original library. */
     assert(!mf_mount(&v,rd,0,0,BLOCKS));st_catalog fresh,active;
-    assert(st_mount(&v,&fresh)==1);fresh.category[1]=fresh.category[2]=0;assert(!sp_load(&v,&fresh,"PUNKY01",&w,loaded,&active));
+    assert(st_mount(&v,&fresh)==1);fresh.category[1]=fresh.category[2]=0;assert(!sp_load_fx(&v,&fresh,"PUNKY01",&w,loaded,&active,&loaded_eq));
+    assert(!memcmp(&saved_eq,&loaded_eq,sizeof saved_eq));
     assert(!memcmp(loaded,tracks,sizeof tracks));
     assert(mf_find_dir(&v,active.category[4],"Old Grand Piano",&folder)==1);
     assert(mf_find_file(&v,folder.cluster,"piano037.wav",&e)==1&&e.size==b.size);

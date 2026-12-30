@@ -1,4 +1,4 @@
-# MASHINA STREAMER v0.3.0 — hardware test
+# MASHINA STREAMER v0.4.0 — hardware test
 
 **Experimental candidate:** install only on a previously verified old-chip FM1
 using the current MASHINA LOADER, normal dry-run and same-device backup match.
@@ -31,13 +31,17 @@ New-chip hardware installation has not been verified. No OTA or raw flash tools.
 6. HOME: SELECT changes between CONTROLS and AUDIO. Check button glow and
    encoder speedup. K3 on AUDIO selects MIX GAIN OFF/LITE/FULL; compare overlapping
    voices at a safe physical MASTER level. Check stereo/mono and speaker EQ.
-7. GLO: SELECT switches track overview and the six-row mixer table. PRESETS
+7. GLO: SELECT cycles track overview, six-row mixer table and global EQ. PRESETS
    selects a row. Adjust K1 volume, K2 pan, K3 transpose and K4 delay on several
    tracks; check that only the affected values/selection rows redraw. MIDI automatically resumes after cache changes. Verify stereo pan at the audio out, transpose and gate
    cancellation of delayed notes. No manual arming. Test automatic resumption after audition and edits.
-8. SAVE AS a new project on a backed-up FAT32 stick. Observe the bordered
+8. FX: PRESETS selects a track; K1 drive, K2 chorus, K3 delay, K4 reverb.
+   LFO: SELECT cycles CUTOFF, RESONANCE, BITCRUSH and DOWNSAMPLE; PRESETS selects track.
+   Check strong crusher at 1 bit, downsample at 64x, all filter types, and wet/dry.
+   Check GLO EQ low/mid/high +/-15 dB and ON/OFF. Compare polyphony and DMA/underruns both dry and with effects active. PLAY panic clears effects tails.
+9. SAVE AS a new project on a backed-up FAT32 stick. Observe the bordered
    progress bar/percentage. Alter the mixer, then LOAD the saved project and
-   verify all track values and assignments return, while HOME and MASTER remain
+   verify all track values, FX, EQ and assignments return, while HOME and MASTER remain
    independent. See PROJECT-TEST.md for portability. No forced reboot needed.
    Both OCT at boot returns UBOOT. No device flash writes; USB writes are
    restricted to explicit SAVE/SAVE AS under STREAMER/PROJECTS.

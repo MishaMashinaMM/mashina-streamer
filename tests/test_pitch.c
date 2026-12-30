@@ -306,7 +306,16 @@ static void stereo_controls(void){
     assert(!pv_render_stereo(&p,out,4,&state,PV_LIMIT_FULL,0,0,0)&&!out[0]&&!out[1]);
     pv_stop(&p);p.mask=1;p.track[0].attenuation=100;pv_event(&p,PV_EVENT(PV_ON,0,60),0);
     assert(!pv_render_stereo(&p,out,4,&state,PV_LIMIT_OFF,0,0,128)&&!out[0]&&!out[1]);
-    puts("STREAMER stereo pan, volume, mono, transpose, offset, gate and OFF/LITE/FULL PASS");
+    static fx_state fx;fx_eq eq={0};
+    pv_stop(&p);p.track[0].attenuation=0;p.track[0].pan=-100;
+    pv_event(&p,PV_EVENT(PV_ON,0,60),1);state=(pv_output){0};
+    assert(!pv_render_fx(&p,out,4,&state,&fx,&eq,0,0,0,128));
+    assert(out[0]==2560000&&out[1]==0);
+    p.track[0].fx.crush=15;
+    pv_event(&p,PV_EVENT(PV_ON,0,60),1);
+    assert(!pv_render_fx(&p,out,4,&state,&fx,&eq,0,0,0,128));
+    assert(out[0]==16384*128&&out[1]==0&&p.voice[0].pos==4);
+    puts("STREAMER stereo, mixer, limiter and integrated per-track FX PASS");
 }
 int main(void){
     stereo_controls();mix_levels();parser();exact(44100,6,60,65536);exact(22050,6,72,65536);

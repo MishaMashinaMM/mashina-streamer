@@ -3,6 +3,7 @@
 #define STREAM_PITCH_H
 #include "fat32.h"
 #include "wav.h"
+#include "effects.h"
 #define PV_TRACKS 6u
 #define PV_PAGE 4096u
 #define PV_PAGES 15u
@@ -42,6 +43,7 @@ typedef struct {
     uint8_t attenuation; /* 0 = unity, 100 = mute */
     int8_t pan,transpose;
     uint8_t delay_ms;
+    fx_params fx;
     volatile uint32_t underruns,min_buffered,triggers;
 } pv_track;
 typedef struct {
@@ -100,6 +102,7 @@ uint32_t pv_render_bus(pv_player *p,int32_t *out,int32_t *mix,uint32_t frames,
                        unsigned mode,unsigned gain);
 /* Product stereo bus; state owned by audio IRQ, cleared before arming. */
 uint32_t pv_render_stereo(pv_player *p,int32_t *out,uint32_t frames,pv_output *state,unsigned limiter,unsigned mono,unsigned eq,unsigned gain);
+uint32_t pv_render_fx(pv_player *p,int32_t *out,uint32_t frames,pv_output *state,fx_state *fx,const fx_eq *equalizer,unsigned limiter,unsigned mono,unsigned eq,unsigned gain);
 unsigned pv_active(const pv_player *p);
 unsigned pv_track_active(const pv_player *p,unsigned t);
 uint32_t pv_track_rate(const pv_player *p,unsigned t);
