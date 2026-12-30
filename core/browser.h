@@ -7,10 +7,12 @@
 #define ST_INSTRUMENTS 1u
 #define ST_SAMPLES 2u
 #define ST_PROJECTS 3u
+#define ST_PROJECT_INST 4u
+#define ST_PROJECT_SAMP 5u
 #define ST_MAP 0u
 #define ST_CLASSIC 1u
 #define ST_MULTI 2u
-typedef struct {uint32_t root,category[4];} st_catalog;
+typedef struct {uint32_t root,category[6];} st_catalog;
 typedef struct {uint32_t parent;unsigned dirs,count,selected;mf_entry row[ST_ROWS];} st_list;
 typedef struct {
     pv_map_ref map[128],classic;

@@ -1,0 +1,99 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "project.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define FAT 32u
+#define FATSZ 520u
+#define DATA (FAT+2*FATSZ)
+#define BLOCKS (DATA+66000u)
+static uint8_t (*image)[512];
+static mf_volume v;
+static sp_work w;
+static st_track tracks[PV_TRACKS],loaded[PV_TRACKS];
+static unsigned writes,fail_at;
+static uint32_t seed;
+static uint32_t r32(const uint8_t *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
+static void le(uint8_t *p,uint32_t x,unsigned n){while(n--){*p++=(uint8_t)x;x>>=8;}}
+static int rd(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS)return -1;memcpy(b,image[lba],512);return 0;}
+static int wr(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS)return -1;if(++writes==fail_at)return -1;memcpy(image[lba],b,512);return 0;}
+static int sync_cb(void *ctx){(void)ctx;return 0;}
+static int pattern(void *ctx,uint32_t off,uint8_t *b,uint32_t n){(void)ctx;for(unsigned i=0;i<n;i++)b[i]=(uint8_t)((off+i)*3u+seed);return 0;}
+static void setup(void){
+    image=calloc(BLOCKS,512);assert(image);
+    uint8_t *b=image[0];le(b+11,512,2);b[13]=1;le(b+14,FAT,2);b[16]=2;
+    le(b+32,BLOCKS,4);le(b+36,FATSZ,4);le(b+44,2,4);le(b+48,1,2);le(b+50,6,2);b[510]=0x55;b[511]=0xaa;
+    memcpy(image[6],b,512);b=image[1];le(b,0x41615252,4);le(b+484,0x61417272,4);le(b+488,65999,4);le(b+492,3,4);le(b+508,0xaa550000,4);memcpy(image[7],b,512);
+    b=image[FAT];le(b,0x0ffffff8,4);le(b+4,0x0fffffff,4);le(b+8,0x0fffffff,4);memcpy(image[FAT+FATSZ],b,512);
+    assert(!mf_mount(&v,rd,0,0,BLOCKS));
+}
+static void identical_fats(void){assert(!memcmp(image[FAT],image[FAT+FATSZ],FATSZ*512));assert(r32(image[FAT]+4)&0x08000000u);}
+static void make_file(uint32_t p,const char *name,uint32_t size,unsigned s,mf_entry *e){seed=s;assert(!mf_put(&v,p,name,size,pattern,0,0,e));}
+int main(void){
+    setup();mf_entry root,ins,sam,piano,drums,a,b,c,e;
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!mf_mkdir(&v,v.root,"STREAMER",&root));
+    assert(!mf_mkdir(&v,root.cluster,"INSTRUMENTS",&ins));
+    assert(!mf_mkdir(&v,root.cluster,"SAMPLES",&sam));
+    assert(!mf_mkdir(&v,ins.cluster,"Old Grand Piano",&piano));
+    assert(!mf_mkdir(&v,sam.cluster,"POSTY1",&drums));
+    make_file(piano.cluster,"piano036.wav",1523,11,&a);
+    make_file(piano.cluster,"piano037.wav",3001,12,&b);
+    make_file(drums.cluster,"my kick long.wav",1701,23,&c);
+    for(unsigned i=0;i<24;i++){char n[13];snprintf(n,sizeof n,"S%07u.WAV",i);make_file(drums.cluster,n,60,i,&e);}
+    assert(!mf_write_end(&v));identical_fats();assert(r32(image[1]+488)==UINT32_MAX&&r32(image[7]+492)==UINT32_MAX);
+    st_catalog cat;assert(st_mount(&v,&cat)==1);
+    tracks[0].enabled=1;tracks[0].channel=4;tracks[0].note=36;
+    for(unsigned i=0;i<128;i++)tracks[0].map[i]=st_reference(2,drums.cluster,&c);
+    tracks[0].classic=st_reference(1,piano.cluster,&b);
+    tracks[1].mode=ST_CLASSIC;tracks[1].root=60;tracks[1].classic=st_reference(1,piano.cluster,&a);
+    tracks[2].mode=ST_MULTI;tracks[2].instrument=piano.cluster;tracks[2].enabled=1;
+    assert(!sp_save(&v,&cat,"PUNKY01",0,&w,tracks,73,wr,sync_cb,0,0));identical_fats();
+    mf_entry project,folder,sample,prjcat;
+    assert(mf_find_dir(&v,cat.category[3],"PUNKY01",&project)==1);
+    assert(mf_find_dir(&v,project.cluster,"SAMPLES",&prjcat)==1);
+    assert(mf_find_dir(&v,prjcat.cluster,"POSTY1",&folder)==1);
+    assert(mf_find_file(&v,folder.cluster,"my kick long.wav",&sample)==1);
+    assert(sample.cluster!=c.cluster&&sample.size==c.size);
+    mf_dir d;assert(!mf_open_dir(&v,folder.cluster,&d));assert(mf_next_wav(&d,&e)==1&&mf_next_wav(&d,&e)==0);
+    assert(tracks[0].map[127].cluster==sample.cluster&&st_category(tracks[0].map[0])==5);
+    assert(tracks[2].instrument!=piano.cluster);
+    /* Reopen with fresh FAT caches, no dependency on original library. */
+    assert(!mf_mount(&v,rd,0,0,BLOCKS));st_catalog fresh,active;unsigned volume;
+    assert(st_mount(&v,&fresh)==1);fresh.category[1]=fresh.category[2]=0;assert(!sp_load(&v,&fresh,"PUNKY01",&w,loaded,&volume,&active));
+    assert(volume==73&&!memcmp(loaded,tracks,sizeof tracks));
+    assert(mf_find_dir(&v,active.category[4],"Old Grand Piano",&folder)==1);
+    assert(mf_find_file(&v,folder.cluster,"piano037.wav",&e)==1&&e.size==b.size);
+    /* SAVE keeps original data and updates state; SAVE AS copies project assets. */
+    tracks[0].channel=9;assert(!sp_save(&v,&cat,"PUNKY01",1,&w,tracks,20,wr,sync_cb,0,0));
+    assert(tracks[0].map[0].cluster==sample.cluster);
+    assert(!sp_save(&v,&cat,"PUNKY02",0,&w,tracks,20,wr,sync_cb,0,0));
+    assert(tracks[0].map[0].cluster!=sample.cluster);
+    assert(!sp_load(&v,&fresh,"PUNKY01",&w,loaded,&volume,&active)&&volume==20&&loaded[0].channel==9);
+    /* Adding a note to a locked instrument cannot change a previous snapshot. */
+    assert(!mf_write_begin(&v,wr,sync_cb));make_file(piano.cluster,"piano038.wav",1000,13,&e);assert(!mf_write_end(&v));
+    uint32_t saved_bank=tracks[2].instrument;tracks[2].instrument=piano.cluster;
+    assert(sp_save(&v,&cat,"PUNKY02",1,&w,tracks,99,wr,sync_cb,0,0)==-2);
+    assert(mf_find_file(&v,saved_bank,"piano038.wav",&e)==0);
+    tracks[2].instrument=saved_bank;
+    /* Source path collision must not overwrite existing project WAV or MSP. */
+    tracks[0].map[0]=st_reference(2,drums.cluster,&c);
+    image[DATA+c.cluster-2][0]^=1;
+    assert(sp_save(&v,&cat,"PUNKY02",1,&w,tracks,99,wr,sync_cb,0,0)==-2);
+    assert(!sp_load(&v,&fresh,"PUNKY02",&w,loaded,&volume,&active)&&volume==20&&loaded[0].map[0].cluster!=c.cluster);
+    identical_fats();
+    /* A corrupted MSP never replaces live settings. */
+    assert(mf_find_dir(&v,fresh.category[3],"PUNKY02",&project)==1);
+    assert(mf_find_file(&v,project.cluster,"PUNKY02.MSP",&e)==1);
+    image[DATA+e.cluster-2][0]^=1;
+    assert(sp_load(&v,&fresh,"PUNKY02",&w,loaded,&volume,&active)<0&&volume==20&&loaded[0].channel==9);
+    image[DATA+e.cluster-2][0]^=1;
+    /* A new write failure leaves the previous project readable and blocks writes. */
+    fail_at=writes+8;
+    assert(sp_save(&v,&cat,"PUNKY03",0,&w,tracks,99,wr,sync_cb,0,0)<0&&v.write_failed);
+    assert(!sp_load(&v,&fresh,"PUNKY01",&w,loaded,&volume,&active)&&volume==20);
+    assert(mf_write_begin(&v,wr,sync_cb)<0);
+    free(image);puts("project SAVE/LOAD/SAVE AS, LFN, deduplication, mirrored FAT, conflict, CRC and failure PASS");
+    return 0;
+}

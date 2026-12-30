@@ -13,11 +13,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Streaming, three modes, browser and encoder tests
+      - name: Streaming, three modes, browser, projects and encoder tests
         run: |
           set -e
           for flags in "-O2" "-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"; do
-            for t in pitch multisample; do
+            for t in pitch multisample project; do
               cc -std=c11 $flags -Wall -Wextra -Werror -Icore core/*.c tests/test_$t.c -o /tmp/streamer-$t
               /tmp/streamer-$t
             done

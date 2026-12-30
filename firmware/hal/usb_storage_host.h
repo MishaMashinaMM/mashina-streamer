@@ -150,14 +150,15 @@ static int us_scsi(const uint8_t *cdb, uint32_t clen, uint8_t *d, uint32_t n)
     us_tag++;
     memcpy(c + 4, &us_tag, 4);
     memcpy(c + 8, &n, 4);
-    c[12] = n ? 0x80u : 0;
+    unsigned out=cdb[0]==0x2a;
+    c[12] = n&&!out ? 0x80u : 0;
     c[14] = (uint8_t)clen;
     memcpy(c + 15, cdb, clen);
-    /* Explicit read-only SCSI command allow-list. */
-    if (cdb[0]!=0x12 && cdb[0]!=0x00 && cdb[0]!=0x03 && cdb[0]!=0x25 && cdb[0]!=0x28) return us_fail("READ ONLY");
+    /* USB mass-storage only: WRITE(10), SYNCHRONIZE CACHE(10) plus existing reads. */
+    if (cdb[0]!=0x12 && cdb[0]!=0x00 && cdb[0]!=0x03 && cdb[0]!=0x25 && cdb[0]!=0x28 && cdb[0]!=0x2a && cdb[0]!=0x35) return us_fail("BAD SCSI COMMAND");
     if (us_bulk_out(c, 31))
         return -1;
-    int got=n?us_bulk_in(d,n):0;
+    int got=n?(out?(us_bulk_out(d,n)?-1:(int)n):us_bulk_in(d,n)):0;
     if(got==-1)return -1;
     if (us_bulk_in(c, 13) != 13 && (sie_fault || usb_cancel_requested() || us_bulk_in(c, 13) != 13))  /* the CSW (again after a stall) */
         return -1;
@@ -182,6 +183,16 @@ static int us_read(uint32_t lba)                           /* a 512-byte sector 
     return 0;
 }
 
+static int us_write(uint32_t lba,const uint8_t *data){
+    uint8_t cdb[10]={0x2a,0,(uint8_t)(lba>>24),(uint8_t)(lba>>16),(uint8_t)(lba>>8),(uint8_t)lba,0,0,1,0};
+    if(lba>=us_blocks)return us_fail("BAD SECTOR");
+    us_lba=~0u;
+    return us_scsi(cdb,10,(uint8_t *)data,512);
+}
+static int us_sync(void){
+    static const uint8_t cdb[10]={0x35};
+    us_lba=~0u;return us_scsi(cdb,10,0,0);
+}
 static int us_mount(void)
 {
     static const uint8_t INQ[6] = {0x12, 0, 0, 0, 36, 0}, TUR[6] = {0}, SENSE[6] = {0x03, 0, 0, 0, 18, 0};

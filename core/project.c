@@ -1,0 +1,209 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "project.h"
+#include <string.h>
+#define SP_MAGIC "MSP1"
+#define SP_CLASSIC 128u
+#define SP_MULTI 129u
+static uint32_t get32(const uint8_t *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
+static void put32(uint8_t *p,uint32_t n){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(n>>(8*i));}
+static uint32_t crc(const uint8_t *p,uint32_t n){
+    uint32_t c=~0u;while(n--){c^=*p++;for(unsigned j=0;j<8;j++)c=(c>>1)^(0xedb88320u&(0u-(c&1u)));}return ~c;
+}
+int sp_name_ok(const char *n){
+    unsigned i=0;while(n[i]){unsigned c=(uint8_t)n[i++];if(i>8||!((c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='-'))return 0;}return i!=0;
+}
+static void manifest_name(const char *n,char out[13]){
+    unsigned i=0;while(n[i]){out[i]=n[i];i++;}memcpy(out+i,".MSP",5);
+}
+static const char *category_name(unsigned c){return c==1?"INSTRUMENTS":"SAMPLES";}
+static unsigned base_cat(unsigned c){return c==4?1:c==5?2:c;}
+static int find_cluster(mf_volume *v,uint32_t parent,uint32_t cluster,uint32_t size,int dirs,mf_entry *out){
+    mf_dir d;if(!parent||mf_open_dir(v,parent,&d))return -1;
+    int rc;while((rc=dirs?mf_next_dir(&d,out):mf_next_wav(&d,out))==1)
+        if(out->cluster==cluster&&(dirs||out->size==size))return 0;
+    return -1;
+}
+static int lookup_wav(mf_volume *v,uint32_t parent,const char *name,mf_entry *e){
+    int rc=mf_find_file(v,parent,name,e);
+    if(rc!=1||e->size<44)return -1;
+    mf_file f;return mf_open(v,&f,e);
+}
+static int bounded_name(const uint8_t *p){
+    if(!p[0]||p[0]=='.')return 0;
+    for(unsigned i=0;i<23;i++){
+        unsigned c=p[i];if(!c)return i>0;
+        if(c<32||c>126||c=='/'||c==92||c==':')return 0;
+    }return 0;
+}
+static int project_dirs(mf_volume *v,uint32_t parent,st_catalog *c){
+    mf_entry e;
+    for(unsigned j=1;j<=2;j++){
+        int rc=mf_find_dir(v,parent,category_name(j),&e);if(rc<0)return -1;
+        c->category[j+3]=rc?e.cluster:0;
+    }return 0;
+}
+static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,uint32_t size,unsigned *volume,st_catalog *active){
+    uint8_t *b=w->bytes;
+    if(size<SP_HEADER+4||memcmp(b,SP_MAGIC,4)||get32(b+4)!=size||crc(b,size-4)!=get32(b+size-4)||b[8]>100)return -1;
+    unsigned count=(size-SP_HEADER-4)/SP_RECORD;
+    if(count>SP_MAX||SP_HEADER+count*SP_RECORD+4!=size)return -1;
+    st_catalog cat=*lib;if(project_dirs(v,parent,&cat))return -1;
+    memset(w->staged,0,sizeof w->staged);
+    for(unsigned i=0;i<PV_TRACKS;i++){
+        const uint8_t *p=b+12+6*i;
+        if(p[0]>ST_MULTI||p[1]>15||p[2]>1||p[3]>1||p[4]>127||p[5]>127)return -1;
+        st_track *t=&w->staged[i];t->mode=p[0];t->channel=p[1];t->enabled=p[2];t->gate=p[3];t->root=p[4];t->note=p[5];
+    }
+    for(unsigned i=0;i<count;i++){
+        const uint8_t *r=b+SP_HEADER+i*SP_RECORD;
+        unsigned lane=r[0],kind=r[1],c=r[2];mf_entry folder,file;
+        if(lane>=PV_TRACKS||kind>SP_MULTI||c<1||c>2||!bounded_name(r+4)||!cat.category[c+3]||
+           mf_find_dir(v,cat.category[c+3],(const char *)r+4,&folder)!=1)return -1;
+        st_track *t=&w->staged[lane];
+        if(kind==SP_MULTI){
+            if(c!=1||t->instrument)return -1;
+            t->instrument=folder.cluster;continue;
+        }
+        if(!bounded_name(r+27)||lookup_wav(v,folder.cluster,(const char *)r+27,&file)||file.size!=get32(r+50))return -1;
+        pv_map_ref *out=kind==SP_CLASSIC?&t->classic:&t->map[kind];
+        if(out->cluster)return -1;
+        *out=st_reference(c+3,folder.cluster,&file);
+    }
+    *volume=b[8];*active=cat;return 0;
+}
+int sp_load(mf_volume *v,const st_catalog *library,const char *name,sp_work *w,st_track *tracks,unsigned *volume,st_catalog *active){
+    mf_entry dir,e;char filename[13];
+    if(!sp_name_ok(name)||!library->category[ST_PROJECTS]||mf_find_dir(v,library->category[ST_PROJECTS],name,&dir)!=1)return -1;
+    manifest_name(name,filename);
+    if(mf_find_file(v,dir.cluster,filename,&e)!=1||e.size>SP_LIMIT)return -1;
+    mf_file f;if(mf_open(v,&f,&e)||mf_read_at(&f,0,w->bytes,e.size)||decode(v,library,dir.cluster,w,e.size,volume,active))return -1;
+    if(tracks!=w->staged)memcpy(tracks,w->staged,sizeof w->staged);
+    return 0;
+}
+typedef struct {mf_file f;sp_progress progress;void *ctx;unsigned copied;uint32_t locked[PV_TRACKS*2];unsigned locks;} copy_ctx;
+static int locked(const copy_ctx *c,uint32_t folder){for(unsigned i=0;i<c->locks;i++)if(c->locked[i]==folder)return 1;return 0;}
+static void lock_folder(copy_ctx *c,uint32_t folder){if(!locked(c,folder)&&c->locks<PV_TRACKS*2)c->locked[c->locks++]=folder;}
+static int copy_read(void *ctx,uint32_t off,uint8_t *buf,uint32_t n){
+    copy_ctx *c=ctx;
+    if(!(off&0xffffu)&&c->progress)c->progress(c->ctx,c->copied);
+    return mf_read_at(&c->f,off,buf,n);
+}
+static int memory_read(void *ctx,uint32_t off,uint8_t *buf,uint32_t n){memcpy(buf,(uint8_t *)ctx+off,n);return 0;}
+/* Never overwrite a WAV. If the same path already exists, compare every byte.
+   If a name collides with different content, preserve the existing project
+   and require SAVE AS (or a different source name). */
+static int copy_wav(mf_volume *v,uint32_t dst,const mf_entry *src,copy_ctx *ctx){
+    mf_entry e;int rc=mf_find_file(v,dst,src->name,&e);
+    if(rc<0)return -1;
+    if(rc==1){
+        if(e.size!=src->size)return -2;
+        if(e.cluster==src->cluster)return 0;
+        mf_file a,b;if(mf_open(v,&a,src)||mf_open(v,&b,&e))return -1;
+        uint8_t x[512],y[512];
+        for(uint32_t off=0;off<e.size;){
+            if(!(off&0xffffu)&&ctx->progress)ctx->progress(ctx->ctx,ctx->copied);
+            uint32_t n=e.size-off;if(n>512)n=512;
+            if(mf_read_at(&a,off,x,n)||mf_read_at(&b,off,y,n))return -1;
+            if(memcmp(x,y,n))return -2;
+            off+=n;
+        }
+        return 0;
+    }
+    if(locked(ctx,dst))return -2;
+    if(mf_open(v,&ctx->f,src)||mf_put(v,dst,src->name,src->size,copy_read,ctx,0,&e))return -1;
+    ctx->copied++;if(ctx->progress)ctx->progress(ctx->ctx,ctx->copied);
+    return 0;
+}
+static int same_source(const st_track *tracks,const uint8_t *r,unsigned kind,pv_map_ref ref,uint32_t inst){
+    unsigned k=r[1];const st_track *t=&tracks[r[0]];
+    if(kind==SP_MULTI||k==SP_MULTI)return kind==k&&t->instrument==inst;
+    pv_map_ref old=k==SP_CLASSIC?t->classic:t->map[k];
+    return old.folder==ref.folder&&old.cluster==ref.cluster&&old.size==ref.size;
+}
+static int add_record(mf_volume *v,const st_catalog *cat,uint32_t dest,uint8_t *r,unsigned lane,unsigned kind,pv_map_ref ref,uint32_t inst,copy_ctx *ctx){
+    mf_entry folder,file,parent,target;
+    unsigned c=st_category(ref);
+    if(kind==SP_MULTI){
+        c=ST_INSTRUMENTS;
+        if(find_cluster(v,cat->category[c],inst,0,1,&folder)){
+            c=ST_PROJECT_INST;if(find_cluster(v,cat->category[c],inst,0,1,&folder))return -1;
+        }
+    }else if((c!=1&&c!=2&&c!=4&&c!=5)||find_cluster(v,cat->category[c],st_folder(ref),0,1,&folder)||
+            find_cluster(v,folder.cluster,ref.cluster,ref.size,0,&file))return -1;
+    unsigned base=base_cat(c);
+    if(mf_mkdir(v,dest,category_name(base),&parent)||mf_mkdir(v,parent.cluster,folder.name,&target))return -1;
+    r[0]=(uint8_t)lane;r[1]=(uint8_t)kind;r[2]=(uint8_t)base;memcpy(r+4,folder.name,23);
+    if(kind==SP_MULTI){
+        mf_dir d;int rc;
+        /* A bank is the entire set of WAVs. A previous project bank must
+           never gain a note as a side effect of an uncommitted save. */
+        if(mf_open_dir(v,target.cluster,&d))return -1;
+        while((rc=mf_next_wav(&d,&file))==1){
+            mf_entry source;if(lookup_wav(v,folder.cluster,file.name,&source)||source.size!=file.size)return -2;
+            int x=copy_wav(v,target.cluster,&source,ctx);if(x)return x;
+        }
+        if(rc<0||mf_open_dir(v,folder.cluster,&d))return -1;
+        while((rc=mf_next_wav(&d,&file))==1){int x=copy_wav(v,target.cluster,&file,ctx);if(x)return x;}
+        if(!rc)lock_folder(ctx,target.cluster);
+        return rc;
+    }
+    memcpy(r+27,file.name,23);put32(r+50,file.size);
+    return copy_wav(v,target.cluster,&file,ctx);
+}
+int sp_save(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_work *w,st_track *tracks,unsigned volume,mf_sector_fn write,int (*sync)(void *),sp_progress progress,void *ctx){
+    if(!sp_name_ok(name)||volume>100)return -1;
+    mf_entry projects,dir,e;char filename[13];manifest_name(name,filename);
+    int rc=mf_find_dir(v,cat->root,"PROJECTS",&projects);if(rc<0)return -1;
+    int exists=rc?mf_find_dir(v,projects.cluster,name,&dir):0;
+    if(exists<0||(!replace&&exists)||(replace&&!exists))return -2;
+    copy_ctx cp={.progress=progress,.ctx=ctx};
+    if(replace){
+        unsigned saved_volume;st_catalog saved;
+        /* Validate the previous snapshot before allowing replacement. */
+        if(sp_load(v,cat,name,w,w->staged,&saved_volume,&saved))return -1;
+        for(unsigned i=0;i<PV_TRACKS;i++)if(w->staged[i].instrument)lock_folder(&cp,w->staged[i].instrument);
+    }
+    if(mf_write_begin(v,write,sync))return -1;
+    int result=-1;
+    if(mf_mkdir(v,cat->root,"PROJECTS",&projects)||mf_mkdir(v,projects.cluster,name,&dir))goto done;
+    memset(w->bytes,0,sizeof w->bytes);memcpy(w->bytes,SP_MAGIC,4);w->bytes[8]=(uint8_t)volume;
+    unsigned count=0;
+    for(unsigned i=0;i<PV_TRACKS;i++){
+        const st_track *t=&tracks[i];uint8_t *p=w->bytes+12+6*i;
+        p[0]=t->mode;p[1]=t->channel;p[2]=t->enabled;p[3]=t->gate;p[4]=t->root;p[5]=t->note;
+        }
+    /* Copy complete banks first; MAP/CLASSIC may reuse but cannot alter them. */
+    for(unsigned pass=0;pass<2;pass++)for(unsigned i=0;i<PV_TRACKS;i++){
+        const st_track *t=&tracks[i];
+        for(unsigned kind=pass?0:SP_MULTI;kind<=(pass?SP_CLASSIC:SP_MULTI);kind++){
+            pv_map_ref ref=kind<128?t->map[kind]:t->classic;
+            if(kind==SP_MULTI?!t->instrument:!ref.cluster)continue;
+            uint8_t *record=w->bytes+SP_HEADER+count*SP_RECORD;
+            unsigned previous=0;
+            for(;previous<count;previous++){
+                uint8_t *old=w->bytes+SP_HEADER+previous*SP_RECORD;
+                if(same_source(tracks,old,kind,ref,t->instrument)){memcpy(record,old,SP_RECORD);record[0]=(uint8_t)i;record[1]=(uint8_t)kind;break;}
+            }
+            if(previous==count){
+                int x=add_record(v,cat,dir.cluster,record,i,kind,ref,t->instrument,&cp);
+                if(x){result=x;goto done;}
+            }
+            count++;
+        }
+    }
+    uint32_t len=SP_HEADER+count*SP_RECORD+4;
+    put32(w->bytes+4,len);put32(w->bytes+len-4,crc(w->bytes,len-4));
+    /* Resolve the new state before publishing it. */
+    st_catalog active=*cat;active.category[ST_PROJECTS]=projects.cluster;unsigned check;
+    if(decode(v,&active,dir.cluster,w,len,&check,&active))goto done;
+    if(mf_put(v,dir.cluster,filename,len,memory_read,w->bytes,replace,&e))goto done;
+    result=0;
+done:
+    if(mf_write_end(v))return -1;
+    if(mf_find_dir(v,cat->root,"PROJECTS",&projects)==1)cat->category[ST_PROJECTS]=projects.cluster;
+    if(!result){
+        cat->category[ST_PROJECTS]=projects.cluster;
+        return sp_load(v,cat,name,w,tracks,&volume,cat);
+    }
+    return result;
+}

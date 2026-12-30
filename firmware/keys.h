@@ -13,6 +13,7 @@
 #define KEY_HOME 8u
 #define KEY_SEL 16u
 #define KEY_ENV 32u
+#define KEY_SAVE 64u
 static void pa_level(unsigned pin,int high){if(high)PA(0)|=1u<<pin;else PA(0)&=~(1u<<pin);}
 static void key_init(void){
     const uint32_t outs=(1u<<1)|(1u<<3)|(1u<<4)|(1u<<9)|(1u<<10),in=(1u<<0)|(1u<<5)|(1u<<6)|(1u<<8);
@@ -38,6 +39,7 @@ static unsigned keys_scan(unsigned *enc,unsigned k[5],unsigned scan_knobs){
         if(a[7]&(1u<<5))keys|=KEY_HOME;
         if(a[4]&(1u<<5))keys|=KEY_SEL; /* printed SCL/SEL role */
         if(a[2]&(1u<<5))keys|=KEY_ENV;
+        if(a[5]&(1u<<5))keys|=KEY_SAVE;
     }
     shift(0xffffu);return keys;
 }

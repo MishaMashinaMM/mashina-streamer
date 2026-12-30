@@ -15,6 +15,7 @@
 #include "encoder.h"
 #include "pitch.h"
 #include "browser.h"
+#include "project.h"
 #include "midi.h"
 #include "fm1_uart.h"
 
@@ -31,7 +32,7 @@
 #define GREEN 0x07e0u
 #define RED 0xf800u
 #define BG 0x2124u
-enum {HOME,SEL,ENV};
+enum {HOME,SEL,ENV,SAVE};
 static mf_volume vol;
 static st_catalog catalog;
 static st_track tracks[PV_TRACKS];
@@ -39,7 +40,9 @@ _Static_assert(sizeof(st_track)*PV_TRACKS<=3u*PV_PAGE,"assignment budget");
 _Static_assert(sizeof(pv_memory)==15u*PV_PAGE,"audio arena budget");
 static st_list folders,files;
 static pv_player player;
-static pv_memory memory __attribute__((aligned(4)));
+static union {pv_memory audio;sp_work project;} arena __attribute__((aligned(4)));
+#define memory arena.audio
+_Static_assert(sizeof(sp_work)<=sizeof(pv_memory),"project workspace must reuse idle audio RAM");
 static int32_t abuf[2u*HALF_WORDS] __attribute__((aligned(4)));
 static int32_t mix[HALF_FRAMES];
 /* 0 stopped, 1 performance, 2 audition. */
@@ -62,6 +65,8 @@ static unsigned knobs_were_scanned;
 static unsigned dirty=1,pending_stop,play_events,button_events;
 static unsigned raw_prev,stable;
 static uint32_t scan_at,stop_at,screen_at,media_at;
+static unsigned save_op,save_char,save_confirm;
+static char project_name[9],new_name[9]="PROJECT1";
 static const char *status="CONNECT FAT32 USB";
 static volatile uint32_t boot_pending __attribute__((section(".noinit")));
 #define BOOT_PENDING 0x5354524du
@@ -173,6 +178,8 @@ static int read_sector(void *ctx,uint32_t lba,uint8_t *dst){
     memcpy(dst,us_sec,512);
     return 0;
 }
+static int write_sector(void *ctx,uint32_t lba,uint8_t *src){(void)ctx;return us_write(lba,src)||sie_fault?-1:0;}
+static int sync_usb(void *ctx){(void)ctx;return us_sync()||sie_fault?-1:0;}
 static void reset_tracks(void){
     memset(tracks,0,sizeof tracks);
     for(unsigned i=0;i<PV_TRACKS;i++){tracks[i].root=60;tracks[i].note=36;tracks[i].enabled=1;tracks[i].gate=1;}
@@ -180,7 +187,7 @@ static void reset_tracks(void){
 static void disconnect(const char *why){
     close_gate();playing=buffering=pending_stop=mounted=preview=0;player.mask=0;
     memset(&catalog,0,sizeof catalog);memset(&folders,0,sizeof folders);memset(&files,0,sizeof files);
-    reset_tracks();fm1_usb_host_off();status=why;dirty=1;
+    reset_tracks();project_name[0]=0;save_confirm=0;fm1_usb_host_off();status=why;dirty=1;
 }
 static void mount_usb(void){
     disconnect("MOUNTING USB");sie_fault=0;probe_status(status);
@@ -193,7 +200,7 @@ static void mount_usb(void){
 static unsigned clamped(unsigned value,int delta,unsigned max){
     int n=(int)value+delta;return n<0?0u:(unsigned)n>max?max:(unsigned)n;
 }
-static const char *cat_name(unsigned c){return c==1?"INSTRUMENTS":c==2?"SAMPLES":c==3?"PROJECTS":"OFF";}
+static const char *cat_name(unsigned c){return c==1?"INSTRUMENTS":c==2?"SAMPLES":c==3?"PROJECTS":c==4?"PRJ INSTRUMENTS":c==5?"PRJ SAMPLES":"OFF";}
 static const char *mode_name(unsigned m){return m==ST_MAP?"MAP":m==ST_CLASSIC?"CLASSIC":"MULTI";}
 static int open_files(void){
     const mf_entry *f=st_selected(&folders);
@@ -213,6 +220,10 @@ static int recall_env(void){
         if(open_category(ST_INSTRUMENTS))return -1;
         if(t->instrument){
             int rc=st_list_find(&vol,&folders,t->instrument,0);if(rc<0)return -1;
+            if(!rc&&catalog.category[ST_PROJECT_INST]){
+                if(open_category(ST_PROJECT_INST))return -1;
+                rc=st_list_find(&vol,&folders,t->instrument,0);if(rc<0)return -1;
+            }
             if(!rc){t->instrument=0;status="INSTRUMENT MISSING";}
             if(open_files())return -1;
         }else{
@@ -223,7 +234,7 @@ static int recall_env(void){
     pv_map_ref *r=current_ref();
     if(!r->cluster)return open_category(ST_OFF);
     unsigned c=st_category(*r);
-    if(c<1||c>2||open_category(c))return -1;
+    if((c!=1&&c!=2&&c!=4&&c!=5)||open_category(c))return -1;
     int rc=st_list_find(&vol,&folders,st_folder(*r),0);
     if(rc<0)return -1;
     if(!rc){*r=(pv_map_ref){0};status="ASSIGNMENT MISSING";return open_category(ST_OFF);}
@@ -244,6 +255,40 @@ static int enter_screen(unsigned s){
     if(!mounted)return 0;
     if(screen==SEL){unsigned c=1;while(c<3&&!catalog.category[c])c++;return open_category(c);}
     if(screen==ENV){env_page=0;return recall_env();}
+    if(screen==SAVE){
+        save_op=project_name[0]?1:0;save_char=save_confirm=0;
+        return st_list_open(&vol,&folders,catalog.category[ST_PROJECTS],1);
+    }
+    return 0;
+}
+static unsigned cycle_category(unsigned c,int delta,unsigned is_sel,unsigned multi){
+    unsigned allowed[6],n=0,at=0;
+    for(unsigned i=0;i<6;i++){
+        if(multi&&(i!=1&&i!=4))continue;
+        if(!multi&&((is_sel&&!i)||(!is_sel&&i==3)))continue;
+        if(i>=4&&!catalog.category[i])continue;
+        if(i==c)at=n;
+        allowed[n++]=i;
+    }
+    return n?allowed[clamped(at,delta,n-1)]:c;
+}
+static int save_knobs(const int32_t k[5]){
+    if(k[0]){save_op=clamped(save_op,k[0],2);save_confirm=0;dirty=1;}
+    if(save_op==0&&k[3]){if(st_list_move(&vol,&folders,k[3]))return -1;save_confirm=0;dirty=1;}
+    if(save_op==2){
+        static const char chars[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_- ";
+        if(k[1]){save_char=clamped(save_char,k[1],7);save_confirm=0;dirty=1;}
+        if(k[2]){
+            char padded[9];unsigned j=0;while(j<8&&new_name[j]){padded[j]=new_name[j];j++;}
+            while(j<8)padded[j++]=' ';
+            padded[8]=0;
+            unsigned at=0;while(at<38&&chars[at]!=padded[save_char])at++;
+            if(at>=38)at=38;
+            int next=(int)at+k[2];while(next<0)next+=39;next%=39;
+            padded[save_char]=chars[next];unsigned end=8;while(end&&padded[end-1]==' ')end--;padded[end]=0;
+            memcpy(new_name,padded,9);save_confirm=0;dirty=1;
+        }
+    }
     return 0;
 }
 static int knob_service(void){
@@ -252,6 +297,7 @@ static int knob_service(void){
     for(unsigned i=0;i<5;i++){k[i]=knob_steps[i];knob_steps[i]=0;}
     fm1_icfg_set(ie);fm1_irq_on();
     if(!mounted)return 0;
+    if(screen==SAVE)return save_knobs(k);
     if(k[4]&&screen!=SEL){active_slot=clamped(active_slot,k[4],PV_TRACKS-1);dirty=1;if(screen==ENV&&recall_env())return -1;}
     st_track *t=&tracks[active_slot];
     if(screen==HOME)return 0;
@@ -267,8 +313,8 @@ static int knob_service(void){
         else t->root=(uint8_t)clamped(t->root,k[0],127);
         dirty=1;
     }
-    if(k[1]&&(screen==SEL||t->mode!=ST_MULTI)){
-        unsigned c=clamped(category,k[1],screen==SEL?3:2);if(screen==SEL&&!c)c=1;
+    if(k[1]){
+        unsigned c=cycle_category(category,k[1],screen==SEL,screen==ENV&&t->mode==ST_MULTI);
         if(c!=category){if(open_category(c))return -1;if(screen==ENV)save_assignment();
         dirty=1;}
     }
@@ -291,8 +337,46 @@ static void prepare_failed(unsigned lane,int rc){
     status=pending_stop?"STOPPED":rc==-2?"INSTRUMENT RAM LIMIT":rc==-3?"DUPLICATE MIDI NOTE":rc==-4?"NO ASSIGNED WAVS":"INVALID WAV OR FOLDER";
     pending_stop=0;dirty=1;
 }
+static void project_progress(void *ctx,unsigned copied){
+    (void)ctx;char s[32]="COPYING WAVS: ";unsigned n=14;char digits[10];unsigned j=0;
+    do{digits[j++]=(char)('0'+copied%10);copied/=10;}while(copied);
+    while(j)s[n++]=digits[--j];
+    s[n]=0;probe_status(s);fm1_wdt_feed();
+}
+static void project_action(void){
+    if(!mounted){mount_usb();if(mounted)enter_screen(SAVE);return;}
+    char name[9];memset(name,0,sizeof name);
+    if(save_op==0){
+        const mf_entry *e=st_selected(&folders);
+        if(!e||!sp_name_ok(e->name)){status="SELECT A PROJECT";dirty=1;return;}
+        memcpy(name,e->name,9);
+    }else if(save_op==1){
+        if(!project_name[0]){status="USE SAVE AS FIRST";dirty=1;return;}memcpy(name,project_name,9);
+    }else{
+        if(!sp_name_ok(new_name)){status="INVALID NAME";dirty=1;return;}memcpy(name,new_name,9);
+    }
+    if(!save_confirm){save_confirm=1;status=save_op==0?"PLAY AGAIN TO LOAD":"PLAY AGAIN TO SAVE";dirty=1;return;}
+    save_confirm=0;close_gate();memset(&player,0,sizeof player);
+    status=save_op==0?"LOADING PROJECT":"SAVING PROJECT";probe_status(status);
+    unsigned vol_setting=volume_percent;vol.errors=0;
+    int rc=save_op==0?sp_load(&vol,&catalog,name,&arena.project,tracks,&vol_setting,&catalog):
+        sp_save(&vol,&catalog,name,save_op==1,&arena.project,tracks,vol_setting,write_sector,sync_usb,project_progress,0);
+    if(!rc){
+        memcpy(project_name,name,9);
+        if(save_op==0){volume_percent=vol_setting;gain=vol_setting*128u/100u;}
+        status=save_op==0?"PROJECT LOADED":"PROJECT SAVED";
+        save_op=1;
+    }else status=vol.write_failed?"USB WRITE ERROR - REPAIR ON PC":rc==-2?"NAME/FILE CONFLICT - SAVE AS":"PROJECT FAILED";
+    /* No retries after failed media writes; retain in-RAM state. */
+    if(vol.write_failed||sie_fault){status="USB ERROR - CHECK STICK ON PC";}
+    if(!vol.write_failed&&!sie_fault&&st_list_open(&vol,&folders,catalog.category[ST_PROJECTS],1))status="PROJECT LIST ERROR";
+    play_events=button_events=0;
+    uint32_t ie=fm1_icfg();fm1_irq_off();for(unsigned i=0;i<5;i++)knob_steps[i]=0;fm1_icfg_set(ie);fm1_irq_on();
+    dirty=1;
+}
 static void begin_play(void){
     if(!mounted){mount_usb();if(mounted&&screen!=HOME&&enter_screen(screen))disconnect("DIRECTORY ERROR");return;}
+    if(screen==SAVE){project_action();return;}
     unsigned audition=screen!=HOME;const mf_entry *e=st_selected(&files);
     if(audition&&(!e||(screen==ENV&&!env_page))){status="SELECT A WAV FIRST";dirty=1;return;}
     close_gate();buffering=1;status=audition?"PREPARING PREVIEW":"CACHING ATTACKS";probe_status(status);
@@ -337,7 +421,7 @@ static void ui_browser(void){
     /* Left note cell, two right cells: compact text on the proven LCD. */
     s[0]=0;n=0;str_add(s,&n,screen==SEL?"USB":t->mode==ST_CLASSIC?"K1 ROOT":t->mode==ST_MULTI?"NOTE":"K1 NOTE");
     while(n<13u)s[n++]=' ';
-    s[n]=0;str_add(s,&n,screen==ENV&&t->mode==ST_MULTI?"FIXED ":"K2 ");str_add(s,&n,cat_name(category));textline(44,s,WHITE,1);
+    s[n]=0;str_add(s,&n,screen==ENV&&t->mode==ST_MULTI&&!catalog.category[ST_PROJECT_INST]?"FIXED ":"K2 ");str_add(s,&n,cat_name(category));textline(44,s,WHITE,1);
     s[0]=0;n=0;
     if(screen!=SEL){
         const mf_entry *e=st_selected(&files);int note=t->mode==ST_MAP?t->note:t->mode==ST_CLASSIC?t->root:e?pv_note_number(e->name):-1;
@@ -355,11 +439,36 @@ static void ui_browser(void){
     }
     textline(207,screen==SEL?"PLAY PREVIEW     HOME / ENV":"PLAY PREVIEW  OCT- SETTINGS",WHITE,1);
 }
+static void ui_save(void){
+    char s[40]={0};unsigned n=0;
+    str_add(s,&n,"SAVE  CURRENT: ");name_add(s,&n,project_name[0]?project_name:"UNSAVED",8);textline(31,s,BLUE,1);
+    s[0]=0;n=0;str_add(s,&n,"K1: ");str_add(s,&n,save_op==0?"LOAD":save_op==1?"SAVE":"SAVE AS");textline(54,s,WHITE,1);border(0,47,240,24);
+    if(save_op==0){
+        textline(76,"K4 SELECT PROJECT",BLUE,1);
+        for(unsigned j=0;j<ST_ROWS;j++){
+            s[0]=0;n=0;if(j<folders.count){str_add(s,&n,j==folders.selected?"+ ":"  ");name_add(s,&n,folders.row[j].name,22);}
+            else if(!j)str_add(s,&n,"NO PROJECTS");
+            textline_bg(90+j*13,s,WHITE,j==folders.selected&&j<folders.count?BG:0,1);
+        }
+    }else if(save_op==2){
+        textline(85,"K2 POSITION   K3 CHARACTER",WHITE,1);
+        s[0]=0;n=0;name_add(s,&n,new_name,8);textline(113,s,GREEN,2);
+        s[0]=0;n=0;while(n<save_char)s[n++]=' ';s[n++]='^';s[n]=0;textline(132,s,BLUE,2);
+        textline(90+65,"A-Z 0-9 _ - SPACE",BLUE,1);
+        for(unsigned j=0;j<2;j++)textline(168+j*13,"",WHITE,1);
+    }else{
+        textline(90,project_name[0]?"UPDATE CURRENT PROJECT":"NO CURRENT PROJECT",WHITE,1);
+        textline(106,"UNCHANGED WAVS REUSED",BLUE,1);
+        for(unsigned j=0;j<6;j++)textline(119+j*13,"",WHITE,1);
+    }
+    textline(207,save_confirm?"PLAY CONFIRM  HOME CANCEL":"PLAY SELECT   HOME EXIT",WHITE,1);
+}
 static void ui_draw(void){
     static unsigned last_view=UINT32_MAX;
-    unsigned view=screen*2u+(screen==ENV?env_page:0u);
+    unsigned view=screen==SAVE?6u+save_op:screen*2u+(screen==ENV?env_page:0u);
     if(view!=last_view){lcd_fill(0,0,240,240,0);lcd_sync();last_view=view;textline(5,"MASHINA STREAMER",BLUE,2);}
-    if(screen==SEL||(screen==ENV&&env_page))ui_browser();
+    if(screen==SAVE)ui_save();
+    else if(screen==SEL||(screen==ENV&&env_page))ui_browser();
     else if(screen==ENV){
         const st_track *t=&tracks[active_slot];char s[40]={0};unsigned n=0;
         str_add(s,&n,"ENV 1/2   TRACK ");num_add(s,&n,active_slot+1);textline(31,s,BLUE,1);
@@ -379,7 +488,7 @@ static void ui_draw(void){
             else str_add(s,&n,t->mode==ST_CLASSIC?(t->classic.cluster?" WAV":" EMPTY"):(t->instrument?" BANK":" EMPTY"));
             textline(51+23*i,s,i==active_slot?WHITE:BLUE,1);
         }
-        textline(193,"ENV ASSIGN  SEL BROWSE",WHITE,1);textline(207,"PLAY: ARM / STOP",WHITE,1);
+        textline(193,"ENV ASSIGN  SEL BROWSE  SAVE",WHITE,1);textline(207,"PLAY: ARM / STOP",WHITE,1);
     }
     ui_status();
 }
@@ -414,6 +523,7 @@ void fm1_cstart(void){
             if(b&KEY_HOME){if(enter_screen(HOME))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_SEL){if(enter_screen(SEL))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_ENV){if(enter_screen(ENV))disconnect("DIRECTORY ERROR");}
+            else if(b&KEY_SAVE){if(enter_screen(SAVE))disconnect("DIRECTORY ERROR");}
             else if(screen==ENV&&(b&BOTH)){
                 env_page=(b&NEXT)?1u:0u;
                 if(env_page&&mounted&&recall_env())disconnect("DIRECTORY ERROR");

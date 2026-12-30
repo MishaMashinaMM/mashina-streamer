@@ -5,7 +5,7 @@ All reused files retain GPL-3.0-only notices and existing attribution to Leo Kur
 - MASHINA LOADER: https://github.com/MishaMashinaMM/mashina-loader — `vendor/fm1_usb.h`, `fm1_lcd_hw.h`, `lcd.c`, `usb_storage_host.h`; `src/ui/main.c` small font, SIE helpers and panel scans; `src/runtime/mini_libc.c`.
 - PHREAK transport upstream source: https://github.com/dagnazty/phreak-fm1/blob/a5b32b3c1ed9b4618fc6dfc0089ddec3646a615d/firmware/src/usbstick.c.
 
-No vendor libraries, synth engines, sequencer, BLE, USB device stack, installer or flash writer are included. The transport enforces a SCSI read-only allowlist.
+No vendor libraries, synth engines, sequencer, BLE, USB device stack, installer or flash writer are included. The transport enforces a SCSI MSC command allowlist, extended in v0.2 by WRITE(10) and SYNCHRONIZE CACHE(10) for project storage only.
 - Package writer: adapted from MATRIX/Felucca's `tools/fm1pkg_make.py` (GPL-3.0-only, Leo Kuroshita); removed OTA member and normal updater path. SDK binary files are unmodified Apache-2.0 files verified at packaging; see docs/FIRST-TEST.md.
 - v0.2 panel scan cadence and direction: MATRIX `firmware/hal/fm1_timer.h` adapted for 1 kHz and `fm1_input.h` quadrature/detent logic (same GPL-3.0-only attribution). No full synth panel driver copied.
 - v0.5 TRS MIDI input: MASHINA `firmware/hal/fm1_uart.h` (blob 2323e0f0844719d921468a09b862bf3c9b11ccdf, GPL-3.0-only, Leo Kuroshita/Hügelton Instruments); UART1 RX DMA polling pattern from `firmware/src/midi_uart.c` (blob 3ac90aa3094eb360b07641f258d2434546ee8388). STREAM uses its own small channel-1 parser and audio event queue, no MASHINA synth or sequencer.

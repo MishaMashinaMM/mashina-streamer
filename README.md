@@ -1,7 +1,7 @@
 # MASHINA STREAMER
 
-Six-track FM1 USB-streaming sampler. First-stage v0.1 establishes the read-only
-sample browser, assignment workflow and independently playable track modes.
+Six-track FM1 USB-streaming sampler. v0.2 adds self-contained USB project storage to the tested sample browser,
+assignment workflow and independently playable track modes.
 Derived from the MASHINA STREAM experimental engine; that repository remains separate.
 
 ## USB stick layout
@@ -18,12 +18,14 @@ STREAMER/
       SNARE.WAV
   PROJECTS/
     LIVESET/
+      LIVESET.MSP
+      INSTRUMENTS/PIANO/PIANO036.WAV
+      SAMPLES/IND_DRUMS/HARDKICK.WAV
 ```
 
 Use FAT32 and PCM16 mono WAVs at 11,025 / 22,050 / 44,100 Hz. STREAMER is required
-and the three category folders can contain child folders of WAVs. No root WAV fallback
-or arbitrary deeper folders in this version. SEL browses all three categories but
-only WAV files. ASCII long names up to 22 characters are supported with valid FAT LFN;
+and the three category folders can contain child folders of WAVs. No root WAV fallback or arbitrary deeper library folders. Loaded projects expose
+their own INSTRUMENTS/SAMPLES branches in SEL and ENV as PRJ categories. ASCII long names up to 22 characters are supported with valid FAT LFN;
 otherwise the short alias is shown. Instrument filenames must end with the exact
 three-digit MIDI note 000–127 before .WAV, with no duplicate notes in one instrument.
 MAP can use any WAV filename.
@@ -38,7 +40,7 @@ MAP can use any WAV filename.
 
 Each of six tracks has a mode, MIDI channel and ON/OFF. CLASSIC/MULTI support
 GATE or ONE SHOT. Start with unassigned MAP tracks. Modes can retain their independent
-assignments until USB remount or reboot. No persistence or project writing yet.
+assignments until USB remount or reboot, or persist all of them together with SAVE.
 
 ## Controls
 
@@ -48,7 +50,7 @@ assignments until USB remount or reboot. No persistence or project writing yet.
   (MAP fixed ONE SHOT). OCT+ opens assignment page, OCT- returns.
 - **ENV assignment**: K1 MAP note / CLASSIC root; K2 OFF, INSTRUMENTS or SAMPLES;
   K3 child folder; K4 WAV. Turning K2 or K3 selects the first alphabetical file.
-  Changing MAP note restores that note's actual assignment. In MULTI, K2 is fixed,
+  Changing MAP note restores that note's actual assignment. In MULTI, K2 is fixed to INSTRUMENTS unless a loaded project has its own bank folder (K2 switches library/project),
   K3 selects the whole bank (default first), and K4 browses its WAVs; K1 displays
   the selected file's suffix note read-only. File lists wrap both directions.
 - **PLAY on SEL or ENV assignment**: preview selected WAV at original speed.
@@ -56,15 +58,39 @@ assignments until USB remount or reboot. No persistence or project writing yet.
 - **SELECT**: inherited master listening level. No per-track volume/pan or global
   setting pages in this stage.
 
-Connect a powered USB OTG stick and TRS MIDI controller. Press HOME/SEL/ENV to
+Connect a powered USB OTG stick and TRS MIDI controller. Press HOME/SEL/ENV/SAVE to
 mount, then assign tracks. HOME PLAY arms TRS performance. No external MIDI triggers
-during file preview. No USB write, rename/delete/move/copy/conversion, FX, EQ,
-ADSL, sequencer or project IO in this stage.
+during file preview. No manual rename/delete/move/conversion, FX, EQ, ADSL or sequencer in this stage.
 
 The existing 17 voice descriptors are shared by all modes. The 60 KiB streaming arena
 is smaller than the original 72 KiB to retain six full 128-note MAP tables and browsing
 state. Large banks may require onset prefill; native tests are not physical performance
 measurements. Passive U and DMA counters indicate playback streaming issues.
+
+## SAVE — USB projects
+
+Stop playback, then press SAVE. K1 chooses LOAD, SAVE or SAVE AS. LOAD uses K4 to
+select a project folder. SAVE updates the current project. SAVE AS uses K2 to
+select one of eight positions and K3 to choose a character (A–Z, digits, underscore,
+hyphen; trailing spaces shorten the name). PLAY selects, PLAY again confirms.
+HOME exits. The current project name is shown on the SAVE page; assignments
+remain live after loading or saving. Reboot is not needed.
+
+Each project is a directory under STREAMER/PROJECTS with its same-named MSP
+settings file and independent INSTRUMENTS/SAMPLES folders. MAP and CLASSIC copy
+only assigned WAVs; MULTI copies its complete bank. Inactive mode assignments,
+disabled tracks and SELECT master volume are included. Identical dependencies
+are reused; conflicting files are never overwritten (use SAVE AS with a new name).
+Previously referenced multisample banks cannot gain unexpected notes during an
+update. Old unreferenced project WAVs are retained. Project loading validates
+settings and file references before replacing live state; filenames are relative,
+never physical FAT cluster numbers. Copy the entire project directory to another
+FAT32 stick with the same folder/manifest name to use it there.
+
+SAVE writes USB only, never device flash. First hardware write test: use a backed-up
+spare stick; do not unplug while saving. The stick must support SCSI cache sync.
+Write failures or power loss can leave incomplete folders or a dirty FAT requiring
+PC repair; FAT32 is not a journaled filesystem. No automatic deletion on failure.
 
 ## Build and installation
 
@@ -77,3 +103,5 @@ See [DEV_STATE.md](DEV_STATE.md) and [AGENTS.md](AGENTS.md).
 ## License
 
 GPL-3.0-only. Hardware and engine provenance in firmware/UPSTREAM.md.
+
+For v0.2 see [project hardware test](docs/PROJECT-TEST.md).

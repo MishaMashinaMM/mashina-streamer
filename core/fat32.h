@@ -10,6 +10,10 @@ typedef struct {
     mf_sector_fn read;
     mf_ticks_fn ticks;
     void *ctx;
+    mf_sector_fn write;
+    int (*sync)(void *);
+    uint32_t part,limit,fat_base,copies,mirrored,fsinfo,backup,alloc_hint;
+    unsigned writing,write_failed;
     uint32_t blocks,fat_lba,data_lba,fat_sectors,spc,max_cluster,root;
     uint32_t data_cached,fat_cached,reads,errors,max_read_ticks;
     uint8_t data[512],fat[512];
@@ -35,6 +39,13 @@ int mf_open_dir(mf_volume *v,uint32_t cluster,mf_dir *d);
 int mf_next_dir(mf_dir *d,mf_entry *entry);
 /* Find named child directory: 1 found, 0 absent, -1 error. */
 int mf_find_dir(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
+int mf_next_file(mf_dir *d,mf_entry *entry);
+int mf_find_file(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
+typedef int (*mf_source_fn)(void *,uint32_t,uint8_t *,uint32_t);
+int mf_write_begin(mf_volume *v,mf_sector_fn write,int (*sync)(void *));
+int mf_write_end(mf_volume *v);
+int mf_mkdir(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
+int mf_put(mf_volume *v,uint32_t parent,const char *name,uint32_t size,mf_source_fn source,void *ctx,int replace,mf_entry *entry);
 int mf_next_wav(mf_dir *d,mf_entry *entry);
 int mf_open(mf_volume *v,mf_file *f,const mf_entry *entry);
 /* Arbitrary forward offsets without reading skipped payload; backward seeks
