@@ -20,9 +20,12 @@ static void lcd_blit(unsigned x,unsigned y,unsigned w,unsigned h,const uint16_t 
     note(x,y,w,h);
     for(unsigned j=0;j<h;j++)memcpy(&fb[y+j][x],p+j*w,w*sizeof *p);
 }
+static unsigned yields;
+#define UI_TRANSFER_YIELD() (++yields)
+#include "ui_view.h"
 #include "text.h"
 #include "mixer_ui.h"
-static void reset_counts(void){transfers=area=0;}
+static void reset_counts(void){transfers=area=yields=0;}
 static void save_name(const char *name,const char *cursor){
     textline(31,"SAVE CURRENT: UNSAVED",0x5e9f,1);
     ui_border(0,47,240,24,0x5e9f);ui_k_option(0,47,240,"K1: SAVE AS",0xffff);
@@ -170,6 +173,31 @@ int main(void){
     }
     reset_counts();text_region(166,169,68,"45",0x07e0,0,2,1);
     assert(transfers&&min_x>=166&&max_x<=234&&min_y==169&&max_y==185);
-    puts("display dirty glyphs, cursor, name, list row, retained borders and invalidation PASS");
+    /* All nine FX pages share their real view key and four retained cards.
+       Entering FX clears in <=8-row strips; SELECT must not clear anything. */
+    unsigned view=UINT32_MAX;
+    reset_counts();assert(ui_begin_view(&view,ui_view_key(FX,0)));
+    assert(transfers==30&&yields==30&&area==240*240);
+    textline(5,"MASHINA STREAMER",0x5e9f,2);
+    for(unsigned page=0;page<9;page++){
+        reset_counts();assert(!ui_begin_view(&view,ui_view_key(FX,page)));
+        assert(!transfers&&!yields);
+        textline(31,page==0?"FX 1/9 | T1: DRIVE":"FX OTHER",0x5e9f,1);
+        for(unsigned k=0;k<4;k++){
+            unsigned x=(k&1u)*120,y=45+(k/2)*75;
+            ui_border(x,y,120,75,0x5e9f);
+            ui_k_option(x,y,120,(page&&k==3)?"":"K OPTION",0xffff);
+            text_region(x+6,y+30,108,(page&&k==3)?"":page&1?"11":"100",0x07e0,0,2,1);
+        }
+        if(page){assert(transfers&&min_y>=31&&max_y<=166&&area<240*240);assert(yields==transfers);}
+        assert(fb[45][0]==pixel_swap(0x5e9f)&&fb[194][239]==pixel_swap(0x5e9f));
+        if(page)for(unsigned y=150;y<166;y++)for(unsigned x=126;x<234;x++)assert(fb[y][x]==0);
+    }
+    reset_counts();assert(!ui_begin_view(&view,ui_view_key(FX,8)));
+    text_region(6,75,108,"100",0x07e0,0,2,1);
+    assert(!transfers&&!yields);
+    reset_counts();assert(ui_begin_view(&view,ui_view_key(GLO,0)));assert(transfers==30&&yields==30);
+    assert(ui_view_key(GLO,0)!=ui_view_key(GLO,1));
+    puts("display dirty glyphs, cursor, name, list row, retained FX pages, bounded transfers and invalidation PASS");
     return 0;
 }

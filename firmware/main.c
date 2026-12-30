@@ -10,6 +10,9 @@
 #include "fm1_usb.h"
 #include "fm1_lcd_hw.h"
 #include "lcd.c"
+#include "ui_view.h"
+static void ui_stream_yield(void);
+#define UI_TRANSFER_YIELD() ui_stream_yield()
 #include "text.h"
 #include "mixer_ui.h"
 #include "keys.h"
@@ -36,7 +39,6 @@
 #define GREEN 0x07e0u
 #define RED 0xf800u
 #define BG 0x2124u
-enum {HOME,SEL,ENV,SAVE,GLO,FX,LFO};
 static mf_volume vol;
 static st_catalog catalog;
 static st_track tracks[PV_TRACKS];
@@ -70,7 +72,7 @@ static volatile uint8_t uart_ring[MIDI_RING] __attribute__((aligned(16)));
 static uint32_t uart_rd;
 static stream_midi midi_parser;
 static uint16_t midi_events[MIDI_QUEUE];
-static volatile uint32_t midi_wr,midi_rd,midi_drops,midi_rx_bytes,midi_last_note;
+static volatile uint32_t midi_wr,midi_rd,midi_drops,cc_drops,midi_last_note;
 static uint32_t midi_seen_drops;
 static volatile unsigned gate_mask;
 static uint32_t last_half=2;
@@ -89,6 +91,8 @@ static stream_master master;
 static uint32_t master_at;
 static volatile int32_t knob_steps[7];
 static unsigned dirty=1,pending_stop,play_events,button_events;
+/* Nonzero only during a normal foreground draw, never during storage IO. */
+static unsigned ui_refill_state;
 static unsigned raw_prev,stable;
 static uint32_t scan_at,screen_at,media_at;
 static unsigned save_op,save_char,save_confirm,save_done;
@@ -107,6 +111,15 @@ static void close_gate(void){
     render_gate=0;
     __asm__ volatile("" ::: "memory");
     pv_stop(&player);
+}
+/* LCD transfers are synchronous and share the foreground with USB refill.
+   One regular refill opportunity per completed stripe; never in an IRQ or
+   in probe/progress UI nested inside another USB operation. */
+static void ui_stream_yield(void){
+    if(ui_refill_state!=1u||!playing||buffering||pending_stop||!render_gate)return;
+    ui_refill_state=0; /* Suppress nested status/probe yields during the USB transaction. */
+    if(pv_service(&player)<0){ui_refill_state=2;close_gate();}
+    else ui_refill_state=1;
 }
 /* Editing a source or sharing the arena with project IO/preview invalidates
    the prepared performance. Coalesce rotary edits, resume automatically. */
@@ -132,7 +145,6 @@ static void resume_performance(unsigned suspended){
 }
 static void midi_poll(void){
     uint32_t n=fm1_uart1_rx_take();
-    if(render_gate==1u)midi_rx_bytes+=n;
     if(n>MIDI_RING){
         uart_rd=(uart_rd+n)&(MIDI_RING-1u);
         memset(&midi_parser,0,sizeof midi_parser);
@@ -143,6 +155,7 @@ static void midi_poll(void){
         uart_rd=(uart_rd+1u)&(MIDI_RING-1u);
         if(e&MIDI_CC_FLAG){
             uint32_t w=cc_wr;if(w-cc_rd<16u){cc_events[w&15u]=e;__asm__ volatile("" ::: "memory");cc_wr=w+1u;}
+            else if(render_gate==1u)cc_drops++;
             continue;
         }
         if(e&&render_gate==1u){
@@ -725,7 +738,7 @@ static void start_audio(unsigned audition){
     memset(&effects,0,sizeof effects);effects.bpm=macros.bpm;
     buffering=0;preview=audition;
     uint32_t ie=fm1_icfg();fm1_irq_off();
-    cc_rd=cc_wr;output_state=(pv_output){0};audio_late=audio_max_ticks=audio_clipped=midi_drops=midi_seen_drops=midi_rx_bytes=midi_last_note=0;midi_rd=midi_wr;
+    cc_rd=cc_wr;output_state=(pv_output){0};audio_late=audio_max_ticks=audio_clipped=midi_drops=midi_seen_drops=cc_drops=midi_last_note=0;midi_rd=midi_wr;
     if(audition)pv_event(&player,PV_EVENT(PV_ON,0,60),0);
     __asm__ volatile("" ::: "memory");render_gate=audition?2u:1u;
     fm1_icfg_set(ie);fm1_irq_on();
@@ -747,6 +760,9 @@ static void play_action(void){
 static void str_add(char *s,unsigned *i,const char *v){while(*v&&*i<39u)s[(*i)++]=*v++;s[*i]=0;}
 static void name_add(char *s,unsigned *i,const char *v,unsigned max){while(*v&&*i<39u&&max--){char c=*v++;s[(*i)++]=c>='a'&&c<='z'?c-'a'+'A':c;}s[*i]=0;}
 static void num_add(char *s,unsigned *i,uint32_t n){char tmp[10];unsigned j=0;do{tmp[j++]=(char)('0'+n%10u);n/=10u;}while(n);while(j&&*i<39u)s[(*i)++]=tmp[--j];s[*i]=0;}
+static void count_add(char *s,unsigned *n,uint32_t value,uint32_t max){
+    num_add(s,n,value>max?max:value);if(value>max)str_add(s,n,"+");
+}
 static void border(unsigned x,unsigned y,unsigned w,unsigned h){
     ui_border(x,y,w,h,BLUE);
 }
@@ -756,14 +772,14 @@ static void ui_status(void){
     if(playing&&!preview&&screen!=SAVE){
         unsigned u=0;for(unsigned i=0;i<PV_TRACKS;i++)u+=player.track[i].underruns;
         uint32_t last=midi_last_note;
-        str_add(s,&n,"MIDI RX:");
-        num_add(s,&n,midi_rx_bytes>9999u?9999u:midi_rx_bytes);
+        str_add(s,&n,"M:");
+        count_add(s,&n,midi_drops+cc_drops,9999u);
         str_add(s,&n," C:");
         if(last)num_add(s,&n,((last>>7)&15u)+1u);else str_add(s,&n,"-");
         str_add(s,&n," N:");if(last)num_add(s,&n,last&127u);else str_add(s,&n,"-");
         str_add(s,&n," V:");num_add(s,&n,pv_active(&player));
-        str_add(s,&n," U:");num_add(s,&n,u);
-        str_add(s,&n," D:");num_add(s,&n,audio_late);
+        str_add(s,&n," U:");count_add(s,&n,u,99999u);
+        str_add(s,&n," D:");count_add(s,&n,audio_late,999u);
     }else{
         str_add(s,&n,status);
         if(playing){unsigned u=0;for(unsigned i=0;i<PV_TRACKS;i++)u+=player.track[i].underruns;
@@ -984,9 +1000,10 @@ static void ui_glo(void){
 }
 static void ui_draw(void){
     static unsigned last_view=UINT32_MAX,last_save_op=UINT32_MAX;
-    unsigned view=screen*16u+(screen==GLO?glo_page:screen==FX?fx_page:screen==HOME?(calibration==2?2:about?3:home_page):0u);
-    if(view!=last_view){
-        ui_cache_reset();ui_clear(0,240);for(unsigned i=0;i<4;i++)eq_old[i]=127;last_view=view;last_save_op=UINT32_MAX;
+    unsigned view=ui_view_key(screen,screen==GLO?glo_page:screen==FX?fx_page:screen==HOME?(calibration==2?2:about?3:home_page):0u);
+    if(ui_begin_view(&last_view,view)){
+        for(unsigned i=0;i<4;i++)eq_old[i]=127;
+        last_save_op=UINT32_MAX;
         if(screen!=ENV)textline(5,"MASHINA STREAMER",BLUE,2);
     }
     /* K1 changes only the operation body, never the page/header/frame. */
@@ -1060,8 +1077,11 @@ void fm1_cstart(void){
         if(mounted&&!buffering&&!pv_active(&player)&&now-media_at>=100u*TICKS_MS){
             media_at=now;if(!(sie_rd(US_DEVCTL)&0x40u)||sie_fault)disconnect("USB REMOVED");
         }
+        ui_refill_state=1;
         if(dirty&&(!playing||pv_headroom(&player))){dirty=0;ui_draw();}
         else if(playing&&pv_headroom(&player)&&now-screen_at>=250u*TICKS_MS){screen_at=now;ui_status();}
+        unsigned draw_error=ui_refill_state==2u;ui_refill_state=0;
+        if(draw_error)disconnect(pending_stop?"STOPPED - REMOUNT USB":"USB READ ERROR");
         if(!playing&&!buffering)fm1_delay_ms(1);
     }
 }

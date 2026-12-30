@@ -37,6 +37,7 @@ New-chip hardware installation has not been verified. No OTA or raw flash tools.
    cancellation of delayed notes. No manual arming. Test automatic resumption after audition and edits.
 8. FX: SELECT cycles DRIVE, DELAY, REVERB, CHORUS, CUTOFF, RESONANCE, BITCRUSH, DOWNSAMPLE and BPM. PRESETS selects track. Check distinct delay times/feedback on separate tracks; enable sync and change global BPM. REC is reserved for recording; it currently has no action.
    Check strong crusher at 1 bit, downsample at 64x, all filter types, and wet/dry.
+   While holding a dry streamed note, turn SELECT across all nine FX pages; shared grid/header must remain and U should stay unchanged if the workload is otherwise stable. M reports detected MIDI losses, not received bytes. Compare CC and local K1 bitcrush during gate playback.
    Check GLO EQ low/mid/high +/-15 dB and ON/OFF. Compare polyphony and DMA/underruns both dry and with effects active. PLAY panic clears effects tails.
 9. LFO: OCT+ then send a controller CC; FX/GLO then turn the destination knob. Check the macro returns to LFO, range/reverse/toggle, row selection, enable and delete. Test BPM, FX and global EQ targets while playing.
 10. GLO 4/4: K4 clockwise runs the read-only USB performance benchmark; PLAY switches live monitoring. Check benchmark rates, latency, estimated stream counts, real underruns/DMA late counts, and automatic MIDI resumption. Try another backed-up FAT32 stick.

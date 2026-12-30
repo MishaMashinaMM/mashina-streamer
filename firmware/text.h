@@ -26,6 +26,9 @@ static unsigned glyph(char c){if(c>='A'&&c<='Z')return (unsigned)(c-'A');if(c>='
 /* Retain only the small visible text/box model, not a framebuffer.
    A changed character sends its own 6x8 (or 12x16) cell; a changed
    selection background sends that row only. No unchanged LCD transfers. */
+#ifndef UI_TRANSFER_YIELD
+#define UI_TRANSFER_YIELD() ((void)0)
+#endif
 #define UI_LINES 20u
 #define UI_BOXES 7u
 typedef struct {uint16_t fg,bg;uint8_t x,y,w,scale,anchor;uint8_t cells[40];} ui_line;
@@ -45,7 +48,12 @@ static void ui_text_invalidate(unsigned y,unsigned h){
     }
 }
 static void ui_clear(unsigned y,unsigned h){
-    ui_text_invalidate(y,h);lcd_fill(0,y,240,h,0);lcd_sync();
+    ui_text_invalidate(y,h);
+    while(h){unsigned band=h>8u?8u:h;lcd_fill(0,y,240,band,0);lcd_sync();UI_TRANSFER_YIELD();y+=band;h-=band;}
+}
+static int ui_begin_view(unsigned *last,unsigned view){
+    if(view==*last)return 0;
+    ui_cache_reset();ui_clear(0,240);*last=view;return 1;
 }
 static uint16_t pixel_swap(uint16_t c){return (uint16_t)((c>>8)|(c<<8));}
 /* Static page borders are written once. Subsequent text patches composite
@@ -57,7 +65,7 @@ static void ui_border(unsigned x,unsigned y,unsigned w,unsigned h,uint16_t color
     }
     if(ui_box_count<UI_BOXES)ui_boxes[ui_box_count++]=(ui_box){(uint8_t)x,(uint8_t)y,(uint8_t)w,(uint8_t)h,color};
     lcd_fill(x,y,w,1,color);lcd_fill(x,y+h-1,w,1,color);
-    lcd_fill(x,y,1,h,color);lcd_fill(x+w-1,y,1,h,color);lcd_sync();
+    lcd_fill(x,y,1,h,color);lcd_fill(x+w-1,y,1,h,color);lcd_sync();UI_TRANSFER_YIELD();
 }
 static void overlay_boxes(unsigned x,unsigned y,unsigned w){
     for(unsigned i=0;i<ui_box_count;i++){
@@ -92,7 +100,7 @@ static void draw_cells(unsigned x,unsigned y,unsigned w,unsigned origin,const ui
                     if(yy>=band&&yy<band+8u&&xx>=x&&xx<x+w)rowpixels[(yy-band)*w+xx-x]=fg;
                 }
         }
-        overlay_boxes(x,y+band,w);lcd_blit(x,y+band,w,8,rowpixels);lcd_sync();
+        overlay_boxes(x,y+band,w);lcd_blit(x,y+band,w,8,rowpixels);lcd_sync();UI_TRANSFER_YIELD();
     }
 }
 static void text_region(unsigned x,unsigned y,unsigned w,const char *s,uint16_t color,uint16_t bg,unsigned scale,unsigned centered){

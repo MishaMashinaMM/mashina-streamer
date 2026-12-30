@@ -155,6 +155,12 @@ HOME settings are deliberately not macro targets. Macros and BPM save/load
 with a project. Reserved MIDI channel mode CC120–127 are not learnable.
 
 
+The performance footer shows M (detected MIDI receive/queue losses, including
+CC queue overflow), C/N (last note-on channel/note), V (active voices), U
+(missing sample frames) and D (late DMA halves). Counters reset on cache
+preparation; a trailing + indicates a capped display value. M is not a
+count of incoming MIDI bytes and cannot detect controller-side loss.
+
 ### GLO 4/4 — USB performance
 K4 clockwise runs a read-only benchmark of 96 successive physical 512-byte
 sector commands followed by 96 commands interleaved across six data-region
