@@ -63,6 +63,30 @@ int main(void){
     textline(5,"MASHINA STREAMER",0x5e9f,2);textline(226,"PROJECT SAVED",0xffff,1);
     ui_clear(186,54);reset_counts();textline(5,"MASHINA STREAMER",0x5e9f,2);assert(!transfers);
     textline(226,"PROJECT SAVED",0xffff,1);assert(transfers==1&&min_y==226&&max_y==234);
+    /* Actual browser geometry: independent left/right regions can share y.
+       The note is double-size and centered without repainting K2/K3. */
+    ui_cache_reset();ui_clear(0,240);
+    ui_border(0,38,73,48,0x5e9f);ui_border(74,38,166,24,0x5e9f);ui_border(74,62,166,24,0x5e9f);ui_border(0,86,240,117,0x5e9f);
+    text_region(6,44,61,"K1 ROOT",0xffff,0,1,0);
+    text_region(80,44,154,"K2 INSTRUMENTS",0xffff,0,1,0);
+    text_region(80,68,154,"K3 PIANO",0xffff,0,1,0);
+    text_region(6,92,228,"K4 WAV FILE",0x5e9f,0,1,0);
+    text_region(1,61,71,"60",0xffff,0,2,1);
+    unsigned left=73,right=0,top=86,bottom=61;
+    for(unsigned j=61;j<77;j++)for(unsigned i=1;i<72;i++)if(fb[j][i]==0xffff){
+        if(i<left)left=i;
+        if(i>right)right=i;
+        if(j<top)top=j;
+        if(j>bottom)bottom=j;
+    }
+    assert(left+right>=70&&left+right<=74&&bottom-top>=12);
+    reset_counts();text_region(1,61,71,"61",0xffff,0,2,1);assert(area==12*16&&max_x<=72&&min_y==61&&max_y==77);
+    reset_counts();text_region(1,61,71,"127",0xffff,0,2,1);assert(area==71*16&&max_x==72&&min_x==1);
+    reset_counts();text_region(80,44,154,"K2 INSTRUMENTS",0xffff,0,1,0);text_region(1,61,71,"127",0xffff,0,2,1);assert(!transfers);
+    ui_cache_reset();ui_clear(0,240);
+    text_region(1,61,71,"STREAMER",0xffff,0,1,1);
+    left=73;right=0;for(unsigned j=61;j<69;j++)for(unsigned i=1;i<72;i++)if(fb[j][i]==0xffff){if(i<left)left=i;if(i>right)right=i;}
+    assert(left+right>=70&&left+right<=74);
     puts("display dirty glyphs, cursor, name, list row, retained borders and invalidation PASS");
     return 0;
 }

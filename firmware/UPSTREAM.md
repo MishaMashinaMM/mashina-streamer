@@ -15,3 +15,5 @@ No vendor libraries, synth engines, sequencer, BLE, USB device stack, installer 
 - STREAMER panel coordinates/labels: MASHINA revision 730eaceb81f57020c2ff81fcc1db261e4b4305d3, firmware/hal/fm1_input.h and firmware/src/panel.c. Only the proven relevant matrix coordinates/default roles were adapted; no full synth input or synth UI imported.
 
 - Physical MASTER ADC driver from MASHINA revision 730eaceb81f57020c2ff81fcc1db261e4b4305d3, firmware/hal/fm1_adc.h; PB6 only. Square-law taper adapted to existing Q7 mix scale.
+
+- Button LED row/column map and GPIO drive from MASHINA/Felucca firmware/hal/fm1_input.h at 730eaceb81f57020c2ff81fcc1db261e4b4305d3; STREAMER uses short per-column pulses in its existing 1 kHz scan, not the upstream full input driver.

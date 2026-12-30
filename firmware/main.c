@@ -60,7 +60,7 @@ static uint32_t midi_seen_drops;
 static volatile unsigned gate_mask;
 static uint32_t last_half=2;
 static unsigned mounted,active_slot,playing,buffering,screen,env_page,category,preview;
-static volatile unsigned panel_raw;
+static volatile unsigned panel_raw,panel_page_led=LED_BIT(LED_HOME);
 static stream_encoder knob_encoder[5];
 static stream_master master;
 static uint32_t master_at;
@@ -150,7 +150,7 @@ extern void isr_timer5(void);
 void fm1_panel_irq(void){
     fm1_timer5_ack();midi_poll();
     unsigned enc,k[5],scan_knobs=!render_gate;
-    panel_raw=keys_scan(&enc,k,scan_knobs);
+    panel_raw=keys_scan(&enc,k,scan_knobs,panel_page_led|(render_gate?LED_BIT(LED_PLAY):0));
     if(scan_knobs){
         for(unsigned i=0;i<5;i++){
             int32_t n=knob_steps[i]+stream_encoder_sample(&knob_encoder[i],k[i]);
@@ -263,7 +263,8 @@ static void dismiss_save_result(void){
     if(save_done){save_done=0;ui_clear(186,54);dirty=1;}
 }
 static int enter_screen(unsigned s){
-    dismiss_save_result();screen=s;dirty=1;
+    dismiss_save_result();screen=s;
+    panel_page_led=LED_BIT(s==HOME?LED_HOME:s==SEL?LED_SEL:s==ENV?LED_ENV:LED_SAVE);dirty=1;
     if(!mounted)mount_usb();
     if(!mounted)return 0;
     if(screen==SEL){unsigned c=1;while(c<3&&!catalog.category[c])c++;return open_category(c);}
@@ -460,24 +461,29 @@ static void ui_browser(void){
     if(screen==SEL)str_add(s,&n,"SEL  STREAMER");
     else{str_add(s,&n,"ENV 2/2   T");num_add(s,&n,active_slot+1);str_add(s,&n," ");str_add(s,&n,mode_name(t->mode));}
     textline(27,s,BLUE,1);
-    /* Left note cell, two right cells: compact text on the proven LCD. */
-    s[0]=0;n=0;str_add(s,&n,screen==SEL?"USB":t->mode==ST_CLASSIC?"K1 ROOT":t->mode==ST_MULTI?"NOTE":"K1 NOTE");
-    while(n<13u)s[n++]=' ';
-    s[n]=0;str_add(s,&n,screen==ENV&&t->mode==ST_MULTI&&!catalog.category[ST_PROJECT_INST]?"FIXED ":"K2 ");str_add(s,&n,cat_name(category));textline(44,s,WHITE,1);
+    /* Equal six-pixel inset from the cell's left and top edges.
+       Independent retained regions allow the note to be twice the size
+       without touching the adjacent folder cell when it changes. */
+    border(0,38,73,48);border(74,38,166,24);border(74,62,166,24);
+    border(0,86,240,117);
+    text_region(6,44,61,screen==SEL?"USB":t->mode==ST_CLASSIC?"K1 ROOT":t->mode==ST_MULTI?"NOTE":"K1 NOTE",WHITE,0,1,0);
+    s[0]=0;n=0;
+    str_add(s,&n,screen==ENV&&t->mode==ST_MULTI&&!catalog.category[ST_PROJECT_INST]?"FIXED ":"K2 ");
+    str_add(s,&n,cat_name(category));text_region(80,44,154,s,WHITE,0,1,0);
+    s[0]=0;n=0;str_add(s,&n,"K3 ");const mf_entry *f=st_selected(&folders);name_add(s,&n,f?f->name:"---",22);
+    text_region(80,68,154,s,WHITE,0,1,0);
     s[0]=0;n=0;
     if(screen!=SEL){
         const mf_entry *e=st_selected(&files);int note=t->mode==ST_MAP?t->note:t->mode==ST_CLASSIC?t->root:e?pv_note_number(e->name):-1;
         if(note>=0)num_add(s,&n,(unsigned)note);else str_add(s,&n,"---");
-    }else str_add(s,&n,"STREAMER");
-    while(n<13u)s[n++]=' ';
-    s[n]=0;str_add(s,&n,"K3 ");const mf_entry *f=st_selected(&folders);name_add(s,&n,f?f->name:"---",22);textline(68,s,WHITE,1);
-    border(0,38,73,48);border(74,38,166,24);border(74,62,166,24);
-    textline(89,"K4 WAV FILE",BLUE,1);
+        text_region(1,61,71,s,WHITE,0,2,1);
+    }else text_region(1,61,71,"STREAMER",WHITE,0,1,1);
+    text_region(6,92,228,"K4 WAV FILE",BLUE,0,1,0);
     for(unsigned j=0;j<ST_ROWS;j++){
         s[0]=0;n=0;
         if(j<files.count){str_add(s,&n,j==files.selected?"+ ":"  ");name_add(s,&n,files.row[j].name,22);}
         else if(!j)str_add(s,&n,category?"  NO WAV FILES":"  OFF");
-        textline_bg(101+j*13,s,j==files.selected&&j<files.count?WHITE:BLUE,j==files.selected&&j<files.count?BG:0,1);
+        text_region(6,103+j*13,228,s,j==files.selected&&j<files.count?WHITE:BLUE,j==files.selected&&j<files.count?BG:0,1,0);
     }
     textline(207,screen==SEL?"PLAY PREVIEW     HOME / ENV":"PLAY PREVIEW  OCT- SETTINGS",WHITE,1);
 }
@@ -523,7 +529,7 @@ static void ui_draw(void){
         for(unsigned k=0;k<4;k++){
             s[0]=0;n=0;str_add(s,&n,k==0?"K1 MODE: ":k==1?"K2 MIDI CH: ":k==2?"K3 TRACK: ":"K4 TRIGGER: ");
             if(k==0)str_add(s,&n,mode_name(t->mode));else if(k==1)num_add(s,&n,t->channel+1);else if(k==2)str_add(s,&n,t->enabled?"ON":"OFF");else str_add(s,&n,t->mode==ST_MAP?"ONE SHOT":t->gate?"GATE":"ONE SHOT");
-            textline(58+30*k,s,WHITE,1);border(0,50+30*k,240,24);
+            border(0,50+30*k,240,24);text_region(8,58+30*k,224,s,WHITE,0,1,0);
         }
         textline(184,"PRESETS: TRACK  OCT+: ASSIGN",WHITE,1);
         textline(204,"SEL: BROWSER  HOME: PERFORMANCE",WHITE,1);
@@ -558,7 +564,7 @@ void fm1_cstart(void){
     fm1_irq_init();fm1_mailbox_clear();
     fm1_guard_enable(FM1_GUARD_STACK|FM1_GUARD_WRITE|FM1_GUARD_BUS|FM1_GUARD_PC);
     fm1_usb_host_off();lcd_init();key_init();
-    unsigned enc,k[5];panel_raw=keys_scan(&enc,k,1);
+    unsigned enc,k[5];panel_raw=keys_scan(&enc,k,1,panel_page_led);
     if((panel_raw&BOTH)==BOTH){boot_pending=0;fm1_enter_uboot();}
     fm1_adc_init();
     (void)fm1_adc_read(FM1_ADC_MASTER);

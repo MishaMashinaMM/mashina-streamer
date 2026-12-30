@@ -26,9 +26,9 @@ static unsigned glyph(char c){if(c>='A'&&c<='Z')return (unsigned)(c-'A');if(c>='
 /* Retain only the small visible text/box model, not a framebuffer.
    A changed character sends its own 6x8 (or 12x16) cell; a changed
    selection background sends that row only. No unchanged LCD transfers. */
-#define UI_LINES 16u
+#define UI_LINES 20u
 #define UI_BOXES 4u
-typedef struct {uint16_t fg,bg;uint8_t y,scale;uint8_t cells[40];} ui_line;
+typedef struct {uint16_t fg,bg;uint8_t x,y,w,scale,anchor;uint8_t cells[40];} ui_line;
 typedef struct {uint8_t x,y,w,h;uint16_t color;} ui_box;
 static ui_line ui_lines[UI_LINES];
 static ui_box ui_boxes[UI_BOXES];
@@ -76,8 +76,10 @@ static void overlay_boxes(unsigned x,unsigned y,unsigned w){
         }
     }
 }
-static void draw_cells(unsigned y,const uint8_t *cells,unsigned first,unsigned end,uint16_t color,uint16_t bg,unsigned scale){
-    unsigned x=first*6u*scale,w=(end-first)*6u*scale,h=8u*scale;
+/* A region has independent x/y/width, so adjacent cells may use different
+   scales without invalidating each other. Anchor is pixel-precise. */
+static void draw_cells(unsigned x,unsigned y,unsigned w,unsigned origin,const uint8_t *cells,unsigned first,unsigned end,uint16_t color,uint16_t bg,unsigned scale){
+    unsigned h=8u*scale;
     uint16_t fg=pixel_swap(color),back=pixel_swap(bg);
     for(unsigned band=0;band<h;band+=8u){
         lcd_sync();
@@ -86,30 +88,34 @@ static void draw_cells(unsigned y,const uint8_t *cells,unsigned first,unsigned e
             const uint8_t *g=font[cells[j]];
             for(unsigned r=0;r<7;r++)for(unsigned a=0;a<5;a++)if(g[r]&(16u>>a))
                 for(unsigned dy=0;dy<scale;dy++)for(unsigned dx=0;dx<scale;dx++){
-                    unsigned yy=r*scale+dy;
-                    if(yy>=band&&yy<band+8u)rowpixels[(yy-band)*w+(j-first)*6u*scale+a*scale+dx]=fg;
+                    unsigned yy=r*scale+dy,xx=origin+j*6u*scale+a*scale+dx;
+                    if(yy>=band&&yy<band+8u&&xx>=x&&xx<x+w)rowpixels[(yy-band)*w+xx-x]=fg;
                 }
         }
         overlay_boxes(x,y+band,w);lcd_blit(x,y+band,w,8,rowpixels);lcd_sync();
     }
 }
-static void textline_bg(unsigned y,const char *s,uint16_t color,uint16_t bg,unsigned scale){
-    unsigned n=240u/(6u*scale);
+static void text_region(unsigned x,unsigned y,unsigned w,const char *s,uint16_t color,uint16_t bg,unsigned scale,unsigned centered){
+    unsigned n=w/(6u*scale),len=0;
     uint8_t cells[40];memset(cells,40,sizeof cells);
-    for(unsigned j=0;j<n&&s[j];j++)cells[j]=(uint8_t)glyph(s[j]);
+    while(len<n&&s[len]){cells[len]=(uint8_t)glyph(s[len]);len++;}
+    unsigned anchor=centered&&len?(w-(len*6u-1u)*scale)/2u:0;
+    unsigned origin=x+anchor;
     ui_line *l=0,*free_slot=0;
     for(unsigned i=0;i<UI_LINES;i++){
-        if(ui_lines[i].scale&&ui_lines[i].y==y){l=&ui_lines[i];break;}
+        if(ui_lines[i].scale&&ui_lines[i].x==x&&ui_lines[i].y==y&&ui_lines[i].w==w){l=&ui_lines[i];break;}
         if(!ui_lines[i].scale&&!free_slot)free_slot=&ui_lines[i];
     }
     if(!l)l=free_slot?free_slot:&ui_lines[ui_evict++%UI_LINES];
-    unsigned all=l->scale!=scale||l->y!=y||l->fg!=color||l->bg!=bg;
-    if(all)draw_cells(y,cells,0,n,color,bg,scale);
+    unsigned all=l->scale!=scale||l->x!=x||l->y!=y||l->w!=w||l->fg!=color||l->bg!=bg||l->anchor!=anchor;
+    if(all)draw_cells(x,y,w,origin,cells,0,len,color,bg,scale);
     else for(unsigned j=0;j<n;){
         if(cells[j]==l->cells[j]){j++;continue;}
         unsigned first=j++;while(j<n&&cells[j]!=l->cells[j])j++;
-        draw_cells(y,cells,first,j,color,bg,scale);
+        unsigned px=origin+first*6u*scale,pw=(j-first)*6u*scale;
+        if(px<x+w){if(pw>x+w-px)pw=x+w-px;draw_cells(px,y,pw,origin,cells,first,j,color,bg,scale);}
     }
-    l->y=(uint8_t)y;l->scale=(uint8_t)scale;l->fg=color;l->bg=bg;memcpy(l->cells,cells,sizeof cells);
+    l->x=(uint8_t)x;l->y=(uint8_t)y;l->w=(uint8_t)w;l->scale=(uint8_t)scale;l->anchor=(uint8_t)anchor;l->fg=color;l->bg=bg;memcpy(l->cells,cells,sizeof cells);
 }
+static void textline_bg(unsigned y,const char *s,uint16_t color,uint16_t bg,unsigned scale){text_region(0,y,240,s,color,bg,scale,0);}
 static void textline(unsigned y,const char *s,uint16_t color,unsigned scale){textline_bg(y,s,color,0,scale);}

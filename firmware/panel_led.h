@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Button coordinates from MASHINA/Felucca fm1_input.h/panel.c
+ * Copyright (C) 2026 Leo Kuroshita, Hügelton Instruments.
+ * Only the fourteen panel buttons; never illuminate the piano keys.
+ */
+#ifndef STREAMER_PANEL_LED_H
+#define STREAMER_PANEL_LED_H
+#include <stdint.h>
+enum {LED_OCT_DOWN=0,LED_OCT_UP=1,LED_FX=2,LED_SEL=3,LED_ENV=4,LED_HOME=8,LED_SAVE=9,LED_PLAY=12};
+#define LED_BIT(id) (1u<<(id))
+/* PA5/PA6/PA8 key rows map to LED outputs PA9/PA10/PH9 respectively.
+   The PA7 row contains only piano keys. */
+static inline unsigned panel_led_rows(unsigned col,unsigned buttons){
+    static const int8_t pa5[11]={5,11,4,10,3,9,2,8,-1,-1,-1};
+    static const int8_t pa6[11]={-1,-1,-1,-1,-1,-1,-1,13,7,6,12};
+    if(col>=11)return 0;
+    unsigned mask=0;
+    if(pa5[col]>=0&&(buttons&LED_BIT(pa5[col])))mask|=2u;
+    if(pa6[col]>=0&&(buttons&LED_BIT(pa6[col])))mask|=4u;
+    if(col<2&&(buttons&LED_BIT(col)))mask|=16u;
+    return mask;
+}
+#endif
