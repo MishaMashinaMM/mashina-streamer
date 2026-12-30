@@ -218,7 +218,7 @@ static int fsinfo_unknown(mf_volume *v,uint32_t rel){
 int mf_write_begin(mf_volume *v,mf_sector_fn write,int (*sync)(void *)){
     if(!write||!sync||v->writing||v->write_failed||sector(v,v->fat_lba,1))return -1;
     uint32_t flags=le32(v->fat+4)&0x0fffffff;
-    if((flags&0x0c000000)!=0x0c000000)return -1; /* dirty or hard-error media: repair on PC */
+    if((flags&0x0c000000)!=0x0c000000)return MF_WRITE_DIRTY; /* repair on PC */
     if(sync(v->ctx))return -1;
     v->write=write;v->sync=sync;v->writing=1;v->alloc_hint=2;
     if(fat_set(v,1,flags&~0x08000000u)||fsinfo_unknown(v,v->fsinfo)||
@@ -444,17 +444,72 @@ int mf_record_open(mf_volume *v,mf_record *r,uint32_t parent,const char *name,ui
     memcpy(r->name,name,name_len+1u);r->size=44u;return 0;
 }
 int mf_record_set_batch(mf_record *r,mf_checked_blocks_fn fn){
-    if(!r||!r->v||!r->v->writing||r->v->write_failed||r->size!=44u||!fn)return -1;
+    if(!r||!r->v||!r->v->writing||r->v->write_failed||r->size!=44u||r->batch||!fn)return -1;
     r->batch=fn;return 0;
 }
-static int record_batch_write(mf_record *r,uint32_t off){
+int mf_record_set_deferred(mf_record *r,mf_record_write_fn write,mf_record_read_fn readback,
+                           uint32_t *checksums,uint32_t capacity,mf_verify_progress_fn progress){
+    if(!r||!r->v||!r->v->writing||r->v->write_failed||r->size!=44u||r->batch||
+       !write||!readback||!checksums||capacity<(r->limit+44u)/MF_RECORD_BATCH_BYTES)return -1;
+    r->readback=readback;r->checksums=checksums;r->checksum_cap=capacity;
+    r->verify_progress=progress;r->checksum_count=0;r->batch=write;return 0;
+}
+/* IEEE CRC32, nibble table keeps code/ROM small and avoids bit-at-a-time
+   work in the recording path. Include the entire physical batch. */
+static uint32_t record_crc32(const uint8_t *p){
+    static const uint32_t table[16]={0,0x1db71064u,0x3b6e20c8u,0x26d930acu,
+        0x76dc4190u,0x6b6b51f4u,0x4db26158u,0x5005713cu,
+        0xedb88320u,0xf00f9344u,0xd6d6a3e8u,0xcb61b38cu,
+        0x9b64c2b0u,0x86d3d2d4u,0xa00ae278u,0xbdbdf21cu};
+    uint32_t crc=~0u;
+    for(unsigned i=0;i<MF_RECORD_BATCH_BYTES;i++){
+        crc^=p[i];crc=(crc>>4)^table[crc&15u];crc=(crc>>4)^table[crc&15u];
+    }
+    return ~crc;
+}
+static int record_batch_lba(mf_record *r,uint32_t off,uint32_t *lba){
     mf_volume *v=r->v;const unsigned count=MF_RECORD_BATCH_SECTORS;
     uint32_t base=data_lba(v,r->first),extent=r->reserved*v->spc;
     if(!v->writing||v->write_failed||off>=extent||count>extent-off||
        base<v->data_lba||base>=v->limit||off>=v->limit-base||count>v->limit-base-off)return write_bad(v);
+    *lba=base+off;return 0;
+}
+static int record_batch_write(mf_record *r,uint32_t off){
+    mf_volume *v=r->v;uint32_t lba,crc=0;
+    if(record_batch_lba(r,off,&lba))return -1;
+    if(r->readback){
+        if(r->checksum_count>=r->checksum_cap||off/MF_RECORD_BATCH_SECTORS!=r->checksum_count||
+           off%MF_RECORD_BATCH_SECTORS)return write_bad(v);
+        crc=record_crc32(r->sector);
+    }
     v->data_cached=v->fat_cached=MF_NONE;
-    if(r->batch(v->ctx,base+off,r->sector,count))return write_bad(v);
+    if(r->batch(v->ctx,lba,r->sector,MF_RECORD_BATCH_SECTORS))return write_bad(v);
+    if(r->readback)r->checksums[r->checksum_count++]=crc;
     return 0;
+}
+/* Capture is stopped by the caller before this runs. Verify only complete
+   deferred batches; the remaining sectors still use exact readback.
+   Preserve the verified first sector for the later WAV header update. */
+static int record_verify(mf_record *r,uint8_t first_sector[512]){
+    mf_volume *v=r->v;uint32_t count=r->size/MF_RECORD_BATCH_BYTES;
+    if(count!=r->checksum_count||count>r->checksum_cap)goto fail;
+    if(r->verify_progress)r->verify_progress(v->ctx,0);
+    if(flush(v))goto fail;
+    unsigned last=0;
+    for(uint32_t i=0;i<count;i++){
+        uint32_t lba;
+        if(record_batch_lba(r,i*MF_RECORD_BATCH_SECTORS,&lba))goto fail;
+        v->data_cached=v->fat_cached=MF_NONE;
+        if(r->readback(v->ctx,lba,r->sector,MF_RECORD_BATCH_SECTORS)||
+           record_crc32(r->sector)!=r->checksums[i])goto fail;
+        if(!i)memcpy(first_sector,r->sector,512);
+        unsigned pc=(i+1u)*100u/count;
+        if(pc!=last){last=pc;if(r->verify_progress)r->verify_progress(v->ctx,pc);}
+    }
+    if(!count&&r->verify_progress)r->verify_progress(v->ctx,100);
+    return 0;
+fail:
+    r->verify_failed=1;return write_bad(v);
 }
 int mf_record_append(mf_record *r,const uint8_t *pcm,uint32_t n){
     if(!r||!r->v||!r->v->writing||r->v->write_failed||(!pcm&&n)||(n&1u)||n>r->limit-(r->size-44u))return -1;
@@ -493,9 +548,19 @@ int mf_record_finish(mf_record *r,mf_entry *out){
         for(uint32_t i=0;i<padded;i+=512u)
             if(write_block(v,lba+start+i/512u,r->sector+i))return -1;
     }
+    uint8_t first_sector[512];
+    if(r->readback){
+        /* If no full batch exists, r->sector still contains the verified tail. */
+        if(!r->checksum_count&&r->size>=512u)memcpy(first_sector,r->sector,512);
+        if(record_verify(r,first_sector))return -1;
+    }
     if(r->size>=512u){
-        if(sector(v,lba,0))return write_bad(v);
-        memcpy(r->sector,v->data,512);recording_header(r->sector,r->size,r->rate);
+        if(r->readback)memcpy(r->sector,first_sector,512);
+        else{
+            if(sector(v,lba,0))return write_bad(v);
+            memcpy(r->sector,v->data,512);
+        }
+        recording_header(r->sector,r->size,r->rate);
         if(write_block(v,lba,r->sector))return -1;
     }
     uint32_t cs=v->spc*512u,used=r->size/cs+!!(r->size%cs);

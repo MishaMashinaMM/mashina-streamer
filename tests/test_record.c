@@ -11,7 +11,8 @@
 #define DATA (FAT+2*FATSZ)
 #define BLOCKS (DATA+66000u)
 static uint8_t (*image)[512];
-static unsigned writes,fail_at,corrupt_at,batches;
+static unsigned writes,fail_at,corrupt_at,batches,verify_reads,verify_allowed,verify_progress,verify_calls,verify_fail_at;
+static uint32_t checksums[SR_MAX_CHECKSUMS];
 static mf_volume v;
 static sr_capture streaming;
 static sr_capture *inject;
@@ -26,6 +27,23 @@ static int batch_cb(void *ctx,uint32_t lba,const uint8_t *b,unsigned count){
     for(unsigned i=0;i<count;i++)if(rd(ctx,lba+i,checked)||memcmp(checked,b+512u*i,512))return -1;
     return 0;
 }
+static int deferred_write(void *ctx,uint32_t lba,const uint8_t *b,unsigned count){
+    assert(count==MF_RECORD_BATCH_SECTORS&&!verify_allowed);batches++;
+    for(unsigned i=0;i<count;i++)if(wr(ctx,lba+i,(uint8_t *)b+512u*i))return -1;
+    return 0;
+}
+static int deferred_read(void *ctx,uint32_t lba,uint8_t *b,unsigned count){
+    assert(verify_allowed&&count==MF_RECORD_BATCH_SECTORS);
+    if(++verify_reads==verify_fail_at)return -1;
+    for(unsigned i=0;i<count;i++)if(rd(ctx,lba+i,b+512u*i))return -1;
+    return 0;
+}
+static void progress_cb(void *ctx,unsigned percent){
+    (void)ctx;assert(verify_allowed&&percent<=100&&(!verify_calls||percent>verify_progress));
+    verify_progress=percent;verify_calls++;
+}
+static void reset_verify(void){verify_reads=verify_allowed=verify_progress=verify_calls=verify_fail_at=0;}
+static int set_deferred(mf_record *r){return mf_record_set_deferred(r,deferred_write,deferred_read,checksums,SR_MAX_CHECKSUMS,progress_cb);}
 static int sync_cb(void *ctx){(void)ctx;return 0;}
 static void setup(void){
     image=calloc(BLOCKS,512);assert(image);
@@ -104,7 +122,7 @@ int main(void){
     for(unsigned i=0;i<512;i+=2)assert((unsigned)(out[i]|out[i+1]<<8)==15000u);
     assert(!sr_next_name(&v,dir,name)&&!mf_record_open(&v,&streaming.file,dir,name,44100,400000));
     a=(uh_audio){.rate=48000,.channels=1,.bytes=2};
-    assert(!mf_record_set_batch(&streaming.file,batch_cb));
+    reset_verify();assert(!set_deferred(&streaming.file));
     assert(!sr_capture_init(&streaming,&a,44100,200,400000));
     for(unsigned i=0;i<48;i++)le(inject_packet+2*i,20000,2);
     for(unsigned i=0;i<24;i++)assert(!sr_capture_packet(&streaming,inject_packet,sizeof inject_packet));
@@ -117,7 +135,12 @@ int main(void){
     }
     while(sr_capture_drain(&streaming,1)>0){}
     assert(streaming.packets==3025&&streaming.accepted==2u*(3025u*44100u/1000u)&&streaming.accepted>SR_RING_BYTES&&streaming.read==streaming.accepted%SR_RING_BYTES&&streaming.write==streaming.read);
+    uint32_t expected_batches=(streaming.accepted+44u)/MF_RECORD_BATCH_BYTES;
+    assert(streaming.file.checksum_count==expected_batches&&!verify_reads&&!verify_calls);
+    assert(!mf_find_file(&v,dir,name,&e));
+    verify_allowed=1;
     assert(!mf_record_finish(&streaming.file,&e)&&!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==streaming.accepted);
+    assert(verify_reads==expected_batches&&verify_progress==100&&verify_calls>1);
     assert(!mf_read_at(&f,w.data_offset+2048,out,512));
     for(unsigned i=0;i<512;i+=2)assert((unsigned)(out[i]|out[i+1]<<8)==32767u);
     assert(!sr_next_name(&v,dir,name));
@@ -174,5 +197,44 @@ int main(void){
     assert(mf_record_append(&rec,pcm,sizeof pcm)<0&&v.write_failed);
     assert(mf_record_finish(&rec,&e)<0&&mf_find_file(&v,v.root,"rec001.wav",&e)==0);
     assert(mf_write_end(&v)<0);
-    free(image);puts("direct recording: reserved extent, incremental checked writes, PCM16 WAV, sequence, abort, error safety PASS");
+    free(image);writes=corrupt_at=0;setup();
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    /* The entire cap must fit the table, no switch from deferred to immediate mode. */
+    assert(mf_record_open(&v,&rec,v.root,"rec001.wav",44100,UINT32_MAX-45u)==-2);
+    assert(!mf_record_open(&v,&rec,v.root,"rec001.wav",44100,4096u));
+    reset_verify();
+    assert(mf_record_set_deferred(&rec,deferred_write,deferred_read,checksums,1,progress_cb)<0);
+    assert(!set_deferred(&rec)&&mf_record_set_batch(&rec,batch_cb)<0);
+    assert(!mf_record_append(&rec,pcm,sizeof pcm)&&rec.checksum_count==1&&!verify_reads);
+    assert(!mf_record_abort(&rec)&&!verify_reads&&mf_find_file(&v,v.root,"rec001.wav",&e)==0);
+    /* Subsector, exact sector, partial batch, exact batch, and batch+tail:
+       verify complete output including the PCM in the first rewritten sector. */
+    const unsigned lengths[]={10,468,1300,2004,2222};
+    const char *const names[]={"rec001.wav","rec002.wav","rec003.wav","rec004.wav","rec005.wav"};
+    for(unsigned i=0;i<sizeof lengths/sizeof lengths[0];i++){
+        unsigned n=lengths[i],count=(n+44u)/MF_RECORD_BATCH_BYTES;
+        assert(!mf_record_open(&v,&rec,v.root,names[i],22050,n));reset_verify();assert(!set_deferred(&rec));
+        assert(!mf_record_append(&rec,pcm,n)&&rec.checksum_count==count&&!verify_reads);
+        verify_allowed=1;assert(!mf_record_finish(&rec,&e)&&verify_reads==count&&verify_progress==100);
+        assert(!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==n);
+        assert(!mf_read_at(&f,w.data_offset,out,n)&&!memcmp(pcm,out,n));
+    }
+    /* Corrupt one successful WRITE, not detected while recording. STOP must
+       detect the altered physical data, refuse publication and keep FAT dirty. */
+    assert(!mf_record_open(&v,&rec,v.root,"rec006.wav",44100,4096u));reset_verify();assert(!set_deferred(&rec));
+    corrupt_at=writes+3;
+    assert(!mf_record_append(&rec,pcm,sizeof pcm)&&!v.write_failed&&rec.checksum_count==1&&!verify_reads);
+    assert(mf_find_file(&v,v.root,"rec006.wav",&e)==0);
+    verify_allowed=1;
+    assert(mf_record_finish(&rec,&e)<0&&rec.verify_failed&&v.write_failed&&verify_reads==1&&verify_progress==0);
+    assert(mf_find_file(&v,v.root,"rec006.wav",&e)==0&&mf_write_end(&v)<0);
+    assert(!mf_mount(&v,rd,0,0,BLOCKS));before=writes;
+    assert(mf_write_begin(&v,wr,sync_cb)==MF_WRITE_DIRTY&&writes==before);
+    free(image);writes=corrupt_at=0;setup();assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!mf_record_open(&v,&rec,v.root,"rec001.wav",44100,5000u));reset_verify();assert(!set_deferred(&rec));
+    assert(!mf_record_append(&rec,pcm,sizeof pcm)&&!mf_record_append(&rec,pcm,sizeof pcm)&&rec.checksum_count==2);
+    assert(!verify_reads);verify_allowed=1;verify_fail_at=2;
+    assert(mf_record_finish(&rec,&e)<0&&rec.verify_failed&&v.write_failed&&verify_reads==2&&verify_progress==50);
+    assert(!mf_find_file(&v,v.root,"rec001.wav",&e)&&mf_write_end(&v)<0);
+    free(image);puts("direct recording: reserved extent, incremental writes, deferred CRC32 verification, exact WAVs, abort, dirty-media safety PASS");
 }

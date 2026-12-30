@@ -96,7 +96,10 @@ int main(void){
     assert(!uh_schedule_complete(&sc,UH_BULK,1,2060,1));
     assert(uh_schedule_next(&sc,1,2070,1)==UH_AUDIO);
     assert(!uh_schedule_complete(&sc,UH_AUDIO,1,2300,1));
-    assert(uh_schedule_next(&sc,1,2810,1)==UH_WAIT); /* frame guard */
+    assert(uh_schedule_next(&sc,1,2489,1)==UH_BULK); /* 499 us since last pre-edge observation */
+    assert(!uh_schedule_complete(&sc,UH_BULK,1,2490,1));
+    assert(uh_schedule_next(&sc,1,2490,1)==UH_WAIT); /* wider 500 us guard starts here */
+    assert(uh_schedule_next(&sc,1,2810,1)==UH_WAIT);
     assert(uh_schedule_next(&sc,1,2990,1)==UH_WAIT);
     assert(uh_schedule_next(&sc,2,3000,1)==UH_AUDIO);
     assert(!uh_schedule_complete(&sc,UH_AUDIO,2,3200,1));

@@ -5,8 +5,9 @@
 #include "usb_host.h"
 #define SR_RING_BYTES (224u*1024u)
 #define SR_MAX_SECONDS 120u
+#define SR_MAX_CHECKSUMS ((SR_MAX_SECONDS*44100u*2u+44u)/MF_RECORD_BATCH_BYTES)
 _Static_assert(SR_RING_BYTES%MF_RECORD_BATCH_BYTES==0,"ring must hold whole recording batches");
-enum {SR_FAIL_NONE,SR_FAIL_PACKET,SR_FAIL_CADENCE,SR_FAIL_RING,SR_FAIL_WRITE,SR_FAIL_ALT,SR_FAIL_SET_RATE,SR_FAIL_GET_RATE,SR_FAIL_RATE_MISMATCH,SR_FAIL_EP4,SR_FAIL_AUDIO_CSR,SR_FAIL_AUDIO_TIMEOUT,SR_FAIL_SOF_GAP,SR_FAIL_DEADLINE,SR_FAIL_SOF_FROZEN,SR_FAIL_MSC,SR_FAIL_STOP};
+enum {SR_FAIL_NONE,SR_FAIL_PACKET,SR_FAIL_CADENCE,SR_FAIL_RING,SR_FAIL_WRITE,SR_FAIL_ALT,SR_FAIL_SET_RATE,SR_FAIL_GET_RATE,SR_FAIL_RATE_MISMATCH,SR_FAIL_EP4,SR_FAIL_AUDIO_CSR,SR_FAIL_AUDIO_TIMEOUT,SR_FAIL_SOF_GAP,SR_FAIL_DEADLINE,SR_FAIL_SOF_FROZEN,SR_FAIL_MSC,SR_FAIL_STOP,SR_FAIL_VERIFY};
 typedef struct {
     mf_record file;
     uint32_t in_rate,out_rate,phase,accepted,read,write,used,peak,packets,limit;
@@ -22,7 +23,7 @@ const char *sr_capture_failure(unsigned reason);
 int sr_capture_init(sr_capture *s,const uh_audio *a,uint32_t rate,unsigned gain,uint32_t limit);
 /* One completed USB packet; no storage calls here. */
 int sr_capture_packet(sr_capture *s,const uint8_t *data,unsigned n);
-/* Drain at most one checked batch (or sector); push may occur reentrantly in storage callback
+/* Drain at most one acknowledged batch (or checked sector); push may occur reentrantly in storage callback
    but ring bytes currently being written are not released until success. */
 int sr_capture_drain(sr_capture *s,unsigned final);
 #endif

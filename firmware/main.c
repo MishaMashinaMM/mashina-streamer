@@ -104,7 +104,7 @@ static const char *record_status="READY";
 static char record_name[13]="rec001.wav";
 /* Snapshot before the arena is returned to playback; no live redraw
    or additional USB requests from error reporting. */
-static struct {uint32_t packets,rate;uint16_t rx;uint8_t csr,reason,schedule,channels,bits,stage,opcode,owner;} record_diag;
+static struct {uint32_t packets,rate,bulk_us;uint16_t rx;uint8_t csr,reason,schedule,channels,bits,stage,opcode,owner;} record_diag;
 static const uint32_t record_rates[]={11025,22050,44100};
 static int us_capture_pump(unsigned bulk);
 static void ui_draw(void);
@@ -840,6 +840,14 @@ static void project_action(void){
 /* Recording is exclusive: the same arena cannot contain live playback or
    project scratch. The USB pump is only called from foreground, including
    packet-boundary hooks in the FAT writer. No RAM-only recording workflow. */
+static void record_verify_progress(void *ctx,unsigned percent){
+    (void)ctx;
+    char msg[]="VERIFYING WAV 000%";
+    msg[14]=(char)('0'+percent/100u);
+    msg[15]=(char)('0'+percent/10u%10u);
+    msg[16]=(char)('0'+percent%10u);
+    probe_status(msg);fm1_wdt_feed();
+}
 static void record_end(unsigned want_save){
     us_record_link *link=&arena.recording;sr_capture *r=&link->pcm;
     record_active=0; /* no UI capture pump during stop/finalization */
@@ -853,14 +861,17 @@ static void record_end(unsigned want_save){
         if(rc<0)want_save=0;
     }else want_save=0;
     mf_entry e;int saved=0;
-    if(want_save&&!sie_fault&&!vol.write_failed&&mf_record_finish(&r->file,&e)==0)saved=1;
+    if(want_save&&!sie_fault&&!vol.write_failed){
+        if(mf_record_finish(&r->file,&e)==0)saved=1;
+        else if(r->file.verify_failed)sr_capture_fail(r,SR_FAIL_VERIFY);
+    }
     if(!saved&&r->file.v&&!sie_fault&&!vol.write_failed)(void)mf_record_abort(&r->file);
     if(vol.writing){
         if(sie_fault){vol.write_failed=1;vol.writing=0;}
         else if(mf_write_end(&vol))saved=0;
     }
     /* Preserve root cause and input format independently of playback arena. */
-    record_diag.packets=r->packets;record_diag.rx=link->last_rx;record_diag.csr=link->last_csr;
+    record_diag.packets=r->packets;record_diag.bulk_us=link->bulk_max_us;record_diag.rx=link->last_rx;record_diag.csr=link->last_csr;
     record_diag.reason=r->failed;record_diag.schedule=link->schedule.failed;
     record_diag.stage=link->fail_latched?link->fail_stage:link->stage;
     record_diag.opcode=link->fail_latched?link->fail_opcode:link->opcode;
@@ -872,7 +883,7 @@ static void record_end(unsigned want_save){
     cc_rd=cc_wr;midi_rd=midi_wr;play_events=button_events=0;
     fm1_icfg_set(ie);fm1_irq_on();
     if(sie_fault||vol.write_failed){
-        us_rec=0;disconnect("USB ERROR - CHECK STICK ON PC");record_status="USB ERROR - CHECK STICK";
+        us_rec=0;disconnect("USB ERROR - CHECK STICK ON PC");record_status=record_diag.reason==SR_FAIL_VERIFY?"VERIFY FAILED - CHECK STICK":"USB ERROR - CHECK STICK";
     }else{
         request_prepare();
         record_status=saved?(r->full?"SAVED - TIME LIMIT":"RECORDING SAVED"):
@@ -894,7 +905,8 @@ static void record_action(void){
     record_seconds=record_meter=record_max=0;memset(&record_diag,0,sizeof record_diag);record_status="RESERVING USB SPACE";ui_draw();
     uint32_t samples=0,dir=0,rate=record_rates[record_rate];
     int rc=mf_write_begin(&vol,write_sector,sync_usb);
-    if(!rc)rc=sr_destination(&vol,catalog.root,&samples,&dir,record_name);
+    const char *reserve_error=rc==MF_WRITE_DIRTY?"USB DIRTY - REPAIR ON PC":"USB WRITE INIT FAILED";
+    if(!rc){rc=sr_destination(&vol,catalog.root,&samples,&dir,record_name);reserve_error="RECORD FOLDER / NAME ERROR";}
     if(samples)catalog.category[ST_SAMPLES]=samples;
     if(!rc){
         unsigned seconds=SR_MAX_SECONDS;
@@ -904,10 +916,16 @@ static void record_action(void){
             seconds/=2;fm1_wdt_feed();
         }while(seconds>=7);
         if(!rc)record_max=seconds;
+        else reserve_error=rc==-2?"NO CONTIGUOUS SPACE":"RECORD RESERVE FAILED";
     }
-    if(!rc)rc=mf_record_set_batch(&r->file,us_record_blocks);
-    if(rc||sr_capture_init(r,&us_devices.audio,rate,record_gain,record_max*2u*rate)){
-        record_end(0);if(!vol.write_failed&&!sie_fault)record_status="CANNOT RESERVE RECORDING";dirty=1;return;
+    if(!rc){
+        rc=mf_record_set_deferred(&r->file,us_record_blocks,us_record_readback,
+                                  link->checksums,SR_MAX_CHECKSUMS,record_verify_progress);
+        reserve_error="RECORD VERIFY SETUP ERROR";
+    }
+    if(!rc){rc=sr_capture_init(r,&us_devices.audio,rate,record_gain,record_max*2u*rate);reserve_error="MIC FORMAT NOT SUPPORTED";}
+    if(rc){
+        record_end(0);if(!vol.write_failed&&!sie_fault)record_status=reserve_error;dirty=1;return;
     }
     /* Draw all fixed fields before enabling time-critical capture. */
     record_status="RECORDING";ui_draw();
@@ -1143,6 +1161,9 @@ static void ui_record_screen(void){
     textline(156,s,BLUE,1);
     s[0]=0;n=0;str_add(s,&n,"FILE: ");name_add(s,&n,record_name,12);
     textline(164,s,WHITE,1);
+    s[0]=0;n=0;
+    if(record_diag.bulk_us){str_add(s,&n,"BULK MAX: ");num_add(s,&n,record_diag.bulk_us);str_add(s,&n," US");}
+    textline(175,s,BLUE,1);
     s[0]=0;n=0;if(record_max){str_add(s,&n,"MAX ");num_add(s,&n,record_max);str_add(s,&n," S");}
     text_region(6,186,84,s,BLUE,0,1,0);
     record_time_field();

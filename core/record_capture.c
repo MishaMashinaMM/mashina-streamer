@@ -121,6 +121,7 @@ const char *sr_capture_failure(unsigned reason){
     case SR_FAIL_SOF_FROZEN:return "USB SOF STOPPED - NO WAV";
     case SR_FAIL_MSC:return "MSC TRANSFER FAILED - NO WAV";
     case SR_FAIL_STOP:return "MIC STOP FAILED";
+    case SR_FAIL_VERIFY:return "WAV VERIFY FAILED - NO WAV";
     default:return "CAPTURE FAILED - NO WAV";
     }
 }

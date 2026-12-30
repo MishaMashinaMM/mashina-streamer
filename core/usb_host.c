@@ -128,7 +128,7 @@ unsigned uh_audio_activate(const uh_audio *a,uh_control ctl,void *ctx){
     return le24(b)==a->rate?UH_ACT_OK:UH_ACT_RATE_MISMATCH;
 }
 
-/* A conservative initial admission window: audio first; require a 250 us
+/* A conservative initial admission window: audio first; require a 500 us
    guard before the next frame to start a 64-byte MSC packet. This bounds
    admission, not completion: NAKs can keep a real controller busy longer. */
 void uh_schedule_reset(uh_schedule *s){*s=(uh_schedule){0};}
@@ -150,7 +150,7 @@ unsigned uh_schedule_next(uh_schedule *s,unsigned frame,uint32_t now,unsigned pe
     if(s->failed||observe(s,frame,now))return UH_ERROR;
     if(s->observed<2)return UH_WAIT;
     if(!s->audio_done)s->owner=UH_AUDIO;
-    else if(pending&&now-s->edge_us<750u)s->owner=UH_BULK;
+    else if(pending&&now-s->edge_us<UH_BULK_WINDOW_US)s->owner=UH_BULK;
     else return UH_WAIT;
     return s->owner;
 }

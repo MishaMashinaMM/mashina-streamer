@@ -43,6 +43,7 @@ static void us_capture_latch(unsigned owner){
 static unsigned us_capture_schedule(unsigned bulk){
     unsigned frame=us_frame();uint32_t now=us_capture_clock();
     unsigned action=uh_schedule_next(&us_rec->schedule,frame,now,bulk);
+    if(action==UH_BULK)us_rec->bulk_started=fm1_ticks();
     if(us_rec->schedule.failed)us_capture_latch(us_rec->schedule.owner);
     return action;
 }
@@ -266,6 +267,8 @@ static void us_phase(unsigned opcode,unsigned stage){
 }
 static void us_bulk_finished(int ok){
     if(us_rec&&us_rec->schedule.owner==UH_BULK){
+        uint32_t elapsed=(fm1_ticks()-us_rec->bulk_started)/FM1_TICKS_PER_US;
+        if(elapsed>us_rec->bulk_max_us)us_rec->bulk_max_us=elapsed;
         if(!ok&&!us_rec->pcm.failed)us_rec->last_csr=(uint8_t)us_poll_bits;
         if(sie_fault)sr_capture_fail(&us_rec->pcm,SR_FAIL_MSC); /* retain owner until reset */
         else us_capture_complete(UH_BULK,ok);
@@ -363,18 +366,20 @@ static int us_scsi_ex(const uint8_t *cdb, uint32_t clen, uint8_t *d, uint32_t n,
 static int us_scsi(const uint8_t *cdb,uint32_t clen,uint8_t *d,uint32_t n){
     return us_scsi_ex(cdb,clen,d,n,0);
 }
-/* Contiguous recording data only. Compare the full physical readback
-   in the USB packet buffer, then validate CSW; no cached verification. */
+/* Contiguous recording data only. WRITE is acknowledged by complete BOT
+   including CSW; readback is deliberately deferred until capture stops. */
 static int us_record_blocks(void *ctx,uint32_t lba,const uint8_t *data,unsigned count){
     (void)ctx;
     if(count!=MF_RECORD_BATCH_SECTORS||count>us_blocks||lba>us_blocks-count)return us_fail("BAD RECORD SECTORS");
     uint8_t cdb[10]={0x2a,0,(uint8_t)(lba>>24),(uint8_t)(lba>>16),(uint8_t)(lba>>8),(uint8_t)lba,0,0,(uint8_t)count,0};
-    us_lba=~0u;
-    if(us_scsi(cdb,10,(uint8_t *)data,count*512u))return -1;
-    cdb[0]=0x28;
-    return us_scsi_ex(cdb,10,(uint8_t *)data,count*512u,1);
+    us_lba=~0u;return us_scsi(cdb,10,(uint8_t *)data,count*512u);
 }
-
+static int us_record_readback(void *ctx,uint32_t lba,uint8_t *data,unsigned count){
+    (void)ctx;
+    if(us_rec||count!=MF_RECORD_BATCH_SECTORS||count>us_blocks||lba>us_blocks-count)return us_fail("BAD VERIFY SECTORS");
+    uint8_t cdb[10]={0x28,0,(uint8_t)(lba>>24),(uint8_t)(lba>>16),(uint8_t)(lba>>8),(uint8_t)lba,0,0,(uint8_t)count,0};
+    us_lba=~0u;return us_scsi(cdb,10,data,count*512u);
+}
 
 static int us_read(uint32_t lba)                           /* a 512-byte sector into us_sec */
 {

@@ -31,6 +31,7 @@ typedef struct {
     uint16_t frame;
     uint8_t observed,audio_done,owner,failed;
 } uh_schedule;
+#define UH_BULK_WINDOW_US 500u /* start only during first half of observed SOF */
 enum {UH_WAIT,UH_AUDIO,UH_BULK,UH_ERROR};
 enum {UH_FAULT_NONE,UH_FAULT_GAP,UH_FAULT_DEADLINE,UH_FAULT_FROZEN,UH_FAULT_TERMINAL};
 void uh_schedule_reset(uh_schedule *s);

@@ -42,6 +42,7 @@ int mf_find_dir(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
 int mf_next_file(mf_dir *d,mf_entry *entry);
 int mf_find_file(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
 typedef int (*mf_source_fn)(void *,uint32_t,uint8_t *,uint32_t);
+enum {MF_WRITE_DIRTY=-2}; /* pre-existing dirty/hard-error flag: no writes attempted */
 int mf_write_begin(mf_volume *v,mf_sector_fn write,int (*sync)(void *));
 int mf_write_end(mf_volume *v);
 int mf_mkdir(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
@@ -50,17 +51,32 @@ int mf_put(mf_volume *v,uint32_t parent,const char *name,uint32_t size,mf_source
    mf_write_begin/end and supplies a bounded recording capacity. */
 #define MF_RECORD_BATCH_SECTORS 4u
 #define MF_RECORD_BATCH_BYTES (512u*MF_RECORD_BATCH_SECTORS)
-/* Callback must physically write and read back every byte, not use cache. */
-typedef int (*mf_checked_blocks_fn)(void *,uint32_t,const uint8_t *,unsigned);
+/* Callback writes and receives terminal acknowledgment for an entire batch. */
+typedef int (*mf_record_write_fn)(void *,uint32_t,const uint8_t *,unsigned);
+/* Immediate mode additionally requires exact physical readback before return. */
+typedef mf_record_write_fn mf_checked_blocks_fn;
+/* Deferred mode: WRITE must complete and acknowledge the entire batch;
+   READ must do an independent physical read of the entire batch. */
+typedef int (*mf_record_read_fn)(void *,uint32_t,uint8_t *,unsigned);
+typedef void (*mf_verify_progress_fn)(void *,unsigned);
 typedef struct {
     mf_volume *v;
-    mf_checked_blocks_fn batch;
+    mf_record_write_fn batch;
+    mf_record_read_fn readback;
+    mf_verify_progress_fn verify_progress;
+    uint32_t *checksums;
+    uint32_t checksum_cap,checksum_count;
+    unsigned verify_failed;
     uint32_t parent,first,reserved,limit,rate,size;
     char name[13];
     uint8_t sector[MF_RECORD_BATCH_BYTES];
 } mf_record;
 int mf_record_open(mf_volume *v,mf_record *r,uint32_t parent,const char *name,uint32_t rate,uint32_t max_pcm);
 int mf_record_set_batch(mf_record *r,mf_checked_blocks_fn fn);
+/* Caller-owned checksum table must fit the entire reserved length, and
+   must remain live through finish/abort. Do not publish before verification. */
+int mf_record_set_deferred(mf_record *r,mf_record_write_fn write,mf_record_read_fn readback,
+                           uint32_t *checksums,uint32_t capacity,mf_verify_progress_fn progress);
 int mf_record_append(mf_record *r,const uint8_t *pcm,uint32_t n);
 int mf_record_finish(mf_record *r,mf_entry *out);
 int mf_record_abort(mf_record *r);
