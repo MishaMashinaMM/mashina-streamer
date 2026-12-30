@@ -3,6 +3,7 @@
  * https://github.com/dagnazty/phreak-fm1/blob/a5b32b3c1ed9b4618fc6dfc0089ddec3646a615d/firmware/src/usbstick.c
  * Retains upstream license; no WAV conversion or playback code.
  */
+#include "usb_host.h"
 enum { US_DEVCTL = 15, US_TXTYPE = 24, US_RXTYPE = 26, US_RXCOUNT2 = 23, US_EOUT = 1, US_EIN = 2 };
 static uint8_t us_ep0[64 + 4] __attribute__((aligned(4)));
 static uint8_t us_txb[64] __attribute__((aligned(4)));
@@ -11,6 +12,8 @@ static uint8_t us_sec[512] __attribute__((aligned(4)));
 static uint8_t us_buf[64], us_cbw[32];
 static uint32_t us_mps, us_bin, us_bout, us_lba = ~0u, us_tag, us_blocks;
 static const char *us_err;
+static unsigned us_poll_bits;
+static uh_devices us_devices;
 #define US_DIM 0u
 
 static void us_wait_ms(uint32_t ms)
@@ -42,19 +45,24 @@ static int us_fail(const char *e)
 static int us_poll(uint32_t reg, uint32_t set, uint32_t clr, uint32_t bad)
 {
     uint32_t t = fm1_ticks(), r;
+    us_poll_bits=0;
     for (;;) {
         fm1_wdt_feed();
-        if (usb_cancel_requested()) return us_fail("STOPPED");
+        if (usb_cancel_requested()){sie_fault=1;return us_fail("STOPPED");}
         r = sie_rd(reg);
         if (sie_fault) return us_fail("USB CONTROLLER ERROR");
         if (r & bad) {
+            us_poll_bits=r&bad;
             sie_wr(reg, 0);
             return us_fail("NO ANSWER");
         }
         if ((r & set) || (clr && !(r & clr)))
             return 0;
-        if (fm1_ticks() - t > 1000u * 1000u * FM1_TICKS_PER_US)
-            return us_fail("TIMEOUT");
+        if (fm1_ticks() - t > 1000u * 1000u * FM1_TICKS_PER_US){
+            /* A NAK-loop may still own the SIE. Do not issue another
+               request or clear ReqPkt; outer disconnect resets the host. */
+            sie_fault=1;return us_fail("TIMEOUT");
+        }
     }
 }
 
@@ -65,38 +73,41 @@ static int us_csr0(uint32_t go, uint32_t set, uint32_t clr)
     return us_poll(S_CSR0, set, clr, 0x14u);              /* RxStall, Error */
 }
 
-/* a control request to addr, its data stage (if any) in: the bytes read into us_buf, or -1 */
-static int us_ctl(uint32_t addr, uint32_t rt, uint32_t req, uint32_t val, uint32_t idx, uint32_t len)
+/* EP0 has one shared DMA buffer; all transactions run in foreground.
+   Configuration descriptors can exceed 64 bytes; copy each packet to the
+   caller's bounded scratch area. Explicit device MPS and address per request. */
+static int us_control(void *ctx,unsigned addr,unsigned mps,unsigned rt,unsigned req,unsigned val,unsigned idx,uint8_t *buf,unsigned len)
 {
-    uint32_t got = 0, n;
-    uint8_t *s = us_ep0;
-    sie_wr(S_FADDR, addr);
-    s[0] = (uint8_t)rt, s[1] = (uint8_t)req, s[2] = (uint8_t)val, s[3] = (uint8_t)(val >> 8);
-    s[4] = (uint8_t)idx, s[5] = (uint8_t)(idx >> 8), s[6] = (uint8_t)len, s[7] = (uint8_t)(len >> 8);
-    fm1_usb_ep0_send(us_ep0, 8);
-    if (us_csr0(0x0Au, 0, 0x02u))                          /* SetupPkt | TxPktRdy */
-        return -1;
-    while (got < len) {
-        if (us_csr0(0x20u, 0x01u, 0))                      /* ReqPkt -> RxPktRdy */
-            return -1;
-        n = sie_rd(S_COUNT0);
-        fm1_usb_rx_sync();
-        if (n > 64u || n > len - got) return us_fail("BAD USB PACKET");
-        memcpy(us_buf + got, us_ep0, n);
-        sie_wr(S_CSR0, 0);
-        got += n;
-        if (n < us_mps)
-            break;
+    (void)ctx;
+    if(len>65535u||(!buf&&len)||(mps!=8&&mps!=16&&mps!=32&&mps!=64))return us_fail("BAD CONTROL REQUEST");
+    unsigned got=0,n;uint8_t *s=us_ep0;
+    sie_wr(S_FADDR,addr);sie_wr(S_INDEX,0);
+    s[0]=rt;s[1]=req;s[2]=val;s[3]=val>>8;s[4]=idx;s[5]=idx>>8;s[6]=len;s[7]=len>>8;
+    fm1_usb_ep0_send(us_ep0,8);
+    if(us_csr0(0x0au,0,2))return -1;
+    if(len&&(rt&0x80u)){
+        while(got<len){
+            if(us_csr0(0x20u,1,0))return -1;
+            n=sie_rd(S_COUNT0);fm1_usb_rx_sync();
+            if(n>mps||n>len-got)return us_fail("BAD USB PACKET");
+            memcpy(buf+got,us_ep0,n);sie_wr(S_CSR0,0);got+=n;
+            if(n<mps)break;
+        }
+        fm1_usb_ep0_send(us_ep0,0);
+        return us_csr0(0x42u,0,2)?-1:(int)got;
     }
-    if (len) {
-        fm1_usb_ep0_send(us_ep0, 0);
-        return us_csr0(0x42u, 0, 0x02u) ? -1 : (int)got;   /* status out */
+    while(got<len){
+        n=len-got;if(n>mps)n=mps;memcpy(us_ep0,buf+got,n);
+        fm1_usb_ep0_send(us_ep0,n);if(us_csr0(2,0,2))return -1;got+=n;
     }
-    if (us_csr0(0x60u, 0x01u, 0))                          /* status in */
-        return -1;
-    sie_wr(S_CSR0, 0);
-    return 0;
+    if(us_csr0(0x60u,1,0))return -1;
+    sie_wr(S_CSR0,0);return (int)got;
 }
+static int us_ctl(uint32_t addr,uint32_t rt,uint32_t req,uint32_t val,uint32_t idx,uint32_t len){
+    if(len>sizeof us_buf)return -1;
+    return us_control(0,addr,us_mps,rt,req,val,idx,us_buf,len);
+}
+static void us_wait_callback(void *ctx,unsigned ms){(void)ctx;us_wait_ms(ms);}
 
 static int us_bulk_out(const uint8_t *p, uint32_t n)
 {
@@ -104,6 +115,7 @@ static int us_bulk_out(const uint8_t *p, uint32_t n)
     for (; n; p += k, n -= k) {
         k = n < 64u ? n : 64u;
         memcpy(us_txb, p, k);
+        sie_wr(S_FADDR,us_devices.msc.address);
         sie_wr(S_INDEX, US_EOUT);
         sie_wr(US_TXTYPE, 0x20u | us_bout);                /* bulk, the stick's endpoint */
         fm1_usb_ep_send(US_EOUT, us_txb, k);
@@ -119,19 +131,20 @@ static int us_bulk_in(uint8_t *d, uint32_t n)
 {
     uint32_t got = 0, k;
     while (got < n) {
+        sie_wr(S_FADDR,us_devices.msc.address);
         sie_wr(S_INDEX, US_EIN);
         sie_wr(US_RXTYPE, 0x20u | us_bin);
         sie_wr(S_RXCSR1, 0x20);                            /* ReqPkt */
         if (us_poll(S_RXCSR1, 1, 0, 0x44u)) {              /* RxStall, Error */
-            if (sie_fault || usb_cancel_requested()) return -1;
-            us_ctl(1, 0x02u, 1, 0, us_bin | 0x80u, 0);     /* CLEAR_FEATURE ENDPOINT_HALT */
+            if (sie_fault || usb_cancel_requested() || us_poll_bits!=0x40u){sie_fault=1;return -1;}
+            if(us_ctl(us_devices.msc.address, 0x02u, 1, 0, us_bin | 0x80u, 0)<0){sie_fault=1;return -1;}     /* CLEAR_FEATURE ENDPOINT_HALT */
             sie_wr(S_INDEX, US_EIN);
             sie_wr(S_RXCSR1, 0x80);                        /* the toggle back to DATA0 */
             return -2;
         }
         k = sie_rd(S_RXCOUNT1) | sie_rd(US_RXCOUNT2) << 8;
         fm1_usb_rx_sync();
-        if (k > 64u || k > n - got) return us_fail("BAD USB PACKET");
+        if (k > 64u || k > n - got){sie_fault=1;return us_fail("BAD USB PACKET");}
         memcpy(d + got, us_rxb, k);
         sie_wr(S_RXCSR1, 0x10);                            /* the packet taken */
         got += k;
@@ -193,11 +206,10 @@ static int us_sync(void){
     static const uint8_t cdb[10]={0x35};
     us_lba=~0u;return us_scsi(cdb,10,0,0);
 }
-static int us_mount(void)
+static int us_mount(uint8_t *scratch,unsigned scratch_cap)
 {
     static const uint8_t INQ[6] = {0x12, 0, 0, 0, 36, 0}, TUR[6] = {0}, SENSE[6] = {0x03, 0, 0, 0, 18, 0};
-    uint32_t t, i; int got;
-    uint8_t *e;
+    uint32_t t, i;
     us_err = "PLUG IN A USB STICK";
     us_line(3, "LOOKING FOR A STICK", US_DIM);
     us_lba = ~0u;
@@ -216,25 +228,10 @@ static int us_mount(void)
     us_wait_ms(20);
     sie_wr(S_POWER, 0);
     us_wait_ms(20);
-    us_err = "NOT A STICK";
-    us_mps = 8;
-    if (us_ctl(0, 0x80u, 6, 0x100u, 0, 8) < 8)
-        return -1;
-    us_mps=us_buf[7];if(us_mps!=8&&us_mps!=16&&us_mps!=32&&us_mps!=64)return us_fail("BAD EP0 SIZE");
-    if (us_ctl(0, 0, 5, 1, 0, 0) < 0)                      /* SET_ADDRESS 1 */
-        return -1;
-    us_wait_ms(5);
-    got=us_ctl(1,0x80u,6,0x200u,0,64);
-    if(got<18||us_buf[0]!=9||us_buf[9]!=9||us_buf[14]!=8u||us_buf[15]!=6u||us_buf[16]!=0x50u)
-        return us_fail("NOT A STICK");                     /* the first interface: mass storage, bulk-only */
-    us_bin = us_bout = 0;
-    for(e=us_buf+18;e+2<=us_buf+got&&e[0]>=2&&e+e[0]<=us_buf+got;e+=e[0])
-        if(e[0]>=7&&e[1]==5u&&(e[3]&3u)==2u&&us_le(e+4,2)==64u)               /* a bulk endpoint */
-            *(e[2] & 0x80u ? &us_bin : &us_bout) = e[2] & 15u;
-    if (!us_bin || !us_bout)
-        return -1;
-    if (us_ctl(1, 0, 9, us_buf[5], 0, 0) < 0)              /* SET_CONFIGURATION */
-        return -1;
+    us_err="USB STICK OR HUB ERROR";
+    if(uh_discover(&us_devices,us_control,us_wait_callback,0,scratch,scratch_cap)||sie_fault)return -1;
+    us_mps=us_devices.msc.mps;us_bin=us_devices.msc.in;us_bout=us_devices.msc.out;
+    sie_wr(S_FADDR,us_devices.msc.address);
     sie_wr(S_INDEX, US_EOUT), sie_wr(S_TXMAXP, 0xFF), sie_wr(S_TXCSR1, 0x48);   /* (the SDK's usb_h_ep_config:
                                                            * MAXP 1023, the DMA count sizes the packets), toggles to DATA0 */
     sie_wr(S_INDEX, US_EIN), sie_wr(S_RXMAXP, 0xFF), sie_wr(S_RXCSR1, 0x90);
@@ -254,4 +251,14 @@ static int us_mount(void)
     if(us_blocks==UINT32_MAX)return us_fail("STICK TOO LARGE");
     us_blocks++;
     return 0;
+}
+
+/* Only called outside playback/USB IO. Do not silently accept a replacement
+   stick on the same port: a connection-change bit invalidates cached LBAs. */
+static int us_media_present(void){
+    if(!(sie_rd(US_DEVCTL)&0x40u)||sie_fault)return 0;
+    if(!us_devices.hub_address)return 1;
+    uint8_t p[4];
+    if(us_control(0,us_devices.hub_address,us_devices.hub_mps,0xa3,0,0,us_devices.msc.port,p,4)!=4)return 0;
+    return (p[0]&3u)==3u&&!(p[0]&8u)&&!(p[2]&1u)&&!sie_fault;
 }

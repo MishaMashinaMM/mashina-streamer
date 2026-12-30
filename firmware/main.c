@@ -276,7 +276,7 @@ static void mount_usb(void){
     /* When already disconnected, assignments are empty; keep independently
        configured track settings from before the initial mount. */
     fm1_usb_host_off();status="MOUNTING USB";sie_fault=0;probe_status(status);
-    if(us_mount()||sie_fault){disconnect(us_err?us_err:"USB ERROR");return;}
+    if(us_mount((uint8_t *)&arena,4096)||sie_fault){disconnect(us_err?us_err:"USB ERROR");return;}
     if(mf_mount(&vol,read_sector,ticks_cb,0,us_blocks)){disconnect("FAT32 REQUIRED");return;}
     int rc=st_mount(&vol,&catalog);
     if(rc!=1){disconnect(rc<0?"DIRECTORY ERROR":"STREAMER FOLDER REQUIRED");return;}
@@ -1090,8 +1090,8 @@ void fm1_cstart(void){
         cc_service();
         master_refresh(0);
         uint32_t now=fm1_ticks();perf_service(now);
-        if(mounted&&!buffering&&!pv_active(&player)&&now-media_at>=100u*TICKS_MS){
-            media_at=now;if(!(sie_rd(US_DEVCTL)&0x40u)||sie_fault)disconnect("USB REMOVED");
+        if(mounted&&!buffering&&!pv_active(&player)&&now-media_at>=(us_devices.hub_address?500u:100u)*TICKS_MS){
+            media_at=now;if(!us_media_present())disconnect("USB REMOVED");
         }
         ui_refill_state=1;
         if(dirty&&(!playing||pv_headroom(&player))){dirty=0;ui_draw();}
