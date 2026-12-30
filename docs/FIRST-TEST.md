@@ -1,4 +1,4 @@
-# MASHINA STREAMER v0.8.1 — hardware test
+# MASHINA STREAMER v0.8.2 — hardware test
 
 **Experimental candidate:** install only on a previously verified old-chip FM1
 using the current MASHINA LOADER, normal dry-run and same-device backup match.
