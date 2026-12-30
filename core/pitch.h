@@ -6,12 +6,12 @@
 #include "effects.h"
 #define PV_TRACKS 6u
 #define PV_PAGE 4096u
-#define PV_PAGES 15u
+#define PV_PAGES 64u
 #define PV_MAX_VOICES 17u
 #define PV_SECTOR 512u
-#define PV_BLOCKS 16u
-#define PV_MAX_SECTORS (PV_MAX_VOICES*8u)
-#define PV_NO_BLOCK 255u
+#define PV_BLOCKS 32u
+#define PV_MAX_SECTORS (PV_PAGES*(PV_PAGE/PV_SECTOR))
+#define PV_NO_BLOCK UINT16_MAX
 #define PV_MIX_SUM 0u
 #define PV_MIX_AVG 1u /* legacy native comparison */
 #define PV_LIMIT_OFF 0u
@@ -23,13 +23,13 @@
 #define PV_OFF 2u
 #define PV_PANIC 3u
 #define PV_EVENT(type,ch,note) (((type)<<11)|((ch)<<7)|(note))
-#define PV_MULTI_STREAM_PAGES 8u
+#define PV_MULTI_STREAM_PAGES 32u
 #define PV_MULTI_LIMIT ((PV_PAGES-PV_MULTI_STREAM_PAGES)*PV_PAGE)
-/* Compact immutable source directory. The attack offset lies within the
-   first 28 KiB (or first six pages for single-only operation). */
+/* Compact immutable source directory. Up to 128 KiB for the directory
+   and attacks; remaining pages are available for streaming. */
 typedef struct {
-    uint32_t cluster,size,data_offset,samples;
-    uint16_t attack_offset,cached,rate;
+    uint32_t cluster,size,data_offset,samples,attack_offset;
+    uint16_t cached,rate;
     uint8_t note,pad;
 } pv_sample;
 typedef union {
@@ -50,7 +50,7 @@ typedef struct {
     mf_file file;
     mf_fat_cache fat;
     const pv_sample *source;
-    uint8_t blocks[PV_BLOCKS];
+    uint16_t blocks[PV_BLOCKS];
     uint32_t offset,released;
     volatile uint32_t produced,consumed,epoch,generation,active,pos;
     uint32_t frac,step,age,delay;
@@ -67,7 +67,7 @@ typedef struct {
     pv_memory *memory;
     mf_volume *volume;
     uint8_t (*pool)[PV_PAGE];
-    uint8_t free_ids[PV_MAX_SECTORS];
+    uint16_t free_ids[PV_MAX_SECTORS];
     unsigned free_count,sector_count;
     unsigned mask,samples,capacity,next,arena_used,multi_samples;
     uint32_t age;

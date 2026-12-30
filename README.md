@@ -59,10 +59,12 @@ assignments until USB remount or reboot, or persist all of them together with SA
 
 Connect a powered USB OTG stick and TRS MIDI controller. Press SEL/ENV/SAVE/GLO to mount, then assign tracks or load a project. MIDI input is ready automatically after cache preparation; there is no manual arming. During preview, source changes or project IO, playback pauses safely and resumes automatically. Directory reads may interrupt active voices briefly; subsequent notes play as soon as MIDI is ready. No manual rename/delete/move/conversion, ADSL or sequencer in this stage.
 
-The existing 17 voice descriptors are shared by all modes. The 60 KiB streaming arena
-is smaller than the original 72 KiB to retain six full 128-note MAP tables and browsing
-state. Large banks may require onset prefill; native tests are not physical performance
-measurements. Passive U and DMA counters indicate playback streaming issues.
+The existing 17 voice descriptors are shared by all modes. The expanded 256 KiB
+audio arena provides up to 128 KiB for MAP/MULTI source metadata and attack caches,
+with at least 128 KiB for streamed bodies and up to 16 KiB read-ahead per voice.
+Exclusive recording reuses the arena for a 224 KiB PCM ring. Very large banks may
+still require onset prefill; physical USB bandwidth and CPU limits remain unchanged.
+Passive U and DMA counters indicate playback streaming issues.
 
 ## SAVE — USB projects
 
@@ -136,7 +138,7 @@ The delay's compact companded pool is divided among enabled delay tracks;
 longer times or more delay tracks lower its wet sample rate. Changes to the
 effective delay time or active delay partition clear affected echo history.
 Chorus and reverb also use compact reduced-rate wet processing; dry streaming
-remains full-rate, and the 15-page arena is unchanged. Preview is dry.
+remains full-rate. Preview is dry.
 Physical MASTER and HOME speaker EQ remain independent.
 
 ### LFO — MIDI CC macros

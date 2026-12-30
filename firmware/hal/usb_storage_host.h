@@ -168,6 +168,8 @@ static int us_capture_control(void *ctx,unsigned addr,unsigned mps,unsigned rt,u
     r->last_csr=(uint8_t)us_poll_bits;r->last_rx=n>0?(uint16_t)n:0;
     return n<0&&!sie_fault&&us_poll_bits==4u?UH_CTL_STALL:n;
 }
+/* Keep EP4 hardware DMA inside the original ordinary RAM window. */
+static uint8_t us_audio_dma[1028] __attribute__((aligned(4)));
 static int us_capture_start(us_record_link *r){
     uh_audio *a=&us_devices.audio;
     if(!r)return -1;
@@ -180,7 +182,7 @@ static int us_capture_start(us_record_link *r){
         if(!sie_fault&&activation!=UH_ACT_ALT&&us_control(0,a->address,a->mps,1,11,0,a->iface,0,0)<0)sie_fault=1;
         return -1;
     }
-    FM1_USB_EP4_RADR=(uint32_t)(uintptr_t)r->dma;fm1_usb_rx_sync();
+    FM1_USB_EP4_RADR=(uint32_t)(uintptr_t)us_audio_dma;fm1_usb_rx_sync();
     FM1_USB_CON0&=~(1u<<23); /* enable EP4; Felucca BSP endpoint enable mask */
     sie_wr(S_INDEX,4);sie_wr(S_RXMAXP,0xff);sie_wr(S_RXCSR1,0x90);sie_wr(US_RXCSR2,0);
     if(sie_fault){sr_capture_fail(&r->pcm,SR_FAIL_EP4);return -1;}
@@ -228,7 +230,7 @@ static int us_audio_packet(void){
         /* Only tolerate empty startup packets, never omit valid sound or
            accept a zero-sized packet after recording has begun. */
         if(!n&&!us_rec->pcm.packets&&us_rec->empty_start)us_rec->empty_start--;
-        else (void)sr_capture_packet(&us_rec->pcm,us_rec->dma,n);
+        else (void)sr_capture_packet(&us_rec->pcm,us_audio_dma,n);
     }
     return sie_fault?-1:0;
 }

@@ -216,7 +216,8 @@ static void adaptive(void){
     pv_arm(&p,&memory);pool_check(&p);
     pv_event(&p,PV_EVENT(PV_ON,0,54),0);
     for(unsigned i=0;i<PV_BLOCKS;i++)assert(pv_service(&p)>0);
-    assert(p.voice[0].produced==8192);pool_check(&p);
+    assert(p.voice[0].produced==PV_BLOCKS*PV_SECTOR);
+    assert(p.sector_count>255&&p.voice[0].blocks[0]>255);pool_check(&p);
     d.active=1;
     for(unsigned n=55;n<60;n++)pv_event(&p,PV_EVENT(PV_ON,0,n),0);
     until(&d,OUT_RATE);assert(pv_active(&p)==6);

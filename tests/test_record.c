@@ -102,21 +102,21 @@ int main(void){
     assert(!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==44100&&w.sample_rate==22050);
     assert(!mf_read_at(&f,w.data_offset+2048,out,512));
     for(unsigned i=0;i<512;i+=2)assert((unsigned)(out[i]|out[i+1]<<8)==15000u);
-    assert(!sr_next_name(&v,dir,name)&&!mf_record_open(&v,&streaming.file,dir,name,44100,200000));
+    assert(!sr_next_name(&v,dir,name)&&!mf_record_open(&v,&streaming.file,dir,name,44100,400000));
     a=(uh_audio){.rate=48000,.channels=1,.bytes=2};
     assert(!mf_record_set_batch(&streaming.file,batch_cb));
-    assert(!sr_capture_init(&streaming,&a,44100,200,200000));
+    assert(!sr_capture_init(&streaming,&a,44100,200,400000));
     for(unsigned i=0;i<48;i++)le(inject_packet+2*i,20000,2);
     for(unsigned i=0;i<24;i++)assert(!sr_capture_packet(&streaming,inject_packet,sizeof inject_packet));
     unsigned accepted=streaming.accepted;inject=&streaming;
     assert(sr_capture_drain(&streaming,0)==1&&!inject&&streaming.accepted>accepted);
     assert(streaming.used==streaming.accepted-MF_RECORD_BATCH_BYTES);
-    for(unsigned i=0;i<1000;i++){
+    for(unsigned i=0;i<3000;i++){
         assert(!sr_capture_packet(&streaming,inject_packet,sizeof inject_packet));
         while(sr_capture_drain(&streaming,0)>0){}
     }
     while(sr_capture_drain(&streaming,1)>0){}
-    assert(streaming.packets==1025&&streaming.accepted==2u*(1025u*44100u/1000u));
+    assert(streaming.packets==3025&&streaming.accepted==2u*(3025u*44100u/1000u)&&streaming.accepted>SR_RING_BYTES&&streaming.read==streaming.accepted%SR_RING_BYTES&&streaming.write==streaming.read);
     assert(!mf_record_finish(&streaming.file,&e)&&!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==streaming.accepted);
     assert(!mf_read_at(&f,w.data_offset+2048,out,512));
     for(unsigned i=0;i<512;i+=2)assert((unsigned)(out[i]|out[i+1]<<8)==32767u);
@@ -126,8 +126,8 @@ int main(void){
     assert(!sr_capture_init(&streaming,&a,11025,100,22050));
     for(unsigned i=0;i<1000;i++)assert(!sr_capture_packet(&streaming,inject_packet,sizeof inject_packet));
     assert(streaming.full&&streaming.accepted==22050);
-    assert(!sr_capture_init(&streaming,&a,44100,100,200000));
-    unsigned packet=0;while(!streaming.failed&&packet++<1000)(void)sr_capture_packet(&streaming,inject_packet,sizeof inject_packet);
+    assert(!sr_capture_init(&streaming,&a,44100,100,SR_RING_BYTES+4096u));
+    unsigned packet=0;while(!streaming.failed&&packet++<SR_RING_BYTES/88u+10u)(void)sr_capture_packet(&streaming,inject_packet,sizeof inject_packet);
     assert(streaming.failed==SR_FAIL_RING&&streaming.used==SR_RING_BYTES&&streaming.accepted==SR_RING_BYTES);
     assert(!sr_capture_init(&streaming,&a,44100,100,200000));
     assert(sr_capture_packet(&streaming,inject_packet,5)<0&&streaming.failed==SR_FAIL_PACKET);

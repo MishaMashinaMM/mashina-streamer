@@ -2,6 +2,9 @@
 #include "pitch.h"
 #include <string.h>
 #define BARRIER() __asm__ volatile("" ::: "memory")
+_Static_assert(PV_MAX_SECTORS<PV_NO_BLOCK,"sector IDs must not collide with sentinel");
+_Static_assert((PV_BLOCKS&(PV_BLOCKS-1u))==0,"voice ring must be a power of two");
+_Static_assert(PV_MULTI_LIMIT>=PV_TRACKS*PV_PAGE,"classic attacks must fit");
 static const uint32_t ratios[49]={16384u, 17358u, 18390u, 19484u, 20643u, 21870u, 23170u, 24548u, 26008u, 27554u, 29193u, 30929u, 32768u, 34716u, 36781u, 38968u, 41285u, 43740u, 46341u, 49097u, 52016u, 55109u, 58386u, 61858u, 65536u, 69433u, 73562u, 77936u, 82570u, 87480u, 92682u, 98193u, 104032u, 110218u, 116772u, 123715u, 131072u, 138866u, 147123u, 155872u, 165140u, 174960u, 185364u, 196386u, 208064u, 220436u, 233544u, 247431u, 262144u};
 static const pv_sample *sample_of(const pv_player *p,const pv_voice *a){(void)p;return a->source;}
 static int16_t pcm(const uint8_t *p){return (int16_t)((uint16_t)p[0]|(uint16_t)p[1]<<8);}
@@ -32,7 +35,7 @@ static int cache_source(pv_player *p,pv_sample *s,unsigned at,uint32_t budget,un
         if(aligned>s->data_offset&&(single||aligned-s->data_offset>=attack_min(s)))bytes=aligned-s->data_offset;
     }
     if(at>PV_MULTI_LIMIT||bytes>PV_MULTI_LIMIT-at||bytes/2u>UINT16_MAX)return -1;
-    s->attack_offset=(uint16_t)at;s->cached=(uint16_t)(bytes/2u);
+    s->attack_offset=at;s->cached=(uint16_t)(bytes/2u);
     mf_file f;
     return bytes&&(source_open(p,s,&f)||mf_read_at(&f,s->data_offset,arena(p)+at,bytes))?-1:0;
 }
@@ -129,7 +132,7 @@ int pv_cache_multi(pv_player *p){
     for(unsigned t=0;t<PV_TRACKS;t++){
         pv_track *tr=&p->track[t];if(!tr->instrument)continue;
         unsigned shared=0;for(unsigned j=0;j<t;j++)if(p->track[j].instrument==tr->instrument)shared=1;
-        if(!shared)for(unsigned j=0;j<tr->count;j++)sum_rate+=p->memory->records[tr->record+j].rate;
+        if(!shared)for(unsigned j=0;j<tr->count;j++)sum_rate+=p->memory->records[tr->record+j].rate/11025u;
     }
     if(!sum_rate)return -1;
     for(unsigned t=0;t<PV_TRACKS;t++){
@@ -138,9 +141,9 @@ int pv_cache_multi(pv_player *p){
         if(shared)continue;
         for(unsigned j=0;j<tr->count;j++){
             pv_sample *s=p->memory->records+tr->record+j;
-            /* Equal approximate attack time for mixed source rates. Product
-               <= 40 KiB * 44100 and fits uint32_t. */
-            uint32_t budget=space*(uint32_t)s->rate/sum_rate;
+            /* Supported rates are 1, 2 or 4 times 11025 Hz. Use these
+               exact integer weights to avoid overflowing a 32-bit product. */
+            uint32_t budget=space*(s->rate/11025u)/sum_rate;
             if(budget>PV_PAGE)budget=PV_PAGE;
             if(cache_source(p,s,at,budget,0))return -1;
             at+=2u*s->cached;
@@ -153,9 +156,9 @@ void pv_arm(pv_player *p,pv_memory *memory){
     unsigned pool_pages=PV_PAGES-reserved;
     p->capacity=(p->samples||p->multi_samples)?PV_MAX_VOICES:0;
     p->pool=memory->pages+reserved;p->sector_count=p->capacity?pool_pages*8u:0;p->free_count=p->sector_count;
-    for(unsigned i=0;i<p->free_count;i++)p->free_ids[i]=(uint8_t)i;
+    for(unsigned i=0;i<p->free_count;i++)p->free_ids[i]=(uint16_t)i;
     for(unsigned i=0;i<p->capacity;i++){
-        memset(p->voice[i].blocks,PV_NO_BLOCK,PV_BLOCKS);
+        memset(p->voice[i].blocks,0xff,sizeof p->voice[i].blocks);
         p->voice[i].fat.lba=UINT32_MAX;
     }
 }
@@ -164,7 +167,7 @@ static uint8_t *block_ptr(const pv_player *p,unsigned id){
 }
 static void release_block(pv_player *p,pv_voice *a,unsigned i){
     unsigned id=a->blocks[i];
-    if(id!=PV_NO_BLOCK){a->blocks[i]=PV_NO_BLOCK;p->free_ids[p->free_count++]=(uint8_t)id;}
+    if(id!=PV_NO_BLOCK){a->blocks[i]=PV_NO_BLOCK;p->free_ids[p->free_count++]=(uint16_t)id;}
 }
 static void release_all(pv_player *p,pv_voice *a){
     a->epoch=0;BARRIER();
@@ -307,7 +310,7 @@ int pv_service(pv_player *p){
     if(a->blocks[slot]!=PV_NO_BLOCK)return 0;
     uint32_t n=total-prod;if(n>PV_SECTOR)n=PV_SECTOR;
     unsigned id=p->free_ids[--p->free_count];
-    a->blocks[slot]=(uint8_t)id;
+    a->blocks[slot]=(uint16_t)id;
     if(mf_read_at(&a->file,off,block_ptr(p,id),n))return -1;
     a->offset=off+n;BARRIER();a->produced=prod+n;return (int)n;
 }

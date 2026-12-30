@@ -175,21 +175,16 @@ int main(void){
     pv_event(&player,PV_EVENT(PV_OFF,0,36),1);assert(!pv_active(&player));
     assert(!pv_service(&player));pool_check();
     /* Dense six-bank configuration: all 360 notes indexed, no per-bank
-       artificial truncation. The initial tiny prefix needs prefill. */
+       artificial truncation. Expanded cache avoids prefill for these banks. */
     reset();
     for(unsigned i=0;i<6;i++)assert(!pv_prepare_multi(&player,i,&v,bank[i].cluster,&memory,0));
     assert(player.multi_samples==360);assert(!pv_cache_multi(&player));pv_arm(&player,&memory);
-    assert(player.capacity==17&&player.sector_count>=64);pool_check();
+    assert(player.capacity==17&&player.sector_count>=256);pool_check();
+    assert(player.arena_used>65536&&memory.records[player.track[5].record+59].attack_offset>65535);
     before=reads;pv_event(&player,PV_EVENT(PV_ON,0,95),1);assert(reads==before&&pv_active(&player)==6);
-    assert(player.waits==6);
-    pv_render(&player,out,mix,16); /* no USB in audio IRQ, no truncated attack */
+    assert(player.waits==0);
+    pv_render(&player,out,mix,16); /* exact cached first frames without USB */
     assert(reads==before);
-    for(unsigned i=0;i<32;i++)assert(!out[i]);
-    for(unsigned i=0;i<6;i++)assert(!player.voice[i].pos);
-    /* A foreground-only prefill lets us verify exact first samples from
-       all bank rates simultaneously, then timed sector reads resume. */
-    while(pv_service(&player)>0){}
-    pv_render(&player,out,mix,16);
     for(unsigned i=0;i<16;i++){
         int32_t sum=0;
         for(unsigned lane=0;lane<6;lane++){
@@ -201,9 +196,16 @@ int main(void){
         }
         assert(out[2*i]==sum/6&&out[2*i+1]==sum/6);
     }
+    /* Even with no cached prefix, foreground prefill still preserves attacks. */
+    pv_stop(&player);assert(!pv_service(&player));pool_check();
+    for(unsigned i=0;i<6;i++)memory.records[player.track[i].record+59].cached=0;
+    pv_event(&player,PV_EVENT(PV_ON,0,95),1);assert(player.waits==6);
+    pv_render(&player,out,mix,16);
+    for(unsigned i=0;i<32;i++)assert(!out[i]);
+    for(unsigned i=0;i<6;i++)assert(!player.voice[i].pos);
     until(OUT_RATE/10);
     for(unsigned i=0;i<6;i++){
-        assert(!player.track[i].underruns&&player.track[i].triggers==1);
+        assert(!player.track[i].underruns&&player.track[i].triggers==2);
         assert(player.voice[i].active==1&&player.voice[i].pos>0);
     }
     pv_event(&player,PV_EVENT(PV_PANIC,0,0),1);assert(!pv_active(&player));assert(!pv_service(&player));pool_check();

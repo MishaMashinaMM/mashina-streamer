@@ -47,10 +47,10 @@ static mf_volume vol;
 static st_catalog catalog;
 static st_track tracks[PV_TRACKS];
 _Static_assert(sizeof(st_track)*PV_TRACKS<=3u*PV_PAGE,"assignment budget");
-_Static_assert(sizeof(pv_memory)==15u*PV_PAGE,"audio arena budget");
+_Static_assert(sizeof(pv_memory)==256u*1024u,"audio arena budget");
 static st_list folders,files;
 static pv_player player;
-static union {pv_memory audio;sp_work project;us_record_link recording;} arena __attribute__((aligned(4)));
+static union {pv_memory audio;sp_work project;us_record_link recording;} arena __attribute__((section(".pool"),aligned(4)));
 #define memory arena.audio
 _Static_assert(sizeof(sp_work)<=sizeof(pv_memory),"project workspace must reuse idle audio RAM");
 _Static_assert(sizeof(us_record_link)<=sizeof(pv_memory),"recording workspace must reuse idle audio RAM");
@@ -1300,10 +1300,11 @@ static void ui_draw(void){
 static void fm1_fault(const fm1_crash_t *c){
     (void)c;fm1_audio_stop();fm1_usb_host_off();fm1_enter_uboot();
 }
-extern uint32_t _bss_start[],_bss_end[],_data_load[],_data_start[],_data_end[];
+extern uint32_t _bss_start[],_bss_end[],_pool_start[],_pool_end[],_data_load[],_data_start[],_data_end[];
 void fm1_cstart(void){
     fm1_core1_stop();
     for(uint32_t *d=_bss_start;d<_bss_end;d++)*d=0;
+    for(uint32_t *d=_pool_start;d<_pool_end;d++)*d=0;
     for(uint32_t *s=_data_load,*d=_data_start;d<_data_end;d++,s++)*d=*s;
     fm1_time_init();fm1_wdt_arm(0x0D);
     if(boot_pending==BOOT_PENDING){boot_pending=0;fm1_enter_uboot();}

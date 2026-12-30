@@ -12,7 +12,7 @@ from pathlib import Path
 # (JIANT 0.9.13) the app slot grows from the stock 0x8DFBC to 0x8EA90 (+2772 B): the encrypted region (app_area_head
 # block + cfg_tool.bin + the cfg directory with eq_cfg_hw.bin) now ends at 0x92FFE, inside flash.bin [0, 0x93000)
 # that every Felucca/JIANT loader already writes whole (0xFF padding up to 0x93000 until 0.9.12): no loader change.
-# STREAM's linker intentionally uses only 128 KiB of this existing slot; the package pads the rest.
+# STREAMER uses this existing application slot; the package pads unused bytes.
 APP_SLOT = 0x8EA90
 FLASH_SIZE = 0x93000
 KEY = 0x980F

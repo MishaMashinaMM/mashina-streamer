@@ -4,8 +4,9 @@ import pathlib
 import struct
 import sys
 
-XIP = (0x02000120, 0x02020120)
+XIP = (0x02000120, 0x0208EBB0)
 RAM = (0x01C08000, 0x01C20000)
+POOL = (0x01C20000, 0x01C6FC00)
 NOINIT = (0x01C7C000, 0x01C7FD50)
 
 def inside(addr, size, bounds):
@@ -29,20 +30,28 @@ def check(blob, raw):
             continue
         name = names[nameoff:].split(b'\0', 1)[0].decode('ascii')
         need(name not in alloc, f'duplicate {name}')
-        bounds = {'.text':XIP,'.data':RAM,'.bss':RAM,'.noinit':NOINIT}.get(name)
+        bounds = {'.text':XIP,'.data':RAM,'.bss':RAM,'.pool':POOL,'.noinit':NOINIT}.get(name)
         need(bounds is not None and inside(addr,size,bounds), f'unexpected allocation {name}')
-        need((kind == 8) == (name in ('.bss','.noinit')), f'wrong load type {name}')
+        need((kind == 8) == (name in ('.bss','.pool','.noinit')), f'wrong load type {name}')
         need(not (flags & 4) or name == '.text', f'non-XIP executable {name}')
         alloc[name] = (addr,size)
     need('.text' in alloc and alloc['.text'][0] == XIP[0], 'no XIP text')
-    need('.bss' in alloc and alloc['.bss'][1] >= 73728, 'missing streaming and assignment RAM allocation')
+    need('.bss' in alloc and alloc['.bss'][1] >= 12288, 'missing assignment and runtime RAM allocation')
+    need('.pool' in alloc and alloc['.pool'][0] == POOL[0]
+         and alloc['.pool'][1] >= 256*1024, 'missing expanded audio arena')
     if '.data' in alloc:
         need(alloc['.data'][0]+alloc['.data'][1] <= alloc['.bss'][0], 'data and BSS overlap')
     end = XIP[0]
     for i in range(phnum):
         kind, off, va, pa, filesz, memsz, _, _ = struct.unpack_from('<8I',blob,phoff+i*phentsz)
-        if kind != 1 or not filesz:
+        if kind != 1:
             continue
+        need(filesz <= memsz, 'invalid segment size')
+        need(any(inside(va,memsz,region) for region in (XIP,RAM,POOL,NOINIT)),
+             'load segment crosses allowed memory bounds')
+        if not filesz:
+            continue
+        need(inside(va,memsz,XIP) or inside(va,memsz,RAM), 'file-backed segment outside XIP or ordinary RAM')
         need(inside(pa,filesz,XIP) and off+filesz <= len(blob), 'load image not confined to XIP')
         start = pa-XIP[0]
         need(raw[start:start+filesz] == blob[off:off+filesz], 'raw image does not match ELF')
@@ -51,7 +60,8 @@ def check(blob, raw):
     print('FM1 target layout PASS (not a flashable image)')
     for name,(addr,size) in alloc.items():
         print(f'{name:8s} 0x{addr:08x} {size:6d} bytes')
-    print(f'XIP image {len(raw)} / {XIP[1]-XIP[0]} bytes')
+    print(f'XIP image {len(raw)} / {XIP[1]-XIP[0]} bytes; free {XIP[1]-XIP[0]-len(raw)}')
+    print(f"Ordinary RAM free {RAM[1]-sum(alloc['.bss'])} bytes; pool free {POOL[1]-sum(alloc['.pool'])} bytes")
 
 if __name__ == '__main__':
     check(pathlib.Path(sys.argv[1]).read_bytes(),pathlib.Path(sys.argv[2]).read_bytes())

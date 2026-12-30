@@ -33,7 +33,8 @@ def require(ok, message):
 
 def verify_package(raw, flash, app):
     """Decode the actual candidate independently of its construction order."""
-    require(len(flash) == APP_END and 0 < len(app) <= 0x20000, "image size")
+    require(pkg.APP_SLOT == check_target.XIP[1]-check_target.XIP[0], "slot size mismatch")
+    require(len(flash) == APP_END and 0 < len(app) <= pkg.APP_SLOT, "image size")
     logical = bytearray()
     identity = ""
     for i in range(20):
