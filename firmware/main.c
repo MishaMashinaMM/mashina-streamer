@@ -11,6 +11,7 @@
 #include "fm1_lcd_hw.h"
 #include "lcd.c"
 #include "text.h"
+#include "mixer_ui.h"
 #include "keys.h"
 #include "encoder.h"
 #include "fm1_adc.h"
@@ -571,10 +572,6 @@ static void ui_save(void){
     }
     if(!save_done)textline(207,save_confirm?"PLAY CONFIRM  HOME CANCEL":"PLAY SELECT   HOME EXIT",WHITE,1);
 }
-static void signed_add(char *s,unsigned *n,int v){
-    if(v<0){str_add(s,n,"-");v=-v;}else if(v>0)str_add(s,n,"+");
-    num_add(s,n,(unsigned)v);
-}
 static void home_cell(unsigned k,const char *label,const char *value){
     unsigned x=(k&1u)*120u,y=45u+(k/2u)*75u;
     border(x,y,120,75);ui_k_option(x,y,120,label,WHITE);
@@ -613,28 +610,23 @@ static void ui_home(void){
 }
 static void ui_glo(void){
     textline(31,glo_page?"GLO 2/2 | MIXER / TUNING":"GLO 1/2 | TRACKS",BLUE,1);
+    if(glo_page){
+        ui_mixer_header(WHITE,BLUE);
+        for(unsigned i=0;i<PV_TRACKS;i++){
+            const st_track *t=&tracks[i];
+            ui_mixer_row(i,t->enabled,100u-t->attenuation,t->pan,t->transpose,
+                         t->delay_ms,i==active_slot,WHITE,BLUE,BG);
+        }
+        textline(213,"TRANS: ST | OFFSET: MS | - = OFF",BLUE,1);
+        return;
+    }
     for(unsigned i=0;i<PV_TRACKS;i++){
         const st_track *t=&tracks[i];char s[40]={0};unsigned n=0;
         str_add(s,&n,i==active_slot?"+ ":"  ");num_add(s,&n,i+1);str_add(s,&n," ");str_add(s,&n,mode_name(t->mode));
-        if(!glo_page){
-            str_add(s,&n," CH:");num_add(s,&n,t->channel+1);str_add(s,&n,t->enabled?" ON":" OFF");
-            if(t->mode==ST_MAP){unsigned count=0;for(unsigned j=0;j<128;j++)count+=!!t->map[j].cluster;str_add(s,&n," N:");num_add(s,&n,count);}
-            else str_add(s,&n,t->mode==ST_CLASSIC?(t->classic.cluster?" WAV":" EMPTY"):(t->instrument?" BANK":" EMPTY"));
-        }else str_add(s,&n,t->enabled?" ON":" OFF");
-        text_region(0,51+23*i,glo_page?104:240,s,i==active_slot?WHITE:BLUE,i==active_slot?BG:0,1,0);
-    }
-    if(glo_page){
-        const st_track *t=&tracks[active_slot];
-        for(unsigned k=0;k<4;k++){
-            char s[40]={0};unsigned n=0,y=45+39*k;
-            border(106,y,134,39);
-            ui_k_option(106,y,134,k==0?"K1 VOLUME":k==1?"K2 PAN":k==2?"K3 TRANSPOSE":"K4 OFFSET",WHITE);
-            if(k==0){num_add(s,&n,100-t->attenuation);str_add(s,&n,"%");}
-            else if(k==1){if(!t->pan)str_add(s,&n,"CENTER");else{str_add(s,&n,t->pan<0?"L ":"R ");num_add(s,&n,(unsigned)(t->pan<0?-t->pan:t->pan));}}
-            else if(k==2){signed_add(s,&n,t->transpose);str_add(s,&n," ST");}
-            else{num_add(s,&n,t->delay_ms);str_add(s,&n," MS");}
-            text_region(112,y+19,122,s,GREEN,0,2,1);
-        }
+        str_add(s,&n," CH:");num_add(s,&n,t->channel+1);str_add(s,&n,t->enabled?" ON":" OFF");
+        if(t->mode==ST_MAP){unsigned count=0;for(unsigned j=0;j<128;j++)count+=!!t->map[j].cluster;str_add(s,&n," N:");num_add(s,&n,count);}
+        else str_add(s,&n,t->mode==ST_CLASSIC?(t->classic.cluster?" WAV":" EMPTY"):(t->instrument?" BANK":" EMPTY"));
+        text_region(0,51+23*i,240,s,i==active_slot?WHITE:BLUE,i==active_slot?BG:0,1,0);
     }
 }
 static void ui_draw(void){

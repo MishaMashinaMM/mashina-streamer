@@ -21,6 +21,7 @@ static void lcd_blit(unsigned x,unsigned y,unsigned w,unsigned h,const uint16_t 
     for(unsigned j=0;j<h;j++)memcpy(&fb[y+j][x],p+j*w,w*sizeof *p);
 }
 #include "text.h"
+#include "mixer_ui.h"
 static void reset_counts(void){transfers=area=0;}
 static void save_name(const char *name,const char *cursor){
     textline(31,"SAVE CURRENT: UNSAVED",0x5e9f,1);
@@ -102,17 +103,33 @@ int main(void){
     reset_counts();text_region(6,150,108,"LITE",0x07e0,0,2,1);
     assert(min_x>=6&&max_x<=114&&min_y==150&&max_y==166);
     reset_counts();text_region(6,150,108,"LITE",0x07e0,0,2,1);assert(!transfers);
-    /* GLO: track highlights and K values are disjoint retained regions. */
+    /* Actual GLO header and six double-size rows fit in the retained cache.
+       All four columns remain visible for every track. */
     ui_cache_reset();ui_clear(0,240);
-    for(unsigned i=0;i<6;i++)text_region(0,51+23*i,104,"TRACK",0xffff,i==0?0x2124:0,1,0);
-    for(unsigned k=0;k<4;k++) {
-        unsigned y=45+39*k;ui_border(106,y,134,39,0x5e9f);ui_k_option(106,y,134,"K OPTION",0xffff);
-        text_region(112,y+19,122,"100%",0x07e0,0,2,1);
-    }
-    reset_counts();text_region(112,64,122,"99%",0x07e0,0,2,1);
-    assert(min_x>=112&&max_x<=234&&min_y==64&&max_y==80);
-    reset_counts();for(unsigned i=0;i<6;i++)text_region(0,51+23*i,104,"TRACK",0xffff,i==1?0x2124:0,1,0);
-    assert(transfers==2&&max_x==104);
+    textline(5,"MASHINA STREAMER",0x5e9f,2);textline(31,"GLO 2/2 | MIXER / TUNING",0x5e9f,1);
+    ui_mixer_header(0xffff,0x5e9f);
+    for(unsigned i=0;i<6;i++)ui_mixer_row(i,i!=5,100,-100,-12,250,i==0,0xffff,0x5e9f,0x2124);
+    textline(213,"TRANS: ST | OFFSET: MS | - = OFF",0x5e9f,1);textline(226,"READY",0xffff,1);
+    reset_counts();ui_mixer_header(0xffff,0x5e9f);
+    for(unsigned i=0;i<6;i++)ui_mixer_row(i,i!=5,100,-100,-12,250,i==0,0xffff,0x5e9f,0x2124);
+    textline(213,"TRANS: ST | OFFSET: MS | - = OFF",0x5e9f,1);textline(226,"READY",0xffff,1);
+    assert(!transfers);
+    reset_counts();ui_mixer_row(0,1,99,-100,-12,250,1,0xffff,0x5e9f,0x2124);
+    assert(transfers&&min_x>=48&&max_x<=96&&min_y==82&&max_y==98);
+    reset_counts();ui_mixer_row(0,1,99,100,-12,250,1,0xffff,0x5e9f,0x2124);
+    assert(transfers&&min_x>=96&&max_x<=144&&min_y==82&&max_y==98);
+    reset_counts();ui_mixer_row(0,1,99,100,12,250,1,0xffff,0x5e9f,0x2124);
+    assert(transfers&&min_x>=144&&max_x<=192&&min_y==82&&max_y==98);
+    reset_counts();ui_mixer_row(0,1,99,100,12,0,1,0xffff,0x5e9f,0x2124);
+    assert(transfers&&min_x>=192&&max_x<=240&&min_y==82&&max_y==98);
+    reset_counts();ui_mixer_row(0,1,99,100,12,0,0,0xffff,0x5e9f,0x2124);
+    ui_mixer_row(1,1,100,-100,-12,250,1,0xffff,0x5e9f,0x2124);
+    assert(transfers==4&&min_y==82&&max_y==120&&area==2*240*16);
+    reset_counts();ui_mixer_header(0xffff,0x5e9f);
+    ui_mixer_row(0,1,99,100,12,0,0,0xffff,0x5e9f,0x2124);
+    ui_mixer_row(1,1,100,-100,-12,250,1,0xffff,0x5e9f,0x2124);
+    for(unsigned i=2;i<6;i++)ui_mixer_row(i,i!=5,100,-100,-12,250,0,0xffff,0x5e9f,0x2124);
+    assert(!transfers);
     puts("display dirty glyphs, cursor, name, list row, retained borders and invalidation PASS");
     return 0;
 }
