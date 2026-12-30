@@ -20,9 +20,9 @@ static const uint8_t font[][7]={
  {14,8,8,8,8,8,14},{14,2,2,2,2,2,14},{4,4,4,4,4,0,4},
  {4,4,8,0,0,0,0},{12,18,20,8,21,18,13},{0,0,0,0,0,4,8},
  {0,0,31,0,31,0,0},{10,10,31,10,31,10,10},{14,17,23,21,23,16,14},
- {17,2,4,8,16,17,0},{4,15,20,14,5,30,4},{4,10,17,0,0,0,0}
+ {17,2,4,8,16,17,0},{4,15,20,14,5,30,4},{4,10,17,0,0,0,0},{4,4,4,4,4,4,4}
 };
-static unsigned glyph(char c){if(c>='A'&&c<='Z')return (unsigned)(c-'A');if(c>='0'&&c<='9')return 26u+(unsigned)(c-'0');switch(c){case '-':return 36;case ':':return 37;case '.':return 38;case '/':return 39;case ' ':return 40;case '?':return 41;case '_':return 42;case '+':return 43;case '~':return 44;case '(':return 45;case ')':return 46;case '[':return 47;case ']':return 48;case '!':return 49;case '\'':return 50;case '&':return 51;case ',':return 52;case '=':return 53;case '#':return 54;case '@':return 55;case '%':return 56;case 36:return 57;case '^':return 58;default:return 41;}}
+static unsigned glyph(char c){if(c>='A'&&c<='Z')return (unsigned)(c-'A');if(c>='0'&&c<='9')return 26u+(unsigned)(c-'0');switch(c){case '-':return 36;case ':':return 37;case '.':return 38;case '/':return 39;case ' ':return 40;case '?':return 41;case '_':return 42;case '+':return 43;case '~':return 44;case '(':return 45;case ')':return 46;case '[':return 47;case ']':return 48;case '!':return 49;case '\'':return 50;case '&':return 51;case ',':return 52;case '=':return 53;case '#':return 54;case '@':return 55;case '%':return 56;case 36:return 57;case '^':return 58;case '|':return 59;default:return 41;}}
 /* Retain only the small visible text/box model, not a framebuffer.
    A changed character sends its own 6x8 (or 12x16) cell; a changed
    selection background sends that row only. No unchanged LCD transfers. */
@@ -119,3 +119,9 @@ static void text_region(unsigned x,unsigned y,unsigned w,const char *s,uint16_t 
 }
 static void textline_bg(unsigned y,const char *s,uint16_t color,uint16_t bg,unsigned scale){text_region(0,y,240,s,color,bg,scale,0);}
 static void textline(unsigned y,const char *s,uint16_t color,unsigned scale){textline_bg(y,s,color,0,scale);}
+
+/* One padding rule for every K option, including unboxed content areas. */
+#define UI_K_PAD 6u
+static void ui_k_option(unsigned x,unsigned y,unsigned w,const char *s,uint16_t color){
+    text_region(x+UI_K_PAD,y+UI_K_PAD,w-2u*UI_K_PAD,s,color,0,1,0);
+}

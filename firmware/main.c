@@ -466,19 +466,19 @@ static void ui_browser(void){
        without touching the adjacent folder cell when it changes. */
     border(0,38,73,48);border(74,38,166,24);border(74,62,166,24);
     border(0,86,240,117);
-    text_region(6,44,61,screen==SEL?"USB":t->mode==ST_CLASSIC?"K1 ROOT":t->mode==ST_MULTI?"NOTE":"K1 NOTE",WHITE,0,1,0);
+    ui_k_option(0,38,73,screen==SEL?"USB":t->mode==ST_CLASSIC?"K1 ROOT":t->mode==ST_MULTI?"NOTE":"K1 NOTE",WHITE);
     s[0]=0;n=0;
     str_add(s,&n,screen==ENV&&t->mode==ST_MULTI&&!catalog.category[ST_PROJECT_INST]?"FIXED ":"K2 ");
-    str_add(s,&n,cat_name(category));text_region(80,44,154,s,WHITE,0,1,0);
+    str_add(s,&n,cat_name(category));ui_k_option(74,38,166,s,WHITE);
     s[0]=0;n=0;str_add(s,&n,"K3 ");const mf_entry *f=st_selected(&folders);name_add(s,&n,f?f->name:"---",22);
-    text_region(80,68,154,s,WHITE,0,1,0);
+    ui_k_option(74,62,166,s,WHITE);
     s[0]=0;n=0;
     if(screen!=SEL){
         const mf_entry *e=st_selected(&files);int note=t->mode==ST_MAP?t->note:t->mode==ST_CLASSIC?t->root:e?pv_note_number(e->name):-1;
         if(note>=0)num_add(s,&n,(unsigned)note);else str_add(s,&n,"---");
         text_region(1,61,71,s,WHITE,0,2,1);
     }else text_region(1,61,71,"STREAMER",WHITE,0,1,1);
-    text_region(6,92,228,"K4 WAV FILE",BLUE,0,1,0);
+    ui_k_option(0,86,240,"K4 WAV FILE",BLUE);
     for(unsigned j=0;j<ST_ROWS;j++){
         s[0]=0;n=0;
         if(j<files.count){str_add(s,&n,j==files.selected?"+ ":"  ");name_add(s,&n,files.row[j].name,22);}
@@ -490,22 +490,22 @@ static void ui_browser(void){
 static void ui_save(void){
     char s[40]={0};unsigned n=0;
     str_add(s,&n,"SAVE  CURRENT: ");name_add(s,&n,project_name[0]?project_name:"UNSAVED",8);textline(31,s,BLUE,1);
-    s[0]=0;n=0;str_add(s,&n,"K1: ");str_add(s,&n,save_op==0?"LOAD":save_op==1?"SAVE":"SAVE AS");textline(54,s,WHITE,1);border(0,47,240,24);
+    s[0]=0;n=0;str_add(s,&n,"K1: ");str_add(s,&n,save_op==0?"LOAD":save_op==1?"SAVE":"SAVE AS");border(0,47,240,24);ui_k_option(0,47,240,s,WHITE);
     if(save_op==0){
-        textline(76,"K4 SELECT PROJECT",BLUE,1);
+        ui_k_option(0,75,240,"K4: SELECT PROJECT",BLUE);
         for(unsigned j=0;j<ST_ROWS;j++){
             s[0]=0;n=0;if(j<folders.count){str_add(s,&n,j==folders.selected?"+ ":"  ");name_add(s,&n,folders.row[j].name,22);}
             else if(!j)str_add(s,&n,"NO PROJECTS");
-            textline_bg(90+j*13,s,WHITE,j==folders.selected&&j<folders.count?BG:0,1);
+            text_region(6,90+j*13,228,s,WHITE,j==folders.selected&&j<folders.count?BG:0,1,0);
         }
     }else if(save_op==2){
-        textline(85,"K2 POSITION   K3 CHARACTER",WHITE,1);
-        s[0]=0;n=0;name_add(s,&n,new_name,8);textline(113,s,GREEN,2);
-        s[0]=0;n=0;while(n<save_char)s[n++]=' ';s[n++]='^';s[n]=0;textline(132,s,BLUE,2);
-        textline(90+65,"A-Z 0-9 _ - SPACE",BLUE,1);
+        ui_k_option(0,75,240,"K2: POSITION | K3: CHARACTER",WHITE);
+        s[0]=0;n=0;name_add(s,&n,new_name,8);text_region(6,113,228,s,GREEN,0,2,0);
+        s[0]=0;n=0;while(n<save_char)s[n++]=' ';s[n++]='^';s[n]=0;text_region(6,132,228,s,BLUE,0,2,0);
+        text_region(6,155,228,"A-Z 0-9 _ - SPACE",BLUE,0,1,0);
     }else{
-        textline(90,project_name[0]?"UPDATE CURRENT PROJECT":"NO CURRENT PROJECT",WHITE,1);
-        textline(106,"UNCHANGED WAVS REUSED",BLUE,1);
+        text_region(6,90,228,project_name[0]?"UPDATE CURRENT PROJECT":"NO CURRENT PROJECT",WHITE,0,1,0);
+        text_region(6,106,228,"UNCHANGED WAVS REUSED",BLUE,0,1,0);
     }
     if(!save_done)textline(207,save_confirm?"PLAY CONFIRM  HOME CANCEL":"PLAY SELECT   HOME EXIT",WHITE,1);
 }
@@ -529,12 +529,12 @@ static void ui_draw(void){
         for(unsigned k=0;k<4;k++){
             s[0]=0;n=0;str_add(s,&n,k==0?"K1 MODE: ":k==1?"K2 MIDI CH: ":k==2?"K3 TRACK: ":"K4 TRIGGER: ");
             if(k==0)str_add(s,&n,mode_name(t->mode));else if(k==1)num_add(s,&n,t->channel+1);else if(k==2)str_add(s,&n,t->enabled?"ON":"OFF");else str_add(s,&n,t->mode==ST_MAP?"ONE SHOT":t->gate?"GATE":"ONE SHOT");
-            border(0,50+30*k,240,24);text_region(8,58+30*k,224,s,WHITE,0,1,0);
+            border(0,50+30*k,240,24);ui_k_option(0,50+30*k,240,s,WHITE);
         }
         textline(184,"PRESETS: TRACK  OCT+: ASSIGN",WHITE,1);
         textline(204,"SEL: BROWSER  HOME: PERFORMANCE",WHITE,1);
     }else{
-        textline(31,"HOME  PRESETS: TRACK",BLUE,1);
+        textline(31,"HOME | PRESETS: TRACK",BLUE,1);
         for(unsigned i=0;i<PV_TRACKS;i++){
             const st_track *t=&tracks[i];char s[40]={0};unsigned n=0;
             str_add(s,&n,i==active_slot?"+ ":"  ");num_add(s,&n,i+1);str_add(s,&n," ");str_add(s,&n,mode_name(t->mode));str_add(s,&n," CH:");num_add(s,&n,t->channel+1);str_add(s,&n,t->enabled?" ON":" OFF");
@@ -542,7 +542,7 @@ static void ui_draw(void){
             else str_add(s,&n,t->mode==ST_CLASSIC?(t->classic.cluster?" WAV":" EMPTY"):(t->instrument?" BANK":" EMPTY"));
             textline(51+23*i,s,i==active_slot?WHITE:BLUE,1);
         }
-        textline(193,"ENV ASSIGN  SEL BROWSE  SAVE",WHITE,1);textline(207,"PLAY: ARM / STOP",WHITE,1);
+        textline(193,"ENV: ASSIGN | SEL: BROWSE",WHITE,1);textline(207,"SAVE: PROJECTS | PLAY: ARM / STOP",WHITE,1);
     }
     if(screen==SAVE&&save_done){
         /* The completed bar is invalidated by the explicit bottom clear

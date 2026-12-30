@@ -24,10 +24,10 @@ static void lcd_blit(unsigned x,unsigned y,unsigned w,unsigned h,const uint16_t 
 static void reset_counts(void){transfers=area=0;}
 static void save_name(const char *name,const char *cursor){
     textline(31,"SAVE CURRENT: UNSAVED",0x5e9f,1);
-    textline(54,"K1: SAVE AS",0xffff,1);ui_border(0,47,240,24,0x5e9f);
-    textline(85,"K2 POSITION   K3 CHARACTER",0xffff,1);
-    textline(113,name,0x07e0,2);textline(132,cursor,0x5e9f,2);
-    textline(155,"A-Z 0-9 _ - SPACE",0x5e9f,1);
+    ui_border(0,47,240,24,0x5e9f);ui_k_option(0,47,240,"K1: SAVE AS",0xffff);
+    ui_k_option(0,75,240,"K2: POSITION | K3: CHARACTER",0xffff);
+    text_region(6,113,228,name,0x07e0,0,2,0);text_region(6,132,228,cursor,0x5e9f,0,2,0);
+    text_region(6,155,228,"A-Z 0-9 _ - SPACE",0x5e9f,0,1,0);
     textline(207,"PLAY SELECT   HOME EXIT",0xffff,1);textline(226,"READY",0xffff,1);
 }
 int main(void){
@@ -36,15 +36,15 @@ int main(void){
     save_name("PROJECT1","^");
     reset_counts();save_name("PROJECT1","^");assert(!transfers);
     /* K2: old and new caret only, two 12x16 cells. */
-    reset_counts();save_name("PROJECT1","  ^");assert(area==2*12*16&&min_y==132&&max_y==148&&min_x==0&&max_x==36);
+    reset_counts();save_name("PROJECT1","  ^");assert(area==2*12*16&&min_y==132&&max_y==148&&min_x==6&&max_x==42);
     /* K3: a single name character, title/frame/cursor unchanged. */
-    reset_counts();save_name("PRQJECT1","  ^");assert(area==12*16&&min_y==113&&max_y==129&&min_x==24&&max_x==36);
-    reset_counts();save_name("PRQJECT","  ^");assert(area==12*16&&min_x==84&&max_x==96);
-    for(unsigned j=113;j<129;j++)for(unsigned i=84;i<96;i++)assert(fb[j][i]==0);
+    reset_counts();save_name("PRQJECT1","  ^");assert(area==12*16&&min_y==113&&max_y==129&&min_x==30&&max_x==42);
+    reset_counts();save_name("PRQJECT","  ^");assert(area==12*16&&min_x==90&&max_x==102);
+    for(unsigned j=113;j<129;j++)for(unsigned i=90;i<102;i++)assert(fb[j][i]==0);
     /* K1: bordered operation label is patched, not its frame. */
-    reset_counts();textline(54,"K1: LOAD",0xffff,1);ui_border(0,47,240,24,0x5e9f);
-    assert(area<240*8&&min_y==54&&max_y==62);
-    assert(fb[54][0]==pixel_swap(0x5e9f)&&fb[54][239]==pixel_swap(0x5e9f));
+    reset_counts();ui_k_option(0,47,240,"K1: LOAD",0xffff);ui_border(0,47,240,24,0x5e9f);
+    assert(area<240*8&&min_y==53&&max_y==61);
+    assert(fb[53][0]==pixel_swap(0x5e9f)&&fb[53][239]==pixel_swap(0x5e9f));
     /* LOAD K4: old and newly highlighted row only. */
     ui_clear(75,131);
     for(unsigned j=0;j<8;j++)textline_bg(90+j*13,"PROJECT",0xffff,j==0?0x2124:0,1);
@@ -87,6 +87,11 @@ int main(void){
     text_region(1,61,71,"STREAMER",0xffff,0,1,1);
     left=73;right=0;for(unsigned j=61;j<69;j++)for(unsigned i=1;i<72;i++)if(fb[j][i]==0xffff){if(i<left)left=i;if(i>right)right=i;}
     assert(left+right>=70&&left+right<=74);
+    /* Every K label uses the same six-pixel padding; the separator has a real glyph. */
+    ui_cache_reset();ui_clear(0,240);reset_counts();
+    ui_k_option(0,47,240,"K1: SAVE AS",0xffff);
+    assert(min_x==6&&min_y==53&&max_x==234&&max_y==61);
+    assert(glyph('|')!=glyph('?')&&font[glyph('|')][0]==4);
     puts("display dirty glyphs, cursor, name, list row, retained borders and invalidation PASS");
     return 0;
 }
