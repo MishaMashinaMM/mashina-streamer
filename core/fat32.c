@@ -392,3 +392,104 @@ fail:
     if(head&&!v->write_failed&&free_chain(v,head))return -1;
     return -1;
 }
+
+/* Exclusive recording extent: reserve a contiguous run before capture so
+   audio-time writes never need FAT allocation or directory traversal.
+   Reuse the checked writer (including physical sector readback). No existing
+   file is modified or published until the final header is written and synced. */
+static int record_extent(mf_volume *v,uint32_t first,uint32_t count,unsigned reserve){
+    for(uint32_t c=first,left=count;left;){
+        uint32_t n=128u-c%128u;if(n>left)n=left;
+        uint32_t lba=v->fat_lba+c/128u;uint8_t b[512];
+        if(sector(v,lba,1))return write_bad(v);
+        memcpy(b,v->fat,512);
+        if(v->mirrored&&v->copies==2){
+            if(sector(v,v->fat_base+v->fat_sectors+c/128u,1)||memcmp(b,v->fat,512))return write_bad(v);
+        }
+        for(uint32_t i=0;i<n;i++){
+            uint8_t *p=b+4u*((c+i)%128u);
+            uint32_t old=le32(p),expected=left-i==1u?0x0fffffffu:c+i+1u;
+            if((old&0x0fffffffu)!=(reserve?0u:expected))return write_bad(v);
+            put32(p,(old&0xf0000000u)|(reserve?expected:0u));
+        }
+        if(write_block(v,lba,b))return -1;
+        if(v->mirrored&&v->copies==2&&write_block(v,v->fat_base+v->fat_sectors+c/128u,b))return -1;
+        c+=n;left-=n;
+    }
+    return 0;
+}
+static int record_find_extent(mf_volume *v,uint32_t need,uint32_t *first){
+    uint32_t run=0;
+    for(uint32_t c=2;c<=v->max_cluster;c++){
+        if(sector(v,v->fat_lba+c/128u,1))return write_bad(v);
+        if(le32(v->fat+4u*(c%128u))&0x0fffffffu)run=0;
+        else if(++run==need){*first=c+1u-need;return 0;}
+    }
+    return -2; /* insufficient contiguous free space, no extent changes */
+}
+static int record_unique(mf_volume *v,uint32_t parent,const char *name){
+    mf_entry e;
+    return mf_find_file(v,parent,name,&e)==0&&mf_find_dir(v,parent,name,&e)==0;
+}
+int mf_record_open(mf_volume *v,mf_record *r,uint32_t parent,const char *name,uint32_t rate,uint32_t max_pcm){
+    if(!v||!r||!name||!v->writing||v->write_failed||!cluster_ok(v,parent)||!legal_name(name)||
+       (rate!=11025&&rate!=22050&&rate!=44100)||!max_pcm||(max_pcm&1u)||max_pcm>UINT32_MAX-44u||
+       !record_unique(v,parent,name))return -1;
+    unsigned name_len=0;while(name[name_len])name_len++;if(name_len>=sizeof r->name)return -1;
+    uint32_t size=max_pcm+44u,cs=v->spc*512u,need=size/cs+!!(size%cs),first;
+    if(need>v->max_cluster-1u)return -2;
+    int rc=record_find_extent(v,need,&first);if(rc)return rc;
+    if(record_extent(v,first,need,1)||flush(v))return -1;
+    memset(r,0,sizeof *r);r->v=v;r->parent=parent;r->first=first;r->reserved=need;r->limit=max_pcm;r->rate=rate;
+    memcpy(r->name,name,name_len+1u);r->size=44u;return 0;
+}
+int mf_record_append(mf_record *r,const uint8_t *pcm,uint32_t n){
+    if(!r||!r->v||!r->v->writing||r->v->write_failed||(!pcm&&n)||(n&1u)||n>r->limit-(r->size-44u))return -1;
+    while(n){
+        uint32_t at=r->size%512u,k=512u-at;if(k>n)k=n;
+        memcpy(r->sector+at,pcm,k);r->size+=k;pcm+=k;n-=k;
+        if(!(r->size%512u)){
+            if(write_block(r->v,data_lba(r->v,r->first)+r->size/512u-1u,r->sector))return -1;
+        }
+    }
+    return 0;
+}
+int mf_record_abort(mf_record *r){
+    if(!r||!r->v)return -1;
+    mf_volume *v=r->v;r->v=0;
+    if(v->write_failed||!v->writing)return -1;
+    return record_extent(v,r->first,r->reserved,0)||flush(v)?-1:0;
+}
+static void recording_header(uint8_t *b,uint32_t size,uint32_t rate){
+    memcpy(b,"RIFF",4);put32(b+4,size-8u);memcpy(b+8,"WAVEfmt ",8);put32(b+16,16);
+    put16(b+20,1);put16(b+22,1);put32(b+24,rate);put32(b+28,2u*rate);
+    put16(b+32,2);put16(b+34,16);memcpy(b+36,"data",4);put32(b+40,size-44u);
+}
+int mf_record_finish(mf_record *r,mf_entry *out){
+    if(!r||!r->v||!out)return -1;
+    mf_volume *v=r->v;
+    if(!v->writing||v->write_failed||r->size<=44u||!record_unique(v,r->parent,r->name))return -1;
+    uint32_t lba=data_lba(v,r->first),at=r->size%512u;
+    if(at){
+        memset(r->sector+at,0,512u-at);
+        if(r->size<512u)recording_header(r->sector,r->size,r->rate);
+        if(write_block(v,lba+r->size/512u,r->sector))return -1;
+    }
+    if(r->size>=512u){
+        if(sector(v,lba,0))return write_bad(v);
+        memcpy(r->sector,v->data,512);recording_header(r->sector,r->size,r->rate);
+        if(write_block(v,lba,r->sector))return -1;
+    }
+    uint32_t cs=v->spc*512u,used=r->size/cs+!!(r->size%cs);
+    if(used<r->reserved){
+        if(fat_set(v,r->first+used-1u,0x0fffffffu)||
+           record_extent(v,r->first+used,r->reserved-used,0))return -1;
+        r->reserved=used;
+    }
+    if(flush(v))return -1;
+    /* From publication onward do not free the chain on error: an entry
+       may already exist even if a readback or sync failed. */
+    r->v=0;
+    if(append_entry(v,r->parent,r->name,32,r->first,r->size))return write_bad(v);
+    return mf_find_file(v,r->parent,r->name,out)==1?0:write_bad(v);
+}

@@ -1,6 +1,6 @@
 # External USB audio recording — feasibility investigation
 
-Status: research only, no recorder, hub driver, audio capture or FAT writer changes.
+Status: direct-to-USB recorder development approved. Native-tested incremental FAT/WAV writer and filename allocation implemented; no USB capture transport or user-facing recorder yet.
 
 ## Evidence
 - [SUM-1 design](https://github.com/grownseed/sum-1/blob/main/docs/DESIGN.md):
@@ -18,8 +18,8 @@ Status: research only, no recorder, hub driver, audio capture or FAT writer chan
   up to one second per packet, so a concurrent audio ISR cannot safely seize
   global FADDR/INDEX or requests while BOT is in progress.
 - STREAMER `core/fat32.c:mf_put`: known-length copy/publish API with existing
-  explicit write, readback/sync and dirty-volume checks. No incremental unknown
-  length WAV writer exists. Current application RAM limit is 96 KiB; v0.5.0
+  explicit write, readback/sync and dirty-volume checks. Previously no incremental unknown
+  length WAV writer existed; the new recorder API below provides this. Current application RAM limit is 96 KiB; v0.5.0
   target reports 80 B data + 97460 B BSS, only 764 B remaining.
 
 ## Proposed topology and constraints
@@ -34,31 +34,54 @@ reliable recording: deadline-bound 1 ms audio and variable storage latency
 must coexist. Native audio may be 48 kHz; convert to one supported WAV rate
 (11025/22050/44100), with proper anti-aliasing, channel selection/downmix.
 
-## Gated future milestones (requires approval)
-1. Read-only combined hub enumeration: independent addresses, configurations,
-   endpoints, transfer toggles and DMA buffers; verify both devices on same hub.
-   Direct stick support must remain intact. No FAT writes or flash changes.
-2. One UAC1 input at 16/22/44.1/48 kHz as exposed by device; capture to RAM and
-   meter input without audio playback, measure missing packets, frame timing, and format. Schedule
-   audio at SOF and serialize SIE ownership. Test actual storage reads between
-   audio transactions. Do not simply run the current blocking BOT loop and
-   SUM-1 ISR on the same registers. Compare endpoint/DMA behavior.
-3. Record-only mode: suspend all playback, preview, MIDI note triggers and audio monitoring and repurpose the existing 60 KiB
-   audio arena as PCM ring; 60 KiB is about 0.70 s at 44.1k mono, 1.39 s
-   at 22.05k or 2.79 s at 11.025k, before ring bookkeeping. Use bounded
-   asynchronous BOT command states, audio priority, and checked write
-   latency/overrun accounting. Test actual capture + storage writes with
-   a discardable backed-up stick. Keep existing firmware flash boundaries.
-4. Once timing proven, add incremental safe file creation under a dedicated
-   STREAMER/SAMPLES/RECORDED folder. Preallocate bounded capacity or use
-   a journal/temporary unpublished chain; on STOP flush complete sectors,
-   finalize RIFF/PCM header and actual length, sync, then publish a new WAV.
-   Never overwrite existing samples; write failures must fail closed without
-   advertising a complete file. Reuse tested FAT bounds, dirty-volume checks
-   and readback where possible. Reload through current SEL/ENV browser.
-5. After STOP and safe publication, resume normal sampler operation and make
-   the file available in SEL/ENV. Simultaneous playback/capture is explicitly
-   out of scope. No claims of physical viability until actual tests pass.
+## Approved product workflow
+- REC opens the recording screen. K1 selects 11025/22050/44100 Hz, K2 adjusts
+  recording gain (independent of physical MASTER). USB AUDIO and MONO are
+  fixed labels, not controls. K3/K4 unassigned. Footer REC: START / STOP.
+  Use retained field-local updates, level meter, elapsed duration and status.
+- Exclusive mode disables MIDI playback, audition and monitoring during
+  capture; resume normal playback readiness automatically once stopped and
+  storage is safe. Only RAM transfer buffering, no RAM-only recorder.
+- New files go to STREAMER/SAMPLES/RECORDINGS/rec001.wav, increment from
+  the highest existing matching number (case-insensitive), not first gap.
+  Digits expand after 999; fail rather than wrap at 99999. No overwrite.
+  Normal SEL/ENV access after a successful save.
+
+## Implemented storage foundation
+- `core/record.c`: destination folder creation and sequential name discovery.
+- `mf_record_open/append/finish/abort` in `core/fat32.c`: reserve a contiguous
+  bounded FAT extent before capture (capacity supplied by eventual recorder
+  controller; no final recording length chosen yet). Incremental PCM16 mono
+  sector writes use existing checked write and readback. File stays unpublished
+  until STOP finalizes its WAV header/size, releases unused extent and syncs.
+  Abort frees an unpublished intact chain; media failure leaves dirty-volume
+  protection active and may orphan clusters. Contiguous reservation can fail
+  on fragmented media. No guarantee of power-loss recovery or real-time
+  transport performance. Native tests exercise this against a mock FAT device.
+- Direct-to-disk writer is not called by production UI yet. No new resident
+  recording buffer allocated in firmware; no target or FWSC build.
+
+## Remaining implementation milestones
+1. Implement combined hub enumeration: independent addresses, configurations,
+   endpoints, toggles and DMA buffers; direct stick support remains intact.
+   Parse UAC1 PCM capture formats and class-specific sample-rate controls.
+2. Implement a single foreground SIE owner with deadline-aware audio servicing
+   between completed MSC packets. Do not interrupt a pending USB transaction:
+   SUM-1 documents a wedge after aborting a NAK-pending bulk-IN. Existing
+   blocking storage polls cannot simply run alongside the SUM-1 capture ISR.
+   A resumable BOT packet state machine may be required. Measure audio misses,
+   storage latency/queue depth and transport errors. No simultaneous playback.
+3. Integrate capture directly with the writer. Reuse idle 60 KiB audio arena
+   as bounded PCM ring (~0.70 s at 44.1k mono before bookkeeping), downmix and
+   resample using proper anti-aliasing, gain and meter. Fail closed on ring
+   overrun or incomplete capture; no silently incomplete published WAV.
+   Choose a practical bounded reservation policy; report duration/space limit.
+4. Add production REC screen and retained meter/status, safely finalize and
+   resume performance. Native transport/state tests, strict target RAM and
+   flash audit, explicit FWSC approval, then physical tests using a backed-up
+   spare FAT32 stick and a verified powered hub/UAC1 mic/interface.
+5. Validate recordings in SEL/ENV, duration, gain and rates, sustained recording,
+   repeated start/stop, unplug/storage error behavior and direct-stick playback.
 
 No code from SUM-1 was copied. Its published design is reference evidence,
 not proof that the mixed MSC/UAC workload works with STREAMER.

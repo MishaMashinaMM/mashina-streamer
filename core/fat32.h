@@ -46,6 +46,18 @@ int mf_write_begin(mf_volume *v,mf_sector_fn write,int (*sync)(void *));
 int mf_write_end(mf_volume *v);
 int mf_mkdir(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
 int mf_put(mf_volume *v,uint32_t parent,const char *name,uint32_t size,mf_source_fn source,void *ctx,int replace,mf_entry *entry);
+/* Foreground exclusive direct-to-disk PCM16 writer: caller brackets with
+   mf_write_begin/end and supplies a bounded recording capacity. */
+typedef struct {
+    mf_volume *v;
+    uint32_t parent,first,reserved,limit,rate,size;
+    char name[13];
+    uint8_t sector[512];
+} mf_record;
+int mf_record_open(mf_volume *v,mf_record *r,uint32_t parent,const char *name,uint32_t rate,uint32_t max_pcm);
+int mf_record_append(mf_record *r,const uint8_t *pcm,uint32_t n);
+int mf_record_finish(mf_record *r,mf_entry *out);
+int mf_record_abort(mf_record *r);
 int mf_next_wav(mf_dir *d,mf_entry *entry);
 int mf_open(mf_volume *v,mf_file *f,const mf_entry *entry);
 /* Arbitrary forward offsets without reading skipped payload; backward seeks
