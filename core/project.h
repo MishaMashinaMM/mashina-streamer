@@ -11,7 +11,9 @@ typedef struct {
     uint8_t bytes[SP_LIMIT];
     st_track staged[PV_TRACKS];
 } sp_work;
-typedef void (*sp_progress)(void *,unsigned);
+enum {SP_SCANNING,SP_COPYING,SP_FINALIZING,SP_COMPLETE};
+/* Percentage reflects logical WAV bytes copied/compared/reused, not elapsed time. */
+typedef void (*sp_progress)(void *,unsigned phase,unsigned percent);
 int sp_name_ok(const char *name);
 int sp_load(mf_volume *v,const st_catalog *library,const char *name,sp_work *w,st_track *tracks,st_catalog *active);
 int sp_save(mf_volume *v,st_catalog *catalog,const char *name,int replace,sp_work *w,st_track *tracks,mf_sector_fn write,int (*sync)(void *),sp_progress progress,void *ctx);

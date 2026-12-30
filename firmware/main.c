@@ -69,7 +69,7 @@ static unsigned knobs_were_scanned;
 static unsigned dirty=1,pending_stop,play_events,button_events;
 static unsigned raw_prev,stable;
 static uint32_t scan_at,stop_at,screen_at,media_at;
-static unsigned save_op,save_char,save_confirm;
+static unsigned save_op,save_char,save_confirm,save_done;
 static char project_name[9],new_name[9]="PROJECT1";
 static const char *status="CONNECT FAT32 USB";
 static volatile uint32_t boot_pending __attribute__((section(".noinit")));
@@ -197,7 +197,7 @@ static void reset_tracks(void){
 static void disconnect(const char *why){
     close_gate();playing=buffering=pending_stop=mounted=preview=0;player.mask=0;
     memset(&catalog,0,sizeof catalog);memset(&folders,0,sizeof folders);memset(&files,0,sizeof files);
-    reset_tracks();project_name[0]=0;save_confirm=0;fm1_usb_host_off();status=why;dirty=1;
+    reset_tracks();project_name[0]=0;save_confirm=0;if(save_done){save_done=0;lcd_fill(0,186,240,54,0);lcd_sync();}fm1_usb_host_off();status=why;dirty=1;
 }
 static void mount_usb(void){
     disconnect("MOUNTING USB");sie_fault=0;probe_status(status);
@@ -259,8 +259,11 @@ static void save_assignment(void){
     if(t->mode==ST_MULTI)t->instrument=folder?folder->cluster:0;
     else *current_ref()=st_reference(category,folder?folder->cluster:0,file);
 }
+static void dismiss_save_result(void){
+    if(save_done){save_done=0;lcd_fill(0,186,240,54,0);lcd_sync();dirty=1;}
+}
 static int enter_screen(unsigned s){
-    screen=s;dirty=1;
+    dismiss_save_result();screen=s;dirty=1;
     if(!mounted)mount_usb();
     if(!mounted)return 0;
     if(screen==SEL){unsigned c=1;while(c<3&&!catalog.category[c])c++;return open_category(c);}
@@ -283,6 +286,7 @@ static unsigned cycle_category(unsigned c,int delta,unsigned is_sel,unsigned mul
     return n?allowed[clamped(at,delta,n-1)]:c;
 }
 static int save_knobs(const int32_t k[5]){
+    if(k[0]||k[1]||k[2]||k[3])dismiss_save_result();
     if(k[0]){save_op=clamped(save_op,k[0],2);save_confirm=0;dirty=1;}
     if(save_op==0&&k[3]){if(st_list_move(&vol,&folders,k[3]))return -1;save_confirm=0;dirty=1;}
     if(save_op==2){
@@ -347,13 +351,38 @@ static void prepare_failed(unsigned lane,int rc){
     status=pending_stop?"STOPPED":rc==-2?"INSTRUMENT RAM LIMIT":rc==-3?"DUPLICATE MIDI NOTE":rc==-4?"NO ASSIGNED WAVS":"INVALID WAV OR FOLDER";
     pending_stop=0;dirty=1;
 }
-static void project_progress(void *ctx,unsigned copied){
-    (void)ctx;char s[32]="COPYING WAVS: ";unsigned n=14;char digits[10];unsigned j=0;
-    do{digits[j++]=(char)('0'+copied%10);copied/=10;}while(copied);
-    while(j)s[n++]=digits[--j];
-    s[n]=0;probe_status(s);fm1_wdt_feed();
+/* Draw just the bottom region; leave the project name and menu untouched.
+   Percent text is centered above a fixed, visibly bordered 224px bar. */
+static void project_progress(void *ctx,unsigned phase,unsigned percent){
+    static unsigned last_phase=UINT32_MAX,last_percent=UINT32_MAX;
+    if(ctx){last_phase=last_percent=UINT32_MAX;}
+    if(phase==SP_SCANNING||last_phase==UINT32_MAX){
+        lcd_fill(0,186,240,54,0);lcd_sync();
+        lcd_fill(8,214,224,1,WHITE);lcd_fill(8,231,224,1,WHITE);
+        lcd_fill(8,214,1,18,WHITE);lcd_fill(231,214,1,18,WHITE);lcd_sync();
+        last_percent=UINT32_MAX;
+    }
+    if(last_phase!=phase||phase==SP_SCANNING){
+        textline(189,phase==SP_SCANNING?"          SCANNING SAMPLES":phase==SP_COPYING?"          SAVING SAMPLES":phase==SP_FINALIZING?"          FINALIZING PROJECT":"          PROJECT SAVED",WHITE,1);
+        last_phase=phase;
+    }
+    if(last_percent!=percent){
+        char s[40]={0};unsigned n=0;char digits[3];
+        unsigned x=percent;do{digits[n++]=(char)('0'+x%10u);x/=10u;}while(x&&n<3);
+        unsigned at=(40u-n-1u)/2u;for(unsigned i=0;i<at;i++)s[i]=' ';
+        while(n)s[at++]=digits[--n];
+        s[at++]='%';s[at]=0;
+        textline(202,s,WHITE,1);
+        unsigned fill=222u*percent/100u;
+        if(last_percent==UINT32_MAX)lcd_fill(9,215,222,16,BG);
+        unsigned before=last_percent==UINT32_MAX?0:222u*last_percent/100u;
+        if(fill>before)lcd_fill(9+before,215,fill-before,16,GREEN);
+        lcd_sync();last_percent=percent;
+    }
+    fm1_wdt_feed();
 }
 static void project_action(void){
+    dismiss_save_result();
     if(!mounted){mount_usb();if(mounted)enter_screen(SAVE);return;}
     char name[9];memset(name,0,sizeof name);
     if(save_op==0){
@@ -371,14 +400,15 @@ static void project_action(void){
     vol.errors=0;
     int rc=save_op==0?sp_load(&vol,&catalog,name,&arena.project,tracks,&catalog):
         sp_save(&vol,&catalog,name,save_op==1,&arena.project,tracks,write_sector,sync_usb,project_progress,0);
+    if(save_op!=0){lcd_fill(0,186,240,54,0);lcd_sync();}
     if(!rc){
         memcpy(project_name,name,9);
         status=save_op==0?"PROJECT LOADED":"PROJECT SAVED";
-        save_op=1;
+        save_done=save_op!=0;save_op=1;
     }else status=vol.write_failed?"USB WRITE ERROR - REPAIR ON PC":rc==-2?"NAME/FILE CONFLICT - SAVE AS":"PROJECT FAILED";
     /* No retries after failed media writes; retain in-RAM state. */
-    if(vol.write_failed||sie_fault){status="USB ERROR - CHECK STICK ON PC";}
-    if(!vol.write_failed&&!sie_fault&&st_list_open(&vol,&folders,catalog.category[ST_PROJECTS],1))status="PROJECT LIST ERROR";
+    if(vol.write_failed||sie_fault){save_done=0;status="USB ERROR - CHECK STICK ON PC";}
+    if(!vol.write_failed&&!sie_fault&&st_list_open(&vol,&folders,catalog.category[ST_PROJECTS],1)){save_done=0;status="PROJECT LIST ERROR";}
     play_events=button_events=0;
     uint32_t ie=fm1_icfg();fm1_irq_off();for(unsigned i=0;i<5;i++)knob_steps[i]=0;fm1_icfg_set(ie);fm1_irq_on();
     dirty=1;
@@ -500,7 +530,7 @@ static void ui_draw(void){
         }
         textline(193,"ENV ASSIGN  SEL BROWSE  SAVE",WHITE,1);textline(207,"PLAY: ARM / STOP",WHITE,1);
     }
-    ui_status();
+    if(screen==SAVE&&save_done)project_progress(&save_done,SP_COMPLETE,100);else ui_status();
 }
 static void fm1_fault(const fm1_crash_t *c){
     (void)c;fm1_audio_stop();fm1_usb_host_off();fm1_enter_uboot();

@@ -9,7 +9,7 @@ connected during saves. Read-only v0.1 playback already passed physical tests.
    CLASSIC and MULTI tracks and different MIDI channels; include one disabled
    track. Play them, then stop.
 2. SAVE button: K1 SAVE AS, K2 character position, K3 character. Name the project
-   e.g. PUNKY01. PLAY twice to confirm. Wait for PROJECT SAVED.
+   e.g. PUNKY01. PLAY twice to confirm. Watch the bordered progress bar and percentage advance even within a large WAV, then FINALIZING PROJECT and PROJECT SAVED.
 3. HOME PLAY: verify the saved state sounds the same. In ENV, project-owned
    sample categories appear as PRJ INSTRUMENTS / PRJ SAMPLES. Edit a channel or
    assignment, stop if playing, SAVE > SAVE > PLAY twice.

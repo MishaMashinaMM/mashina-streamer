@@ -13,6 +13,17 @@ static mf_volume v;
 static sp_work w;
 static st_track tracks[PV_TRACKS],loaded[PV_TRACKS];
 static unsigned writes,fail_at;
+typedef struct {unsigned phase,percent,events,intermediate,complete;} progress_log;
+static void progress(void *ctx,unsigned phase,unsigned percent){
+    progress_log *p=ctx;
+    assert(phase<=SP_COMPLETE&&percent<=100);
+    if(!p->events){assert(phase==SP_SCANNING&&percent==0);}
+    else{assert(phase>=p->phase&&percent>=p->percent);}
+    if(phase==SP_COPYING){assert(percent<100);if(percent>0&&percent<99)p->intermediate++;}
+    if(phase==SP_FINALIZING)assert(percent==99);
+    if(phase==SP_COMPLETE){assert(p->phase==SP_FINALIZING&&percent==100);p->complete++;}
+    p->phase=phase;p->percent=percent;p->events++;
+}
 static uint32_t seed;
 static uint32_t r32(const uint8_t *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static void le(uint8_t *p,uint32_t x,unsigned n){while(n--){*p++=(uint8_t)x;x>>=8;}}
@@ -38,18 +49,21 @@ int main(void){
     assert(!mf_mkdir(&v,root.cluster,"SAMPLES",&sam));
     assert(!mf_mkdir(&v,ins.cluster,"Old Grand Piano",&piano));
     assert(!mf_mkdir(&v,sam.cluster,"POSTY1",&drums));
-    make_file(piano.cluster,"piano036.wav",1523,11,&a);
+    make_file(piano.cluster,"piano036.wav",130000,11,&a);
     make_file(piano.cluster,"piano037.wav",3001,12,&b);
     make_file(drums.cluster,"my kick long.wav",1701,23,&c);
     for(unsigned i=0;i<24;i++){char n[13];snprintf(n,sizeof n,"S%07u.WAV",i);make_file(drums.cluster,n,60,i,&e);}
     assert(!mf_write_end(&v));identical_fats();assert(r32(image[1]+488)==UINT32_MAX&&r32(image[7]+492)==UINT32_MAX);
     st_catalog cat;assert(st_mount(&v,&cat)==1);
+    static st_track empty[PV_TRACKS];st_catalog blank=cat;progress_log log={0};
+    assert(!sp_save(&v,&blank,"EMPTY",0,&w,empty,wr,sync_cb,progress,&log)&&log.complete==1&&!log.intermediate);
+    memset(&log,0,sizeof log);
     tracks[0].enabled=1;tracks[0].channel=4;tracks[0].note=36;
     for(unsigned i=0;i<128;i++)tracks[0].map[i]=st_reference(2,drums.cluster,&c);
     tracks[0].classic=st_reference(1,piano.cluster,&b);
     tracks[1].mode=ST_CLASSIC;tracks[1].root=60;tracks[1].classic=st_reference(1,piano.cluster,&a);
     tracks[2].mode=ST_MULTI;tracks[2].instrument=piano.cluster;tracks[2].enabled=1;
-    assert(!sp_save(&v,&cat,"PUNKY01",0,&w,tracks,wr,sync_cb,0,0));identical_fats();
+    assert(!sp_save(&v,&cat,"PUNKY01",0,&w,tracks,wr,sync_cb,progress,&log));assert(log.complete==1&&log.intermediate>=3);identical_fats();
     mf_entry project,folder,sample,prjcat;
     assert(mf_find_dir(&v,cat.category[3],"PUNKY01",&project)==1);
     assert(mf_find_file(&v,project.cluster,"PUNKY01.MSP",&e)==1);assert(image[DATA+e.cluster-2][8]==0);
@@ -67,7 +81,7 @@ int main(void){
     assert(mf_find_dir(&v,active.category[4],"Old Grand Piano",&folder)==1);
     assert(mf_find_file(&v,folder.cluster,"piano037.wav",&e)==1&&e.size==b.size);
     /* SAVE keeps original data and updates state; SAVE AS copies project assets. */
-    tracks[0].channel=9;assert(!sp_save(&v,&cat,"PUNKY01",1,&w,tracks,wr,sync_cb,0,0));
+    tracks[0].channel=9;memset(&log,0,sizeof log);assert(!sp_save(&v,&cat,"PUNKY01",1,&w,tracks,wr,sync_cb,progress,&log)&&log.complete==1);
     assert(tracks[0].map[0].cluster==sample.cluster);
     assert(!sp_save(&v,&cat,"PUNKY02",0,&w,tracks,wr,sync_cb,0,0));
     assert(tracks[0].map[0].cluster!=sample.cluster);
@@ -91,10 +105,10 @@ int main(void){
     assert(sp_load(&v,&fresh,"PUNKY02",&w,loaded,&active)<0&&loaded[0].channel==9);
     image[DATA+e.cluster-2][0]^=1;
     /* A new write failure leaves the previous project readable and blocks writes. */
-    fail_at=writes+8;
-    assert(sp_save(&v,&cat,"PUNKY03",0,&w,tracks,wr,sync_cb,0,0)<0&&v.write_failed);
+    fail_at=writes+8;memset(&log,0,sizeof log);
+    assert(sp_save(&v,&cat,"PUNKY03",0,&w,tracks,wr,sync_cb,progress,&log)<0&&v.write_failed&&!log.complete);
     assert(!sp_load(&v,&fresh,"PUNKY01",&w,loaded,&active));
     assert(mf_write_begin(&v,wr,sync_cb)<0);
-    free(image);puts("project SAVE/LOAD/SAVE AS, LFN, deduplication, mirrored FAT, conflict, CRC and failure PASS");
+    free(image);puts("project SAVE/LOAD/SAVE AS, LFN, deduplication, mirrored FAT, conflict, CRC, progress and failure PASS");
     return 0;
 }

@@ -73,7 +73,10 @@ Stop playback, then press SAVE. K1 chooses LOAD, SAVE or SAVE AS. LOAD uses K4 t
 select a project folder. SAVE updates the current project. SAVE AS uses K2 to
 select one of eight positions and K3 to choose a character (A–Z, digits, underscore,
 hyphen; trailing spaces shorten the name). PLAY selects, PLAY again confirms.
-HOME exits. The current project name is shown on the SAVE page; assignments
+HOME exits. While saving, the bottom bar shows the percentage of sample bytes
+copied, compared or reused. Scanning and finalizing are labeled separately;
+100% is reached only after the project is saved, synchronized and reloaded.
+The current project name is shown on the SAVE page; assignments
 remain live after loading or saving. Reboot is not needed.
 
 Each project is a directory under STREAMER/PROJECTS with its same-named MSP
