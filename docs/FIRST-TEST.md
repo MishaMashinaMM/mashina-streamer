@@ -1,4 +1,4 @@
-# MASHINA STREAMER v0.6.0 — hardware test
+# MASHINA STREAMER v0.8.0 — hardware test
 
 **Experimental candidate:** install only on a previously verified old-chip FM1
 using the current MASHINA LOADER, normal dry-run and same-device backup match.
@@ -38,7 +38,7 @@ New-chip hardware installation has not been verified. No OTA or raw flash tools.
    selects a row. Adjust K1 volume, K2 pan, K3 transpose and K4 delay on several
    tracks; check that only the affected values/selection rows redraw. MIDI automatically resumes after cache changes. Verify stereo pan at the audio out, transpose and gate
    cancellation of delayed notes. No manual arming. Test automatic resumption after audition and edits.
-8. FX: SELECT navigates DRIVE, DELAY, REVERB, CHORUS, CUTOFF, RESONANCE, BITCRUSH, DOWNSAMPLE and BPM. PRESETS selects track. Check distinct delay times/feedback on separate tracks; enable sync and change global BPM. REC is reserved for recording; it currently has no action.
+8. FX: SELECT navigates DRIVE, DELAY, REVERB, CHORUS, CUTOFF, RESONANCE, BITCRUSH, DOWNSAMPLE and BPM. PRESETS selects track. Check distinct delay times/feedback on separate tracks; enable sync and change global BPM. REC opens the exclusive USB audio recorder.
    Check strong crusher at 1 bit, downsample at 64x, all filter types, and wet/dry.
    While holding a dry streamed note, turn SELECT across all nine FX pages; shared grid/header must remain and U should stay unchanged if the workload is otherwise stable. M reports detected MIDI losses, not received bytes. Compare CC and local K1 bitcrush during gate playback.
    Check GLO EQ low/mid/high +/-15 dB and ON/OFF. Compare polyphony and DMA/underruns both dry and with effects active. PLAY panic clears effects tails.
@@ -48,8 +48,12 @@ New-chip hardware installation has not been verified. No OTA or raw flash tools.
    progress bar/percentage. Alter the mixer, then LOAD the saved project and
    verify all track values, FX, EQ, BPM, macros and assignments return, while HOME and MASTER remain
    independent. See PROJECT-TEST.md for portability. No forced reboot needed.
+   After loading the project, check that the panel LEDs remain steady in DIM and HIGH.
+12. Select a WAV in SEL or ENV, then open EDIT. K1/K2 adjust start/end, K3 zooms and K4 scrolls. Check the waveform and one-frame precision at maximum zoom. PLAY auditions only the selected region; SEL returns to browsing. This editor is read-only; no file or saved project is changed.
+13. With a backed-up spare FAT32 stick and USB audio input connected through a powered hub before mounting, use REC at 44.1, 22.05 and 11.025 kHz. Check the meter, REC start/stop, sequential recNNN.wav files, playback of the new recordings and automatic MIDI resumption. If capture fails, note the retained error, packet count and BOT phase/owner. No playback during recording. Larger RAM buffers do not establish sustained USB scheduling correctness.
+14. Compare playback polyphony and underruns with the previous verified version, including a large MULTI bank and all three sample rates. Review the attached TARGET-LAYOUT.txt for actual application and RAM usage.
    Both OCT at boot returns UBOOT. No device flash writes; USB writes are
-   restricted to explicit SAVE/SAVE AS under STREAMER/PROJECTS.
+   restricted to explicit project saves and new recordings under STREAMER/SAMPLES/RECORDINGS.
 
 Package licensing: reused GPL-3.0-only hardware code retains original attribution.
 Unmodified Apache-2.0 JieLi AC79 SDK uboot.boot, cfg_tool.bin, cfg/eq_cfg_hw.bin

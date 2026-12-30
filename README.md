@@ -1,6 +1,6 @@
 # MASHINA STREAMER
 
-Six-track FM1 USB-streaming sampler. v0.7.2 is the follow-up hardware-test candidate for exclusive direct-to-USB recording, adding checked four-sector writes, USB transaction pacing and retained storage-phase error reporting. v0.6.0 adds USB performance metrics and 64 MIDI CC macros on LFO, with nine FX pages, independent track effects and tempo-synced delay. Includes automatic MIDI readiness, global EQ, HOME device settings, GLO mixer/tuning, stereo output, selectable mix gain, self-contained USB projects and three simultaneous track modes.
+Six-track FM1 USB-streaming sampler. v0.8.0 combines exclusive direct-to-USB recording with checked four-sector writes, USB transaction pacing and retained storage-phase error reporting, improved panel LED timing, the EDIT waveform/trim audition screen, and expanded RAM and application flash budgets. v0.6.0 adds USB performance metrics and 64 MIDI CC macros on LFO, with nine FX pages, independent track effects and tempo-synced delay. Includes automatic MIDI readiness, global EQ, HOME device settings, GLO mixer/tuning, stereo output, selectable mix gain, self-contained USB projects and three simultaneous track modes.
 Derived from the MASHINA STREAM experimental engine; that repository remains separate.
 
 ## USB stick layout
@@ -117,7 +117,7 @@ GLO 1/4 shows the six tracks. GLO 2/4 shows all six tracks and their four mixer 
 
 ### Real-time processing (FX)
 All three modes support independent track effects. SELECT navigates nine pages,
-PRESETS selects track (BPM is global). LFO opens CC macros; REC opens the recording screen. For v0.7.2 hardware tests, connect a powered USB hub with a FAT32 stick and a class-compliant full-speed UAC1 audio input already attached before mounting. Use a backed-up spare stick. REC starts/stops exclusive recording, K1 selects 11.025/22.05/44.1 kHz, K2 adjusts input gain (0–200%). New PCM16 mono files are saved under STREAMER/SAMPLES/RECORDINGS with sequential recNNN.wav names. Playback pauses during capture and resumes after safe finalization. The initial reservation is up to 120 seconds (less on fragmented media). Hub compatibility and sustained capture/write timing remain physically unverified.
+PRESETS selects track (BPM is global). LFO opens CC macros; REC opens the recording screen. For v0.8.0 hardware tests, connect a powered USB hub with a FAT32 stick and a class-compliant full-speed UAC1 audio input already attached before mounting. Use a backed-up spare stick. REC starts/stops exclusive recording, K1 selects 11.025/22.05/44.1 kHz, K2 adjusts input gain (0–200%). New PCM16 mono files are saved under STREAMER/SAMPLES/RECORDINGS with sequential recNNN.wav names. Playback pauses during capture and resumes after safe finalization. The initial reservation is up to 120 seconds (less on fragmented media). Hub compatibility and sustained capture/write timing remain physically unverified.
 
 | Page | K1 | K2 | K3 | K4 |
 |---|---|---|---|---|
