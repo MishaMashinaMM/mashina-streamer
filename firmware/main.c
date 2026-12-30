@@ -14,6 +14,7 @@
 static void ui_stream_yield(void);
 #define UI_TRANSFER_YIELD() ui_stream_yield()
 #include "text.h"
+#include "record_ui.h"
 #include "mixer_ui.h"
 #include "keys.h"
 #include "encoder.h"
@@ -22,6 +23,8 @@ static void ui_stream_yield(void);
 #include "pitch.h"
 #include "browser.h"
 #include "project.h"
+#include "record.h"
+#include "record_link.h"
 #include "usb_perf.h"
 #include "midi.h"
 #include "fm1_uart.h"
@@ -46,9 +49,10 @@ _Static_assert(sizeof(st_track)*PV_TRACKS<=3u*PV_PAGE,"assignment budget");
 _Static_assert(sizeof(pv_memory)==15u*PV_PAGE,"audio arena budget");
 static st_list folders,files;
 static pv_player player;
-static union {pv_memory audio;sp_work project;} arena __attribute__((aligned(4)));
+static union {pv_memory audio;sp_work project;us_record_link recording;} arena __attribute__((aligned(4)));
 #define memory arena.audio
 _Static_assert(sizeof(sp_work)<=sizeof(pv_memory),"project workspace must reuse idle audio RAM");
+_Static_assert(sizeof(us_record_link)<=sizeof(pv_memory),"recording workspace must reuse idle audio RAM");
 static int32_t abuf[2u*HALF_WORDS] __attribute__((aligned(4)));
 static pv_output output_state;
 static fx_state effects;
@@ -91,6 +95,14 @@ static stream_master master;
 static uint32_t master_at;
 static volatile int32_t knob_steps[7];
 static unsigned dirty=1,pending_stop,play_events,button_events;
+static unsigned record_active,record_rate=2,record_gain=100,record_seconds,record_max,record_meter,record_meter_init;
+static uint32_t record_at;
+static const char *record_status="READY";
+static char record_name[13]="rec001.wav";
+static const uint32_t record_rates[]={11025,22050,44100};
+static int us_capture_pump(unsigned bulk);
+static void ui_draw(void);
+static void record_draw_live(void);
 /* Nonzero only during a normal foreground draw, never during storage IO. */
 static unsigned ui_refill_state;
 static unsigned raw_prev,stable;
@@ -116,6 +128,7 @@ static void close_gate(void){
    One regular refill opportunity per completed stripe; never in an IRQ or
    in probe/progress UI nested inside another USB operation. */
 static void ui_stream_yield(void){
+    if(record_active){(void)us_capture_pump(0);return;}
     if(ui_refill_state!=1u||!playing||buffering||pending_stop||!render_gate)return;
     ui_refill_state=0; /* Suppress nested status/probe yields during the USB transaction. */
     if(pv_service(&player)<0){ui_refill_state=2;close_gate();}
@@ -243,7 +256,7 @@ static void key_service(void){
     raw_prev=raw;
 }
 static int usb_cancel_requested(void){
-    if(playing||buffering)key_service();
+    if(playing||buffering||record_active)key_service();
     /* Stop the audio immediately, but let a pending USB transaction finish.
        An aborted BOT transfer could otherwise discard the mounted project. */
     return 0;
@@ -387,9 +400,22 @@ static int enter_screen(unsigned s){
     play_events=0; /* Do not apply a pending PLAY to a different page. */
     if(preview)request_prepare();
     dismiss_save_result();if(s!=LFO){rec_delete=0;if(rec_wait==1||(rec_wait==2&&s!=FX&&s!=GLO))rec_wait=0;}screen=s;calibration=about=hold_armed=0;
-    panel_page_led=LED_BIT(s==HOME?LED_HOME:s==SEL?LED_SEL:s==ENV?LED_ENV:s==GLO?LED_GLO:s==FX?LED_FX:s==LFO?LED_LFO:LED_SAVE);dirty=1;
+    panel_page_led=LED_BIT(s==HOME?LED_HOME:s==SEL?LED_SEL:s==ENV?LED_ENV:s==GLO?LED_GLO:s==FX?LED_FX:s==LFO?LED_LFO:s==REC?LED_REC:LED_SAVE);dirty=1;
     if(s==LFO||s==HOME||s==FX||(s==GLO&&rec_wait==2&&!mounted))return 0;
     if(!mounted)mount_usb();
+    if(s==REC){
+        record_seconds=record_max=record_meter=0;
+        record_status=!mounted?"CONNECT USB STICK":!us_devices.audio.ep?"CONNECT USB AUDIO":"READY";
+        if(mounted&&us_devices.audio.ep){
+            unsigned paused=suspend_performance();mf_entry e;
+            memcpy(record_name,"rec001.wav",11);
+            int rc=catalog.category[ST_SAMPLES]?mf_find_dir(&vol,catalog.category[ST_SAMPLES],"RECORDINGS",&e):0;
+            if(rc==1)rc=sr_next_name(&vol,e.cluster,record_name);
+            if(rc<0)record_status="RECORDINGS FOLDER ERROR";
+            resume_performance(paused);
+        }
+        return 0;
+    }
     if(!mounted||s==GLO)return 0;
     unsigned paused=suspend_performance();int rc=0;
     if(screen==SEL){unsigned c=1;while(c<3&&!catalog.category[c])c++;rc=open_category(c);}
@@ -616,6 +642,11 @@ static int knob_service(void){
     if(screen==GLO){glo_knobs(k);return 0;}
     if(screen==FX){effect_knobs(k);return 0;}
     if(screen==LFO){rec_knobs(k);return 0;}
+    if(screen==REC){
+        unsigned r=clamped(record_rate,k[0],2),g=clamped(record_gain,5*k[1],200);
+        if(r!=record_rate||g!=record_gain){record_rate=r;record_gain=g;dirty=1;}
+        return 0;
+    }
     if(!mounted)return 0;
     if(screen==SAVE)return save_knobs(k);
     st_track *t=&tracks[active_slot];
@@ -733,6 +764,86 @@ static void project_action(void){
     uint32_t ie=fm1_icfg();fm1_irq_off();for(unsigned i=0;i<7;i++)knob_steps[i]=0;fm1_icfg_set(ie);fm1_irq_on();
     request_prepare();
 }
+/* Recording is exclusive: the same arena cannot contain live playback or
+   project scratch. The USB pump is only called from foreground, including
+   packet-boundary hooks in the FAT writer. No RAM-only recording workflow. */
+static void record_end(unsigned want_save){
+    sr_capture *r=&arena.recording.pcm;
+    record_active=0; /* no UI capture pump during stop/finalization */
+    int stopped=us_capture_stop();
+    record_seconds=r->accepted/(2u*record_rates[record_rate]);
+    if(stopped||sie_fault||r->failed)want_save=0;
+    if(want_save&&r->accepted){
+        record_status="FINALIZING WAV";ui_draw();
+        int rc;while((rc=sr_capture_drain(r,1))>0)fm1_wdt_feed();
+        if(rc<0)want_save=0;
+    }else want_save=0;
+    mf_entry e;int saved=0;
+    if(want_save&&!sie_fault&&!vol.write_failed&&mf_record_finish(&r->file,&e)==0)saved=1;
+    if(!saved&&r->file.v&&!sie_fault&&!vol.write_failed)(void)mf_record_abort(&r->file);
+    if(vol.writing){
+        if(sie_fault){vol.write_failed=1;vol.writing=0;}
+        else if(mf_write_end(&vol))saved=0;
+    }
+    playing=preview=buffering=0;
+    uint32_t ie=fm1_icfg();fm1_irq_off();
+    for(unsigned i=0;i<7;i++)knob_steps[i]=0;
+    cc_rd=cc_wr;midi_rd=midi_wr;play_events=button_events=0;
+    fm1_icfg_set(ie);fm1_irq_on();
+    if(sie_fault||vol.write_failed){
+        us_rec=0;disconnect("USB ERROR - CHECK STICK ON PC");record_status="USB ERROR - CHECK STICK";
+    }else{
+        request_prepare();
+        record_status=saved?(r->full?"SAVED - TIME LIMIT":"RECORDING SAVED"):
+            r->failed?"CAPTURE FAILED - NO WAV":r->accepted?"RECORDING NOT SAVED":"NO AUDIO RECORDED";
+    }
+    dirty=1;
+}
+static void record_action(void){
+    if(record_active){record_end(1);return;}
+    if(!mounted){mount_usb();if(!mounted){record_status="CONNECT USB STICK";dirty=1;return;}}
+    if(!us_devices.audio.ep){record_status="CONNECT USB AUDIO VIA HUB";dirty=1;return;}
+    if(vol.write_failed||sie_fault){record_status="USB ERROR - CHECK STICK";dirty=1;return;}
+    if(!us_media_present()){disconnect("USB REMOVED");record_status="USB REMOVED";return;}
+    request_prepare();auto_pending=0;close_gate();playing=preview=prepared_mask=0;
+    memset(&player,0,sizeof player);
+    perf_live=0;buffering=1;rec_wait=0;
+    us_record_link *link=&arena.recording;memset(link,0,sizeof *link);
+    sr_capture *r=&link->pcm;
+    record_seconds=record_meter=record_max=0;record_status="RESERVING USB SPACE";ui_draw();
+    uint32_t samples=0,dir=0,rate=record_rates[record_rate];
+    int rc=mf_write_begin(&vol,write_sector,sync_usb);
+    if(!rc)rc=sr_destination(&vol,catalog.root,&samples,&dir,record_name);
+    if(samples)catalog.category[ST_SAMPLES]=samples;
+    if(!rc){
+        unsigned seconds=SR_MAX_SECONDS;
+        do{
+            rc=mf_record_open(&vol,&r->file,dir,record_name,rate,seconds*2u*rate);
+            if(rc!=-2)break;
+            seconds/=2;fm1_wdt_feed();
+        }while(seconds>=7);
+        if(!rc)record_max=seconds;
+    }
+    if(rc||sr_capture_init(r,&us_devices.audio,rate,record_gain,record_max*2u*rate)){
+        record_end(0);if(!vol.write_failed&&!sie_fault)record_status="CANNOT RESERVE RECORDING";dirty=1;return;
+    }
+    /* Draw all fixed fields before enabling time-critical capture. */
+    record_status="RECORDING";ui_draw();
+    if(us_capture_start(link)){r->failed=1;record_end(0);return;}
+    buffering=0;record_active=1;record_at=fm1_ticks();dirty=0;
+    play_events=button_events=0;
+}
+static void record_service(void){
+    sr_capture *r=&arena.recording.pcm;
+    unsigned b=button_events;button_events=play_events=0;
+    if((b&KEY_REC)||r->full||r->failed||sie_fault){record_end(!r->failed&&!sie_fault);return;}
+    if(us_capture_pump(0)||r->failed){record_end(0);return;}
+    if(sr_capture_drain(r,0)<0||r->failed||sie_fault){record_end(0);return;}
+    /* No other screen redraw, ADC, CC, cache rebuild, idle delay or preview
+       during capture. Meter changes use short local transfers. */
+    uint32_t now=fm1_ticks();
+    if(now-record_at>=250u*TICKS_MS){record_at=now;record_draw_live();}
+}
 static void start_audio(unsigned audition){
     if(!mounted)return;
     const mf_entry *e=st_selected(&files);
@@ -757,6 +868,7 @@ static void start_audio(unsigned audition){
     playing=1;pending_stop=0;if(screen!=SAVE)status=audition?"PREVIEW PLAYING":"MIDI READY";dirty=1;
 }
 static void play_action(void){
+    if(screen==REC)return;
     if(screen==GLO&&glo_page==3){perf_toggle();return;}
     if(screen==SAVE){project_action();return;}
     if(screen==SEL||screen==ENV){
@@ -781,6 +893,7 @@ static void border(unsigned x,unsigned y,unsigned w,unsigned h){
 static void ui_status(void){
     char s[40]={0};unsigned n=0;
     if(screen==SAVE&&save_done)return;
+    if(screen==REC){textline(226,record_status,record_active?GREEN:WHITE,1);return;}
     if(playing&&!preview&&screen!=SAVE){
         unsigned u=0;for(unsigned i=0;i<PV_TRACKS;i++)u+=player.track[i].underruns;
         uint32_t last=midi_last_note;
@@ -895,6 +1008,37 @@ static void ui_home(void){
 }
 static void fx_value(unsigned cell,const char *label,unsigned value,const char *suffix){
     char v[40]={0};unsigned n=0;num_add(v,&n,value);str_add(v,&n,suffix);home_cell(cell,label,v);
+}
+static void record_time_field(void){ui_record_time(record_seconds,GREEN);}
+static void record_meter_draw(unsigned level){
+    while(ui_record_meter_step(&record_meter,level,GREEN,RED,BG)){
+        if(record_active&&(arena.recording.pcm.failed||sie_fault))break;
+    }
+}
+static void record_draw_live(void){
+    sr_capture *r=&arena.recording.pcm;
+    record_seconds=r->accepted/(2u*record_rates[record_rate]);
+    unsigned level=(r->peak*16u+32767u)/32768u;r->peak=0;
+    record_meter_draw(level);
+    if(!r->failed&&!sie_fault)record_time_field();
+}
+static void ui_record_screen(void){
+    static const char *const rates[]={"11.025K","22.05K","44.1K"};
+    textline(31,"REC | USB AUDIO / MONO",BLUE,1);
+    home_cell(0,"K1 RATE",rates[record_rate]);
+    fx_value(1,"K2 GAIN",record_gain,"%");
+    textline(130,"INPUT LEVEL",BLUE,1);border(5,142,230,14);
+    /* Draw meter's empty slots only on entry / after stop; never on knob turns. */
+    if(!record_active){
+        if(!record_meter_init){for(unsigned i=0;i<16;i++)lcd_fill(8+i*14,145,12,8,BG);lcd_sync();record_meter_init=1;}
+        record_meter_draw(0);
+    }
+    char s[40]={0};unsigned n=0;str_add(s,&n,"FILE: ");name_add(s,&n,record_name,12);
+    textline(164,s,WHITE,1);
+    s[0]=0;n=0;if(record_max){str_add(s,&n,"MAX ");num_add(s,&n,record_max);str_add(s,&n," S");}
+    text_region(6,186,84,s,BLUE,0,1,0);
+    record_time_field();
+    textline(213,"REC: START / STOP",BLUE,1);
 }
 static void ui_fx(void){
     static const char *const pages[]={"DRIVE","DELAY","REVERB","CHORUS","CUTOFF","RESONANCE","BITCRUSH","DOWNSAMPLE","BPM"};
@@ -1018,7 +1162,7 @@ static void ui_draw(void){
     unsigned view=ui_view_key(screen,screen==GLO?glo_page:screen==FX?fx_page:screen==HOME?(calibration==2?2:about?3:home_page):0u);
     if(ui_begin_view(&last_view,view)){
         for(unsigned i=0;i<4;i++)eq_old[i]=127;
-        last_save_op=UINT32_MAX;
+        last_save_op=UINT32_MAX;record_meter_init=0;
         if(screen!=ENV)textline(5,"MASHINA STREAMER",BLUE,2);
     }
     /* K1 changes only the operation body, never the page/header/frame. */
@@ -1032,6 +1176,7 @@ static void ui_draw(void){
     else if(screen==GLO)ui_glo();
     else if(screen==FX)ui_fx();
     else if(screen==LFO)ui_rec();
+    else if(screen==REC)ui_record_screen();
     if(screen==SAVE&&save_done){
         /* The completed bar is invalidated by the explicit bottom clear
            after save, not by ordinary knob updates. */
@@ -1064,6 +1209,7 @@ void fm1_cstart(void){
     fm1_guard_lock_top();fm1_irq_enable_all();ui_draw();dirty=0;boot_pending=0;
     for(;;){
         fm1_wdt_feed();key_service();
+        if(record_active){record_service();continue;}
         if(pending_stop&&(playing||buffering))request_prepare();
         if(knob_service())disconnect("DIRECTORY ERROR");
         if(button_events){
@@ -1074,11 +1220,13 @@ void fm1_cstart(void){
             else if(b&KEY_SAVE){if(enter_screen(SAVE))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_GLO){if(enter_screen(GLO))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_FX){if(enter_screen(FX))disconnect("DIRECTORY ERROR");}
+            else if(b&KEY_REC){if(screen==REC)record_action();else if(enter_screen(REC))disconnect("USB ERROR");}
             else if(b&KEY_LFO){if(screen==LFO&&rec_wait){rec_wait=0;dirty=1;}else if(enter_screen(LFO))disconnect("DIRECTORY ERROR");}
             else if(screen==LFO&&(b&(PREV|NEXT)))rec_buttons(b);
             else if(screen==ENV&&tracks[active_slot].mode==ST_MAP&&(b&NEXT))map_assign_selected();
 
         }
+        if(record_active)continue;
         /* Do not confirm a SAVE action until its selected operation was drawn. */
         if(play_events&&!buffering&&(screen!=SAVE||!dirty)){play_events=0;play_action();}
         if(auto_pending&&!playing&&!buffering&&fm1_ticks()-auto_at>=220u*TICKS_MS)start_audio(0);

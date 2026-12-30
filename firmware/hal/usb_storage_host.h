@@ -4,6 +4,7 @@
  * Retains upstream license; no WAV conversion or playback code.
  */
 #include "usb_host.h"
+#include "record_capture.h"
 enum { US_DEVCTL = 15, US_TXTYPE = 24, US_RXTYPE = 26, US_RXCOUNT2 = 23, US_EOUT = 1, US_EIN = 2 };
 static uint8_t us_ep0[64 + 4] __attribute__((aligned(4)));
 static uint8_t us_txb[64] __attribute__((aligned(4)));
@@ -14,6 +15,32 @@ static uint32_t us_mps, us_bin, us_bout, us_lba = ~0u, us_tag, us_blocks;
 static const char *us_err;
 static unsigned us_poll_bits;
 static uh_devices us_devices;
+/* Caller owns this state in the idle audio arena. EP4 has a full-size FS
+   DMA backing buffer even though accepted descriptor packets are <=384 B.
+   The normal playback path allocates no recorder buffer. */
+static us_record_link *us_rec;
+enum {US_FRAME_LO=12,US_FRAME_HI=13,US_RXCSR2=21,US_RXINTERVAL=27};
+static unsigned us_frame(void){
+    unsigned hi=sie_rd(US_FRAME_HI),lo=sie_rd(US_FRAME_LO),end=sie_rd(US_FRAME_HI);
+    if(hi!=end)lo=sie_rd(US_FRAME_LO);
+    return ((end&7u)<<8)|lo;
+}
+static uint32_t us_capture_clock(void){
+    uint32_t now=fm1_ticks(),delta=now-us_rec->tick;
+    us_rec->tick=now;
+    us_rec->us+=delta/FM1_TICKS_PER_US;
+    us_rec->subticks+=delta%FM1_TICKS_PER_US;
+    if(us_rec->subticks>=FM1_TICKS_PER_US){us_rec->subticks-=FM1_TICKS_PER_US;us_rec->us++;}
+    return us_rec->us;
+}
+static unsigned us_capture_schedule(unsigned bulk){
+    unsigned frame=us_frame();uint32_t now=us_capture_clock();
+    return uh_schedule_next(&us_rec->schedule,frame,now,bulk);
+}
+static void us_capture_complete(unsigned owner,int ok){
+    unsigned frame=us_frame();uint32_t now=us_capture_clock();
+    if(uh_schedule_complete(&us_rec->schedule,owner,frame,now,ok))us_rec->pcm.failed=1;
+}
 #define US_DIM 0u
 
 static void us_wait_ms(uint32_t ms)
@@ -49,6 +76,7 @@ static int us_poll(uint32_t reg, uint32_t set, uint32_t clr, uint32_t bad)
     for (;;) {
         fm1_wdt_feed();
         if (usb_cancel_requested()){sie_fault=1;return us_fail("STOPPED");}
+        if(us_rec&&us_rec->schedule.owner==UH_BULK)(void)us_capture_schedule(0);
         r = sie_rd(reg);
         if (sie_fault) return us_fail("USB CONTROLLER ERROR");
         if (r & bad) {
@@ -109,10 +137,101 @@ static int us_ctl(uint32_t addr,uint32_t rt,uint32_t req,uint32_t val,uint32_t i
 }
 static void us_wait_callback(void *ctx,unsigned ms){(void)ctx;us_wait_ms(ms);}
 
+/* UAC1 control and EP4 setup. Reference: Felucca BSP chip/usb.c
+   9baba54e89e86ef624b4cba929ec4734655ba003, SUM-1 host design.
+   Use its FS bulk-emulated ISO IN token style, one packet per SOF. An
+   unresolved request is NEVER cancelled to switch FADDR: reset host on
+   timeout; a terminal failure invalidates the recording, not its source WAVs. */
+static int us_capture_start(us_record_link *r){
+    uh_audio *a=&us_devices.audio;
+    if(us_rec||sie_fault||!a->ep||!r)return -1;
+    if(us_control(0,a->address,a->mps,1,11,a->alt,a->iface,0,0)<0)return -1;
+    if(a->frequency_control){
+        uint8_t rate[3]={(uint8_t)a->rate,(uint8_t)(a->rate>>8),(uint8_t)(a->rate>>16)};
+        if(us_control(0,a->address,a->mps,0x22,1,0x100,0x80u|a->ep,rate,3)!=3||
+           us_control(0,a->address,a->mps,0xa2,0x81,0x100,0x80u|a->ep,rate,3)!=3||
+           us_le(rate,3)!=a->rate){
+            if(!sie_fault&&us_control(0,a->address,a->mps,1,11,0,a->iface,0,0)<0)sie_fault=1;
+            return us_fail("MIC RATE UNSUPPORTED");
+        }
+    }
+    FM1_USB_EP4_RADR=(uint32_t)(uintptr_t)r->dma;fm1_usb_rx_sync();
+    FM1_USB_CON0&=~(1u<<23); /* enable EP4; Felucca BSP endpoint enable mask */
+    sie_wr(S_INDEX,4);sie_wr(S_RXMAXP,0xff);sie_wr(S_RXCSR1,0x90);sie_wr(US_RXCSR2,0);
+    if(sie_fault)return -1;
+    uh_schedule_reset(&r->schedule);r->tick=fm1_ticks();r->us=r->subticks=0;r->empty_start=8;us_rec=r;
+    return 0;
+}
+static int us_capture_stop(void){
+    if(!us_rec)return 0;
+    uh_audio *a=&us_devices.audio;
+    if(us_rec->schedule.owner){sie_fault=1;us_rec=0;return -1;}
+    us_rec=0;
+    if(sie_fault)return -1;
+    sie_wr(S_INDEX,4);sie_wr(S_RXCSR1,0x10);
+    if(us_control(0,a->address,a->mps,1,11,0,a->iface,0,0)<0){sie_fault=1;return -1;}
+    FM1_USB_CON0|=1u<<23; /* no active endpoint DMA into reused arena */
+    FM1_USB_EP4_RADR=0;
+    return 0;
+}
+static int us_audio_packet(void){
+    uh_audio *a=&us_devices.audio;uint32_t started=fm1_ticks();unsigned csr;
+    sie_wr(S_FADDR,a->address);sie_wr(S_INDEX,4);
+    sie_wr(US_RXTYPE,0x20u|a->ep);sie_wr(US_RXINTERVAL,0);
+    sie_wr(S_RXCSR1,0xa0); /* DATA0 + request; reference SUM-1 bulk-emulated ISO */
+    for(;;){
+        fm1_wdt_feed();(void)usb_cancel_requested();(void)us_capture_schedule(0);
+        csr=sie_rd(S_RXCSR1);
+        if(sie_fault||fm1_ticks()-started>2500u*FM1_TICKS_PER_US){
+            /* No terminal event: pending owner may still be active. Do not
+               flush EP4 or issue storage/EP0 requests until host reset. */
+            us_rec->pcm.failed=1;sie_fault=1;return us_fail("MIC USB TIMEOUT");
+        }
+        if(csr&0x4cu){
+            sie_wr(S_RXCSR1,0x10);sie_wr(S_RXCSR1,0);
+            us_capture_complete(UH_AUDIO,0);return 0;
+        }
+        if(csr&1u)break;
+    }
+    unsigned n=sie_rd(S_RXCOUNT1)|(sie_rd(US_RXCOUNT2)<<8);fm1_usb_rx_sync();
+    sie_wr(S_RXCSR1,0x10);sie_wr(S_RXCSR1,0);
+    us_capture_complete(UH_AUDIO,n<=a->packet&&n<=384u&&!sie_fault);
+    if(!us_rec->pcm.failed){
+        /* Only tolerate empty startup packets, never omit valid sound or
+           accept a zero-sized packet after recording has begun. */
+        if(!n&&!us_rec->pcm.packets&&us_rec->empty_start)us_rec->empty_start--;
+        else if(sr_capture_packet(&us_rec->pcm,us_rec->dma,n))us_rec->pcm.failed=1;
+    }
+    return sie_fault?-1:0;
+}
+/* Normal foreground pump or pre-bulk scheduling. Finish the current BOT
+   command after terminal capture failure, with capture disabled; never
+   recurse into FAT from here. Nonterminal failures latch the SIE fault. */
+static int us_capture_pump(unsigned bulk){
+    if(sie_fault)return -1;
+    while(us_rec&&!us_rec->pcm.failed&&!us_rec->pcm.full){
+        unsigned action=us_capture_schedule(bulk);
+        if(action==UH_ERROR){us_rec->pcm.failed=1;break;}
+        if(action==UH_AUDIO){if(us_audio_packet())return -1;}
+        else if(action==UH_BULK)return sie_fault?-1:0;
+        else if(!bulk)break;
+        fm1_wdt_feed();(void)usb_cancel_requested();
+        if(sie_fault)return -1;
+    }
+    return sie_fault?-1:0;
+}
+static void us_bulk_finished(int ok){
+    if(us_rec&&us_rec->schedule.owner==UH_BULK){
+        if(sie_fault)us_rec->pcm.failed=1; /* retain owner until reset */
+        else us_capture_complete(UH_BULK,ok);
+    }
+}
+
 static int us_bulk_out(const uint8_t *p, uint32_t n)
 {
     uint32_t k;
     for (; n; p += k, n -= k) {
+        if(us_capture_pump(1))return -1;
         k = n < 64u ? n : 64u;
         memcpy(us_txb, p, k);
         sie_wr(S_FADDR,us_devices.msc.address);
@@ -120,8 +239,8 @@ static int us_bulk_out(const uint8_t *p, uint32_t n)
         sie_wr(US_TXTYPE, 0x20u | us_bout);                /* bulk, the stick's endpoint */
         fm1_usb_ep_send(US_EOUT, us_txb, k);
         sie_wr(S_TXCSR1, 1);
-        if (us_poll(S_TXCSR1, 0, 1, 0x24u))                /* RxStall, Error */
-            return -1;
+        if (us_poll(S_TXCSR1, 0, 1, 0x24u)){us_bulk_finished(0);return -1;}
+        us_bulk_finished(1); /* terminal packet, safe to schedule next owner */
     }
     return 0;
 }
@@ -131,11 +250,13 @@ static int us_bulk_in(uint8_t *d, uint32_t n)
 {
     uint32_t got = 0, k;
     while (got < n) {
+        if(us_capture_pump(1))return -1;
         sie_wr(S_FADDR,us_devices.msc.address);
         sie_wr(S_INDEX, US_EIN);
         sie_wr(US_RXTYPE, 0x20u | us_bin);
         sie_wr(S_RXCSR1, 0x20);                            /* ReqPkt */
         if (us_poll(S_RXCSR1, 1, 0, 0x44u)) {              /* RxStall, Error */
+            us_bulk_finished(0);
             if (sie_fault || usb_cancel_requested() || us_poll_bits!=0x40u){sie_fault=1;return -1;}
             if(us_ctl(us_devices.msc.address, 0x02u, 1, 0, us_bin | 0x80u, 0)<0){sie_fault=1;return -1;}     /* CLEAR_FEATURE ENDPOINT_HALT */
             sie_wr(S_INDEX, US_EIN);
@@ -144,9 +265,10 @@ static int us_bulk_in(uint8_t *d, uint32_t n)
         }
         k = sie_rd(S_RXCOUNT1) | sie_rd(US_RXCOUNT2) << 8;
         fm1_usb_rx_sync();
-        if (k > 64u || k > n - got){sie_fault=1;return us_fail("BAD USB PACKET");}
+        if (k > 64u || k > n - got){sie_fault=1;us_bulk_finished(0);return us_fail("BAD USB PACKET");}
         memcpy(d + got, us_rxb, k);
         sie_wr(S_RXCSR1, 0x10);                            /* the packet taken */
+        us_bulk_finished(1);
         got += k;
         if (k < 64u)
             break;
@@ -157,6 +279,7 @@ static int us_bulk_in(uint8_t *d, uint32_t n)
 /* a SCSI command, its data (if any) in: bulk-only transport (CBW, data, CSW). 0, 1 the stick refused it, -1 */
 static int us_scsi(const uint8_t *cdb, uint32_t clen, uint8_t *d, uint32_t n)
 {
+    if(sie_fault)return -1;
     uint8_t *c = us_cbw;
     memset(c, 0, 31);
     memcpy(c, "USBC", 4);
@@ -210,6 +333,7 @@ static int us_mount(uint8_t *scratch,unsigned scratch_cap)
 {
     static const uint8_t INQ[6] = {0x12, 0, 0, 0, 36, 0}, TUR[6] = {0}, SENSE[6] = {0x03, 0, 0, 0, 18, 0};
     uint32_t t, i;
+    us_rec=0;
     us_err = "PLUG IN A USB STICK";
     us_line(3, "LOOKING FOR A STICK", US_DIM);
     us_lba = ~0u;

@@ -25,6 +25,7 @@ static unsigned yields;
 #include "ui_view.h"
 #include "text.h"
 #include "mixer_ui.h"
+#include "record_ui.h"
 static void reset_counts(void){transfers=area=yields=0;}
 static void save_name(const char *name,const char *cursor){
     textline(31,"SAVE CURRENT: UNSAVED",0x5e9f,1);
@@ -211,6 +212,19 @@ int main(void){
         for(unsigned i=n-1;i>0;i--)assert(ui_page_turn(&p,-1,n)&&p==i-1);
         assert(!ui_page_turn(&p,-127,n)&&p==0);
     }
+    /* Actual REC live-field helpers: zero transfers while unchanged; meter
+       segment and duration digit edits are small and yield after each stripe. */
+    assert(ui_begin_view(&view,ui_view_key(REC,0)));
+    ui_record_time(0,0x07e0);
+    unsigned meter=0;reset_counts();ui_record_time(0,0x07e0);
+    assert(!transfers&&!ui_record_meter_step(&meter,0,0x07e0,0xf800,0x2124));
+    reset_counts();assert(ui_record_meter_step(&meter,2,0x07e0,0xf800,0x2124));
+    assert(meter==1&&transfers==1&&yields==1&&area==12*8&&min_x==8&&min_y==145);
+    reset_counts();assert(ui_record_meter_step(&meter,0,0x07e0,0xf800,0x2124));
+    assert(!meter&&transfers==1&&area==12*8);
+    reset_counts();ui_record_time(1,0x07e0);
+    assert(transfers==2&&yields==2&&area==12*16&&min_x==144&&max_x==156&&min_y==186&&max_y==202);
+    puts("REC meter and elapsed time retained patch PASS");
     puts("display retained FX pages, bounded transfers, clamped SELECT and dirty-region checks PASS");
     return 0;
 }

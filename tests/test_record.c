@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "record.h"
+#include "record_capture.h"
 #include "wav.h"
 #include <assert.h>
 #include <stdio.h>
@@ -12,10 +13,13 @@
 static uint8_t (*image)[512];
 static unsigned writes,fail_at,corrupt_at;
 static mf_volume v;
+static sr_capture streaming;
+static sr_capture *inject;
+static uint8_t inject_packet[96];
 static void le(uint8_t *p,uint32_t x,unsigned n){while(n--){*p++=(uint8_t)x;x>>=8;}}
 static uint32_t r32(const uint8_t *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static int rd(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS)return -1;memcpy(b,image[lba],512);return 0;}
-static int wr(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS)return -1;if(++writes==fail_at)return -1;memcpy(image[lba],b,512);if(writes==corrupt_at)image[lba][100]^=1;return 0;}
+static int wr(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS)return -1;if(++writes==fail_at)return -1;memcpy(image[lba],b,512);if(writes==corrupt_at)image[lba][100]^=1;if(inject){sr_capture *s=inject;inject=0;assert(!sr_capture_packet(s,inject_packet,sizeof inject_packet));}return 0;}
 static int sync_cb(void *ctx){(void)ctx;return 0;}
 static void setup(void){
     image=calloc(BLOCKS,512);assert(image);
@@ -65,6 +69,78 @@ int main(void){
     assert(!mf_record_open(&v,&rec,dir,name,44100,1024u));
     assert(!mf_record_abort(&rec));
     assert(!mf_write_end(&v));clean();
+    /* End-to-end: emulate 48 kHz stereo PCM24 capture to 22.05 kHz PCM16.
+       Interleave an audio packet with a physical sector write and check
+       exact frame count, valid WAV and constant DC once FIR settles. */
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!mf_record_open(&v,&streaming.file,dir,name,22050,200000));
+    uh_audio a={.rate=48000,.channels=2,.bytes=3};
+    assert(!sr_capture_init(&streaming,&a,22050,100,200000));
+    uint8_t stereo[288];
+    for(unsigned i=0;i<48;i++){le(stereo+6*i,10000u*256u,3);le(stereo+6*i+3,20000u*256u,3);}
+    for(unsigned i=0;i<1000;i++){
+        assert(!sr_capture_packet(&streaming,stereo,sizeof stereo));
+        int rc;while((rc=sr_capture_drain(&streaming,0))>0){}assert(!rc);
+    }
+    assert(streaming.accepted==44100&&streaming.packets==1000&&streaming.used<512);
+    while(sr_capture_drain(&streaming,1)>0){}
+    assert(!streaming.used&&!mf_record_finish(&streaming.file,&e));
+    assert(!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==44100&&w.sample_rate==22050);
+    assert(!mf_read_at(&f,w.data_offset+2048,out,512));
+    for(unsigned i=0;i<512;i+=2)assert((unsigned)(out[i]|out[i+1]<<8)==15000u);
+    assert(!sr_next_name(&v,dir,name)&&!mf_record_open(&v,&streaming.file,dir,name,44100,200000));
+    a=(uh_audio){.rate=48000,.channels=1,.bytes=2};
+    assert(!sr_capture_init(&streaming,&a,44100,200,200000));
+    for(unsigned i=0;i<48;i++)le(inject_packet+2*i,20000,2);
+    for(unsigned i=0;i<8;i++)assert(!sr_capture_packet(&streaming,inject_packet,sizeof inject_packet));
+    unsigned accepted=streaming.accepted;inject=&streaming;
+    assert(sr_capture_drain(&streaming,0)==1&&!inject&&streaming.accepted>accepted);
+    assert(streaming.used==streaming.accepted-512);
+    for(unsigned i=0;i<1000;i++){
+        assert(!sr_capture_packet(&streaming,inject_packet,sizeof inject_packet));
+        while(sr_capture_drain(&streaming,0)>0){}
+    }
+    while(sr_capture_drain(&streaming,1)>0){}
+    assert(streaming.packets==1009&&streaming.accepted==2u*(1009u*44100u/1000u));
+    assert(!mf_record_finish(&streaming.file,&e)&&!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==streaming.accepted);
+    assert(!mf_read_at(&f,w.data_offset+2048,out,512));
+    for(unsigned i=0;i<512;i+=2)assert((unsigned)(out[i]|out[i+1]<<8)==32767u);
+    assert(!sr_next_name(&v,dir,name));
+    assert(!mf_write_end(&v));clean();
+    /* PCM resampling, cap, overrun and malformed frames before any publish. */
+    assert(!sr_capture_init(&streaming,&a,11025,100,22050));
+    for(unsigned i=0;i<1000;i++)assert(!sr_capture_packet(&streaming,inject_packet,sizeof inject_packet));
+    assert(streaming.full&&streaming.accepted==22050);
+    assert(!sr_capture_init(&streaming,&a,44100,100,200000));
+    unsigned packet=0;while(!streaming.failed&&packet++<1000)(void)sr_capture_packet(&streaming,inject_packet,sizeof inject_packet);
+    assert(streaming.failed&&streaming.used==SR_RING_BYTES&&streaming.accepted==SR_RING_BYTES);
+    assert(!sr_capture_init(&streaming,&a,44100,100,200000));
+    assert(sr_capture_packet(&streaming,inject_packet,5)<0&&streaming.failed);
+    /* Validate every supported input/output rate against exact fractional
+       packet cadence, both signs and subframe widths. */
+    const uint32_t inputs[]={11025,16000,22050,32000,44100,48000},outputs[]={11025,22050,44100};
+    for(unsigned i=0;i<6;i++)for(unsigned j=0;j<3;j++){
+        a=(uh_audio){.rate=inputs[i],.channels=1,.bytes=3};
+        assert(!sr_capture_init(&streaming,&a,outputs[j],100,200000));
+        uint8_t neg[150];for(unsigned k=0;k<50;k++)le(neg+k*3,((uint32_t)-12345*256u)&0xffffffu,3);
+        for(unsigned fno=0;fno<100;fno++){
+            unsigned count=(fno+1u)*a.rate/1000u-fno*a.rate/1000u;
+            assert(!sr_capture_packet(&streaming,neg,count*3u));
+        }
+        assert(streaming.accepted==2u*((a.rate/10u)*outputs[j]/a.rate));
+        assert(streaming.accepted>1000);
+        unsigned off=streaming.accepted-2;
+        assert((uint16_t)(streaming.ring[off]|streaming.ring[off+1]<<8)==(uint16_t)-12345);
+    }
+    a=(uh_audio){.rate=48000,.channels=1,.bytes=2};
+    assert(!sr_capture_init(&streaming,&a,11025,100,200000));
+    for(unsigned i=0;i<48;i++)le(inject_packet+2*i,(uint16_t)(i&1?20000:-20000),2);
+    for(unsigned i=0;i<100;i++)assert(!sr_capture_packet(&streaming,inject_packet,sizeof inject_packet));
+    for(unsigned i=1000;i<streaming.accepted;i+=2){
+        uint16_t u=(uint16_t)(streaming.ring[i]|streaming.ring[i+1]<<8);
+        int x=u<32768?u:(int)u-65536;assert(x>=-5&&x<=5);
+    }
+    puts("capture PCM24 stereo/downmix, exact-rate FIR, gain clip, concurrent ring drain, bounded cap and failure PASS");
     /* Readback failure leaves filesystem dirty and does not publish a WAV. */
     assert(!mf_write_begin(&v,wr,sync_cb));
     assert(!mf_record_open(&v,&rec,dir,name,44100,1024u));

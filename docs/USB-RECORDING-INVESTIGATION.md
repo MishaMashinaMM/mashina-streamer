@@ -1,6 +1,6 @@
 # External USB audio recording — feasibility investigation
 
-Status: incremental FAT/WAV writer, filename allocation, hub/device discovery, addressed MSC and native-tested SOF arbitration implemented. Physical hub support unverified; audio packet transport and REC screen not yet connected.
+Status: complete first direct-to-USB recording candidate implemented, including REC UI, bounded capture/PCM pipeline, EP4 transport and MSC arbitration. Native verification only; no target/FWSC build or physical verification yet.
 
 ## Evidence
 - [SUM-1 design](https://github.com/grownseed/sum-1/blob/main/docs/DESIGN.md):
@@ -58,8 +58,7 @@ must coexist. Native audio may be 48 kHz; convert to one supported WAV rate
   protection active and may orphan clusters. Contiguous reservation can fail
   on fragmented media. No guarantee of power-loss recovery or real-time
   transport performance. Native tests exercise this against a mock FAT device.
-- Direct-to-disk writer is not called by production UI yet. No new resident
-  recording buffer allocated in firmware; no target or FWSC build.
+- Direct-to-disk writer is now called exclusively by the REC workflow. Recording workspace overlays the idle playback/project arena; no new dedicated resident PCM buffer.
 
 ## Implemented combined-device discovery and transport prerequisites
 - `core/usb_host.c/.h`: bounded full-configuration parsing, MSC BOT
@@ -73,7 +72,7 @@ must coexist. Native audio may be 48 kHz; convert to one supported WAV rate
   multi-packet descriptor read and support OUT data for future SET_CUR.
   Enumerate root or powered hub: configure, port power, status/reset/change,
   assign unique downstream addresses, configure compatible devices while
-  leaving audio streaming interface at alt 0. Full configs use 4096 bytes
+  leaving audio streaming interface at alt 0 until REC starts. Full configs use 4096 bytes
   of idle arena scratch, no new descriptor or USB-audio DMA buffer resident
   in the playback arena. No new audio IRQ work.
 - MSC packet addressing targets the discovered stick; dedicated EP1/EP2
@@ -85,32 +84,67 @@ must coexist. Native audio may be 48 kHz; convert to one supported WAV rate
 - `uh_schedule_*`: native-tested foreground arbiter, one audio packet per
   observed 1 ms frame, 250 us initial bulk start guard, conservative frame
   edge estimate, frame/time wrap, in-flight owner held across NAK, missed
-  frame/fault latch. This scheduler is not yet wired to physical EP4 or
-  MSC packet loops. Its timing guard is a provisional starting point, not
+  frame/fault latch. The scheduler now gates every MSC packet in the REC
+  workflow and services EP4 between completed transactions. Its timing guard is a provisional starting point, not
   a guarantee that bulk transfers complete within the frame.
 - Native mock controls cover direct MSC and powered hub (UAC+MSC), bounded
   config and unsupported UAC2/bulk audio, incomplete reset, oversized
   descriptor, scheduler ownership and deadline tests. Actual FM1 target RAM
   and controller behavior have not been measured.
 
-## Remaining implementation milestones
-1. Bind arbiter to EP4 capture and the MSC packet boundaries; configure
-   selected audio alternate setting + SET_CUR/GET_CUR when supported.
-   Preserve single SIE owner and wait for terminal hardware completion.
-   Real hardware ISO scheduling behavior (including whether a request waits
-   for next SOF) and NAK/stick latency must be evaluated before asserting
-   continuous recording. On capture failure finish any already-active BOT
-   safely where possible and never publish broken capture.
-2. Integrate capture directly with the writer. Reuse idle 60 KiB audio arena
-   as bounded PCM ring (~0.70 s at 44.1k mono before bookkeeping), downmix and
-   resample with anti-aliasing, gain and meter. No RAM-only recorder. Choose
-   practical bounded reservation policy; report duration/space limit.
-3. Add production REC screen, retained meter/status, safely finalize and
-   resume performance. Native transport/state tests, strict target RAM and
-   flash audit, explicit FWSC approval, then physical tests on a backed-up
-   spare FAT32 stick and verified powered hub/UAC1 mic/interface.
-4. Validate direct-stick playback, recording duration/gain/rates, repeated
-   recordings, unplug/storage failure, successful SEL/ENV use.
+## Integrated REC candidate
+- `firmware/hal/usb_storage_host.h`: UAC1 alternate selection + sample-rate
+  SET_CUR/GET_CUR verification when advertised, EP4 backing DMA 1028 bytes
+  (accept only descriptor length <=384), one SOF-paced input token, single
+  foreground SIE owner. FS bulk-emulated ISO IN initially follows the
+  proven SUM-1 request style (see its design, not copied implementation).
+  Reference register definitions/EP4 enable mask from Felucca BSP
+  [9baba54e](https://github.com/hugelton/felucca-bsp/tree/9baba54e89e86ef624b4cba929ec4734655ba003).
+  MSC packet admission, pending polling, terminal completion integrated
+  around CBW/data/CSW. Missed frame, malformed packet, ring overrun or
+  transport error invalidates capture. Allow up to eight empty startup
+  packets before first nonempty audio, never skip empty packets later.
+  For terminal capture failure finish
+  current BOT without further audio; never clear a still-pending request,
+  never initiate another USB transaction after nonterminal timeout.
+  Stop UAC alt 0 and disable EP4 DMA before arena reuse.
+- `core/record_capture.c/.h`: PCM16/24 input, stereo arithmetic mono mix,
+  exact rational resampler to 11025/22050/44100, symmetric 48-tap Q15
+  Blackman-windowed FIR for downsampling then linear interpolation, gain
+  0–200% and signed saturation, peak meter. 56 KiB bounded ring within
+  existing 60 KiB audio arena; drain in <=512-byte blocks including while
+  new audio arrives at storage packet boundaries. No RAM-only capture.
+  Native 48k stereo PCM24-to-22.05k WAV and 48-to-44.1k gain/clip tests,
+  exact sample counts, all 18 input/output rate pairs, DC and high-frequency
+  rejection, ring wrap/overrun, reentrant packet ingress during disk writes,
+  malformed input, full cap and final header/readback.
+- `firmware/main.c` and `firmware/record_ui.h`: REC opens screen; next REC
+  starts or stops. K1 rate, K2 gain (5% steps), K3/K4 unused. Input level,
+  file, duration, cap and status. Fixed content drawn before capture.
+  During capture only short retained meter/time updates with audio service
+  yield, no playback/cache/preview/CC operations or idle delay. Ignore other
+  page/knob controls while recording. Reserve up to 120 seconds initially,
+  halve when no contiguous free extent (down to 7 seconds); provisional
+  capacity policy, not a RAM-duration limit. Automatically save at the
+  reserved limit. STOP disables capture, drains, finalizes, syncs and resumes
+  prior playback preparation; failed captures abort clean chain if storage
+  safe, otherwise dirty-volume repair warning. Fresh powered hub with both
+  devices connected before mount is required initially; no live mic hotplug
+  enumeration. The original direct-stick path remains supported in code.
+- New recording buffers are all inside the existing arena (compile-time
+  size assertion); only small UI/link metadata resident outside it. Target
+  linker/RAM/flash audit still required. No target build or FWSC yet.
+
+## Next gated milestone
+- After explicit FWSC approval run target/loader audit for both flash
+  geometries. Physical validation with a previously tested powered hub,
+  compatible class-compliant UAC1 input and backed-up spare FAT32 stick.
+- Test normal direct-stick playback again, then REC at 11.025/22.05/44.1k,
+  gain, short/long/repeated clips, audition via SEL/ENV, auto-resume,
+  filenames, file integrity/duration and unplug/failure behavior. Real
+  USB MSC NAK latency may exceed the scheduler budget even with buffering;
+  actual success/quality is unverified. If it fails, isolate transport
+  timing before increasing scope. No diagnostic-only RAM recorder.
 
 No code from SUM-1 was copied. Its published design is reference evidence,
 not proof that the mixed MSC/UAC workload works with STREAMER.
