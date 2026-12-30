@@ -22,15 +22,31 @@ int main(void){
     }
     p=(fx_params){.type=1,.cutoff=10};c=fx_coefficients(&p);s=(fx_track_state){0};
     assert(fx_sample(&s,&p,&c,20000)<10000);
-    int32_t out[256]={0};
-    for(unsigned i=0;i<32;i++)state.send[0][i]=state.send[1][i]=state.send[2][i]=40000;
-    fx_returns(&state,out,128,7);memset(state.send,0,sizeof state.send);
-    unsigned tail=0;
-    for(unsigned i=0;i<80;i++){memset(out,0,sizeof out);fx_returns(&state,out,128,7);for(unsigned j=0;j<256;j++)if(out[j])tail|=1;}
-    assert(tail);
-    /* Entire return path invalidates old ring contents on bypass. */
-    fx_returns(&state,out,128,0);memset(out,0,sizeof out);fx_returns(&state,out,128,7);
+    int32_t out[256]={0},input[128];
+    fx_params a_fx,b_fx;fx_defaults(&a_fx);fx_defaults(&b_fx);
+    a_fx.delay=100;a_fx.delay_sync=5;a_fx.delay_feedback=0;
+    b_fx.delay=100;b_fx.delay_sync=1;b_fx.delay_feedback=0;
+    assert(fx_delay_ms(&a_fx,120)==500&&fx_delay_ms(&b_fx,120)==125);
+    assert(fx_delay_ms(&a_fx,60)==1000);
+    fx_delay_partition(&state,3);
+    for(unsigned i=0;i<128;i++)input[i]=20000;
+    fx_track_returns(&state,0,&a_fx,120,out,input,128,128,0);
+    unsigned heard=0;
+    for(unsigned i=0;i<200;i++){
+        memset(out,0,sizeof out);
+        fx_track_returns(&state,0,&a_fx,120,out,0,128,128,0);
+        fx_track_returns(&state,1,&b_fx,120,out,0,128,0,128);
+        for(unsigned j=0;j<128;j++){if(out[j*2]){assert(i>165&&i<177);heard=1;}assert(!out[j*2+1]);}
+    }
+    assert(heard);
+    fx_delay_partition(&state,0);fx_delay_partition(&state,3);memset(out,0,sizeof out);
+    fx_track_returns(&state,0,&a_fx,120,out,0,128,128,128);
     for(unsigned j=0;j<256;j++)assert(!out[j]);
+    a_fx.delay=0;a_fx.chorus=a_fx.reverb=100;
+    fx_track_returns(&state,0,&a_fx,120,out,input,128,128,128);
+    heard=0;
+    for(unsigned i=0;i<60;i++){memset(out,0,sizeof out);fx_track_returns(&state,0,&a_fx,120,out,0,128,128,128);for(unsigned j=0;j<256;j++)if(out[j])heard=1;}
+    assert(heard);
     fx_eq eq={0};
     for(unsigned j=0;j<256;j++)out[j]=10000;
     fx_equalize(&state,&eq,out,128);assert(out[255]==10000);

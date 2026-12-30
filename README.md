@@ -1,6 +1,6 @@
 # MASHINA STREAMER
 
-Six-track FM1 USB-streaming sampler. v0.4.0 adds automatic MIDI readiness, track FX, global EQ and live sound processing, alongside HOME device settings, six-track GLO mixer/tuning, stereo output and selectable mix gain to self-contained USB project storage, sample browsing and three simultaneous track modes.
+Six-track FM1 USB-streaming sampler. v0.5.0 adds nine FX pages, independent track effects, tempo-synced delay and MIDI CC macros. Includes automatic MIDI readiness, global EQ, HOME device settings, GLO mixer/tuning, stereo output, selectable mix gain, self-contained USB projects and three simultaneous track modes.
 Derived from the MASHINA STREAM experimental engine; that repository remains separate.
 
 ## USB stick layout
@@ -54,7 +54,7 @@ assignments until USB remount or reboot, or persist all of them together with SA
   the selected file's suffix note read-only. File lists wrap both directions.
 - **PLAY on SEL or ENV assignment**: preview selected WAV at original speed.
   PLAY again stops; EOF stops automatically. Preview temporarily pauses MIDI playback and restores it automatically.
-- **MASTER (physical volume knob)**: live output level, including previews. SELECT changes HOME/GLO/LFO pages, never volume. HOME settings are independent of projects.
+- **MASTER (physical volume knob)**: live output level, including previews. SELECT changes HOME/GLO/FX pages, never volume. HOME settings are independent of projects.
 
 Connect a powered USB OTG stick and TRS MIDI controller. Press SEL/ENV/SAVE/GLO to mount, then assign tracks or load a project. MIDI input is ready automatically after cache preparation; there is no manual arming. During preview, source changes or project IO, playback pauses safely and resumes automatically. Directory reads may interrupt active voices briefly; subsequent notes play as soon as MIDI is ready. No manual rename/delete/move/conversion, ADSL or sequencer in this stage.
 
@@ -78,7 +78,7 @@ remain live after loading or saving. Reboot is not needed.
 Each project is a directory under STREAMER/PROJECTS with its same-named MSP
 settings file and independent INSTRUMENTS/SAMPLES folders. MAP and CLASSIC copy
 only assigned WAVs; MULTI copies its complete bank. Inactive mode assignments,
-disabled tracks are included, together with track volume, pan, transpose and trigger delay, track FX and global EQ (MSP3; MSP1/MSP2 load with neutral effects, MSP1 also has neutral mixer settings). Physical MASTER volume is live and never restored from a project. Identical dependencies
+disabled tracks are included, together with track volume, pan, transpose and trigger delay, track FX, global EQ, BPM and CC macros (MSP4; MSP1–MSP3 load with default new parameters, BPM and empty macros). Physical MASTER volume is live and never restored from a project. Identical dependencies
 are reused; conflicting files are never overwritten (use SAVE AS with a new name).
 Previously referenced multisample banks cannot gain unexpected notes during an
 update. Old unreferenced project WAVs are retained. Project loading validates
@@ -112,19 +112,44 @@ HOME controls: hold time (0.3–0.6 s), continuous knob speedup, idle button glo
 
 GLO 1/3 shows the six tracks. GLO 2/3 shows all six tracks and their four mixer values in one table (K1–K4 column headers; PRESETS selects the highlighted row). MAP transpose changes playback pitch, not pad assignment; CLASSIC adds pitch shift to the existing root-relative range; MULTI selects the transposed exact note WAV (missing notes do not play). Offset is a positive trigger delay, not a sample start trim; gate note-off cancels pending triggers. There is no manual arming; mixer edits are live and source changes automatically rebuild caches. HOME/GLO PLAY is panic. No per-note mixer controls.
 
-### Real-time processing (FX / LFO)
-All modes support six independent track effect settings. FX shows all tracks
-and amounts; PRESETS selects a track. K1 DRIVE, K2 CHORUS, K3 DELAY, K4 REVERB
-(0–100%). Chorus, delay (~186 ms feedback echo) and reverb use compact shared
-wet returns at reduced internal sample rates to preserve streaming RAM.
-LFO SELECT cycles four pages; PRESETS selects track:
-- CUTOFF: K1 100–16000 Hz (32 steps), K2 OFF/LP/HP/BP/NOTCH, K3 mix.
-- RESONANCE: K1 resonance 0–100%, K2 cutoff, K3 filter type, K4 mix.
-  CUTOFF and RESONANCE edit the same filter, not two serial filters.
-- BITCRUSH: K1 reduces resolution from 16 to 1 bit; K2 wet mix.
-- DOWNSAMPLE: K1 sample-and-hold factor 1–64; K2 wet mix.
-GLO 3/3 global three-band EQ has K1 low, K2 mid, K3 high (±15 dB), K4 on/off.
-All effects are bypassed by default; live edits do not reread WAVs. Preview
-is dry (HOME speaker EQ and master remain active). PLAY on FX/LFO/GLO/HOME
-is panic. Settings persist in projects. Effects process the track sum, not
-individual voices; full-effect polyphony needs physical verification.
+### Real-time processing (FX)
+All three modes support independent track effects. SELECT cycles nine pages,
+PRESETS selects track (BPM is global). LFO is unused.
+
+| Page | K1 | K2 | K3 | K4 |
+|---|---|---|---|---|
+| DRIVE | Amount | Hard/soft/fold | Tone (darkening) | Mix |
+| DELAY | Amount | Free time 20–1000 ms | Feedback 0–90% | Free / 1/16 / 1/8 triplet / 1/8 / dotted 1/8 / 1/4 |
+| REVERB | Amount | Size | Decay | Damping |
+| CHORUS | Amount | Rate | Depth | Stereo width |
+| CUTOFF | 100–16000 Hz | OFF/LP/HP/BP/NOTCH | Mix | — |
+| RESONANCE | Amount | Cutoff | Filter type | Mix |
+| BITCRUSH | 16–1 bit | Mix | — | — |
+| DOWNSAMPLE | 1–64x | Mix | — | — |
+| BPM | 40–240 BPM | — | — | — |
+
+CUTOFF/RESONANCE edit the same filter. BPM drives synced delay; free-time
+delay ignores BPM. No external MIDI clock in this version. All effects are
+bypassed by default. Each track has isolated wet history and parameters.
+The delay's compact companded pool is divided among enabled delay tracks;
+longer times or more delay tracks lower its wet sample rate. Changes to the
+effective delay time or active delay partition clear affected echo history.
+Chorus and reverb also use compact reduced-rate wet processing; dry streaming
+remains full-rate, and the 15-page arena is unchanged. Preview is dry.
+Physical MASTER and HOME speaker EQ remain independent.
+
+### REC — MIDI CC macros
+Up to 32 project macros; each has a MIDI channel, CC number, target, range
+0–127, reverse, type (RNG/TGL), and enable. To add:
+1. REC, OCT+, then move a controller CC.
+2. Open FX or GLO, select the desired track/page, and turn the destination
+   knob. The new macro appears in REC. Capture does not change the target.
+3. SELECT selects macro row; K1 type, K2 min, K3 max, K4 reverse. ALGORITHM (or PRESETS)
+   clockwise enables, counterclockwise disables. OCT- requests deletion,
+   OCT+ confirms, OCT- cancels. In learn mode OCT- cancels.
+4. Play or move controller normally on any page. Range maps the full target
+   range; toggle uses rising CC values >=64 with release below 64.
+Targets: all FX parameters (including global BPM), GLO volume, pan, transpose,
+trigger delay, global EQ gains and enable. Note routing and device-specific
+HOME settings are deliberately not macro targets. Macros and BPM save/load
+with a project. Reserved MIDI channel mode CC120–127 are not learnable.

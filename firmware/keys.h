@@ -18,6 +18,7 @@
 #define KEY_GLO 128u
 #define KEY_FX 256u
 #define KEY_LFO 512u
+#define KEY_REC 1024u
 static volatile unsigned led_dim_us=3;
 static void pa_level(unsigned pin,int high){if(high)PA(0)|=1u<<pin;else PA(0)&=~(1u<<pin);}
 static void key_init(void){
@@ -43,7 +44,7 @@ static void led_pulse(unsigned col,unsigned active){
     if(bright){led_lines(bright);fm1_delay_us(32u-d);}
     led_lines(0);
 }
-static unsigned keys_scan(unsigned *enc,unsigned k[5],unsigned scan_knobs,unsigned active){
+static unsigned keys_scan(unsigned *enc,unsigned k[6],unsigned scan_knobs,unsigned active){
     unsigned a[11]={0},b[2]={0};
     /* Three shared PLAY/SELECT/PRESETS columns, followed by the full panel scan. */
     shift(0xf7feu);fm1_delay_us(10);a[0]=~PA(4);b[0]=~PB(4);led_pulse(0,active);
@@ -57,6 +58,7 @@ static unsigned keys_scan(unsigned *enc,unsigned k[5],unsigned scan_knobs,unsign
         k[0]=((a[8]>>4)&2u)|((a[9]>>5)&1u);k[1]=((a[8]&1u)<<1)|(a[9]&1u);
         k[2]=((a[6]&1u)<<1)|(a[7]&1u);k[3]=((a[4]&1u)<<1)|(a[5]&1u);
         k[4]=((b[0]>>6)&2u)|((b[1]>>7)&1u);
+        k[5]=((a[2]&1u)<<1)|(a[3]&1u); /* ALGORITHM, verified PA0 cols 2/3 */
         if(a[7]&(1u<<5))keys|=KEY_HOME;
         if(a[4]&(1u<<5))keys|=KEY_SEL; /* printed SCL/SEL role */
         if(a[2]&(1u<<5))keys|=KEY_ENV;
@@ -64,6 +66,7 @@ static unsigned keys_scan(unsigned *enc,unsigned k[5],unsigned scan_knobs,unsign
         if(a[8]&(1u<<6))keys|=KEY_GLO;
         if(a[6]&(1u<<5))keys|=KEY_FX;
         if(a[0]&(1u<<5))keys|=KEY_LFO;
+        if(a[7]&(1u<<6))keys|=KEY_REC;
     }else{
         /* Light-only columns: no input settle/read or encoder work while armed.
            Blank between every latch; note LEDs remain off. */

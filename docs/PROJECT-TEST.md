@@ -1,4 +1,4 @@
-# MASHINA STREAMER v0.4.0 — project storage hardware test
+# MASHINA STREAMER v0.5.0 — project storage hardware test
 
 Install only the gated FWSC using verified MASHINA LOADER dry run and
 same-device backup match. Retain a known-good recovery FWSC. Use a backed-up

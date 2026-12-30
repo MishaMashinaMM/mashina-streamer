@@ -10,7 +10,7 @@ static int32_t wet(int32_t a,int32_t b,unsigned dry){return a+(b-a)*(int32_t)(10
 unsigned fx_hz(unsigned n){return hz[n>31?31:n];}
 int fx_valid(const fx_params *p){
     return p->drive<=100&&p->chorus<=100&&p->delay<=100&&p->reverb<=100&&p->cutoff<=31&&p->type<=4&&
-        p->resonance<=100&&p->filter_dry<=100&&p->crush<=15&&p->crush_dry<=100&&p->down<=63&&p->down_dry<=100;
+        p->resonance<=100&&p->filter_dry<=100&&p->crush<=15&&p->crush_dry<=100&&p->down<=63&&p->down_dry<=100&&p->drive_dry<=100&&p->drive_shape<=2&&p->drive_tone<=100&&p->delay_time<=98&&p->delay_feedback<=90&&p->delay_sync<=5&&p->reverb_size<=100&&p->reverb_decay<=100&&p->reverb_damp<=100&&p->chorus_rate<=100&&p->chorus_depth<=100&&p->chorus_width<=100;
 }
 int fx_eq_valid(const fx_eq *p){return p->low>=-15&&p->low<=15&&p->mid>=-15&&p->mid<=15&&p->high>=-15&&p->high<=15&&p->on<=1;}
 int fx_active(const fx_params *p){return p->drive||p->chorus||p->delay||p->reverb||(p->type&&p->filter_dry<100)||(p->crush&&p->crush_dry<100)||(p->down&&p->down_dry<100);}
@@ -29,10 +29,14 @@ fx_coeff fx_coefficients(const fx_params *p){
     return c;
 }
 int32_t fx_sample(fx_track_state *s,const fx_params *p,const fx_coeff *c,int32_t x){
-    if(p->drive){
+    if(p->drive&&p->drive_dry<100){
         int32_t d=clip(x,262144)*(100+7*(int32_t)p->drive)/100;
-        x=wet(x,clip(d,32767),100-p->drive);
-    }
+        if(p->drive_shape==1){d=clip(d,65535);d=d*16383/(16383+(d<0?-d:d))*2;}
+        else if(p->drive_shape==2){d=(int32_t)((uint32_t)(d+32768)&131071u)-32768;if(d>32767)d=65534-d;}
+        else d=clip(d,32767);
+        if(p->drive_tone){s->tone+=(d-s->tone)/(1+(int32_t)p->drive_tone/8);d=s->tone;}else s->tone=d;
+        x=wet(x,wet(x,d,100-p->drive),p->drive_dry);
+    }else s->tone=0;
     if(p->type&&p->filter_dry<100){
         int32_t in=clip(x/16,16383);
         int32_t y=clip((in*c->b0+s->x1*c->b1+s->x2*c->b2-s->y1*c->a1-s->y2*c->a2)/16384,16383);
@@ -57,44 +61,80 @@ static int8_t compact(int32_t x){
     for(unsigned bit=64;bit;bit>>=1)if((r|bit)*(r|bit)<=a)r|=bit;
     return (int8_t)(x<0?-(int)r:(int)r);
 }
-void fx_returns(fx_state *s,int32_t *out,unsigned frames,unsigned mask){
-    static const unsigned len[3]={109,127,148},base[3]={0,109,236};
-    if(!(mask&1))s->cp=s->cv=s->lfo=0;
-    if(!(mask&2)){s->dp=s->dv=s->delay_phase=0;s->delay_input=s->delay_out=0;}
-    if(!(mask&4))for(unsigned i=0;i<3;i++)s->rp[i]=s->rv[i]=0;
-    for(unsigned j=0;j<frames;j+=4){
-        unsigned n=frames-j<4?frames-j:4;int32_t l=0,r=0;
-        if(mask&1){
-            unsigned tri=s->lfo<8192?s->lfo:16383-s->lfo;
-            unsigned tap=55+tri/64,idx=(s->cp+256-tap)&255;
-            int32_t a=s->cv>=tap?s->chorus[idx]:0,b=s->cv>=tap+15?s->chorus[(idx+241)&255]:0;
-            s->chorus[s->cp]=(int16_t)clip(s->send[0][j/4]/(int)n,32767);
-            s->cp=(s->cp+1)&255;if(s->cv<256)s->cv++;
-            s->lfo=(s->lfo+1)&16383;l+=a/2;r+=b/2;
+void fx_defaults(fx_params *p){
+    *p=(fx_params){.cutoff=24,.delay_time=17,.delay_feedback=40,.reverb_size=70,.reverb_decay=60,.reverb_damp=30,.chorus_rate=35,.chorus_depth=65,.chorus_width=100};
+}
+unsigned fx_delay_ms(const fx_params *p,unsigned bpm){
+    static const unsigned num[]={0,1,1,1,3,1},den[]={1,4,3,2,4,1};
+    if(!p->delay_sync)return 20+10*p->delay_time;
+    if(bpm<40)bpm=40;
+    if(bpm>240)bpm=240;
+    return 60000u*num[p->delay_sync]/(bpm*den[p->delay_sync]);
+}
+void fx_delay_partition(fx_state *s,unsigned mask){
+    if(s->delay_mask==mask)return;
+    s->delay_mask=mask;
+    for(unsigned i=0;i<6;i++){fx_wet_state *w=&s->wet[i];w->dp=w->dv=w->len=w->phase=0;w->ds=w->delay_out=0;}
+}
+void fx_track_returns(fx_state *s,unsigned t,const fx_params *p,unsigned bpm,int32_t *out,const int32_t *in,unsigned frames,int32_t l,int32_t r){
+    fx_wet_state *w=&s->wet[t];
+    unsigned cap=0,base=0;
+    if(p->delay&&s->delay_mask&(1u<<t)){
+        unsigned count=0,rank=0;
+        for(unsigned i=0;i<6;i++)if(s->delay_mask&(1u<<i)){count++;if(i<t)rank++;}
+        cap=FX_DELAY_BYTES/count;base=rank*cap;
+        unsigned groups=(fx_delay_ms(p,bpm)*441u+79u)/80u; /* 44.1 frames/ms, groups of eight */
+        unsigned period=(groups+cap-1)/cap;if(!period)period=1;
+        unsigned len=(groups+period/2)/period;if(!len)len=1;if(len>cap)len=cap;
+        if(w->len!=len||w->period!=period){w->dp=w->dv=w->phase=0;w->ds=w->delay_out=0;w->len=len;w->period=period;}
+    }else {w->len=w->dp=w->dv=w->phase=0;w->ds=w->delay_out=0;}
+    if(!p->chorus)w->cp=w->cv=w->lfo=0;
+    static const unsigned offsets[]={0,37,80},limits[]={37,43,48};
+    for(unsigned i=0;i<3;i++){
+        unsigned len=limits[i]*(50+p->reverb_size/2)/100;
+        if(!p->reverb||w->rl[i]!=len){w->rp[i]=w->rv[i]=0;w->damp[i]=0;w->rl[i]=len;}
+    }
+    if(!cap&&!p->chorus&&!p->reverb)return;
+    for(unsigned j=0;j<frames;j+=8){
+        unsigned n=frames-j<8?frames-j:8;int32_t sample=0;
+        if(in)for(unsigned k=0;k<n;k++)sample+=clip(in[j+k],32767);
+        sample/= (int)n;
+        int32_t a=0,b=0;
+        if(p->chorus){
+            unsigned tri=w->lfo<32768?w->lfo:65535-w->lfo;
+            unsigned tap=10+tri*(8+p->chorus_depth*32/100)/32768;
+            unsigned tap2=tap+1+p->chorus_width*8/100;
+            int32_t x=w->cv>=tap?expand(s->chorus[t][(w->cp+64-tap)&63]):0;
+            int32_t y=w->cv>=tap2?expand(s->chorus[t][(w->cp+64-tap2)&63]):0;
+            s->chorus[t][w->cp]=compact(sample);w->cp=(w->cp+1)&63;if(w->cv<64)w->cv++;
+            w->lfo=(uint16_t)(w->lfo+2+p->chorus_rate*35/100);
+            a+=x*p->chorus/200;b+=y*p->chorus/200;
         }
-        if(mask&2){
-            /* 185.8 ms at 5.5125 kHz, compact feedback tail. */
-            int32_t in=s->send[1][j/4]/(int)n;
-            if(s->delay_phase){
-                int32_t a=s->dv==1024?expand(s->delay[s->dp]):0;
-                s->delay[s->dp]=compact(clip((s->delay_input+in)/2+a*2/5,32767));
-                s->dp=(s->dp+1)&1023;if(s->dv<1024)s->dv++;
-                s->delay_out=a;s->delay_phase=0;
-            }else{s->delay_input=in;s->delay_phase=1;}
-            l+=s->delay_out/2;r+=s->delay_out/2;
-        }
-        if(mask&4){
-            int32_t in=s->send[2][j/4]/(int)n,a[3];
-            for(unsigned i=0;i<3;i++){
-                unsigned pos=base[i]+s->rp[i];
-                a[i]=s->rv[i]==len[i]?s->reverb[pos]:0;
-                s->reverb[pos]=(int16_t)clip(in+a[i]*4/5,32767);
-                if(++s->rp[i]==len[i])s->rp[i]=0;
-                if(s->rv[i]<len[i])s->rv[i]++;
+        if(cap){
+            w->ds+=sample;
+            if(++w->phase>=w->period){
+                int32_t v=w->dv==w->len?expand(s->delay[base+w->dp]):0;
+                s->delay[base+w->dp]=compact(clip(w->ds/(int)w->period+v*p->delay_feedback/100,32767));
+                if(++w->dp==w->len)w->dp=0;
+                if(w->dv<w->len)w->dv++;
+                w->phase=0;w->ds=0;w->delay_out=v;
             }
-            l+=(a[0]+a[1])/4;r+=(a[1]+a[2])/4;
+            a+=w->delay_out*p->delay/100;b+=w->delay_out*p->delay/100;
         }
-        for(unsigned k=0;k<n;k++){out[2*(j+k)]+=l;out[2*(j+k)+1]+=r;}
+        if(p->reverb){
+            int32_t v[3];
+            for(unsigned i=0;i<3;i++){
+                unsigned pos=offsets[i]+w->rp[i];
+                v[i]=w->rv[i]==w->rl[i]?expand(s->reverb[t][pos]):0;
+                w->damp[i]+=(v[i]-w->damp[i])/(1+p->reverb_damp/12);
+                s->reverb[t][pos]=compact(clip(sample+w->damp[i]*(35+p->reverb_decay*59/100)/100,32767));
+                if(++w->rp[i]==w->rl[i])w->rp[i]=0;
+                if(w->rv[i]<w->rl[i])w->rv[i]++;
+            }
+            a+=(v[0]+v[1])*p->reverb/300;b+=(v[1]+v[2])*p->reverb/300;
+        }
+        a=a*l/128;b=b*r/128;
+        for(unsigned k=0;k<n;k++){out[2*(j+k)]+=a;out[2*(j+k)+1]+=b;}
     }
 }
 void fx_equalize(fx_state *s,const fx_eq *p,int32_t *out,unsigned frames){

@@ -470,45 +470,37 @@ uint32_t pv_render_stereo(pv_player *p,int32_t *out,uint32_t frames,pv_output *s
 }
 uint32_t pv_render_fx(pv_player *p,int32_t *out,uint32_t frames,pv_output *state,fx_state *fx,const fx_eq *equalizer,unsigned limiter,unsigned mono,unsigned eq,unsigned gain){
     if(!p||frames>FX_FRAMES)return pv_render_stereo(p,out,frames,state,limiter,mono,eq,gain);
-    unsigned enabled=0,send=0,voices=0;
+    unsigned enabled=0,delay_mask=0,voices=0;
     for(unsigned t=0;t<PV_TRACKS;t++)if(p->mask&(1u<<t)){
         const fx_params *f=&p->track[t].fx;
-        enabled|=fx_active(f);send|=(f->chorus?1u:0)|(f->delay?2u:0)|(f->reverb?4u:0);
+        enabled|=fx_active(f);if(f->delay)delay_mask|=1u<<t;
     }
+    fx_delay_partition(fx,delay_mask);
     if(!enabled){
         collect_mix(p,out,frames,1,-1);
-        if(fx->was_active){
-            fx->cv=fx->dv=fx->cp=fx->dp=fx->lfo=fx->delay_phase=0;
-            fx->delay_input=fx->delay_out=0;
-            for(unsigned t=0;t<3;t++)fx->rp[t]=fx->rv[t]=0;
-            memset(fx->track,0,sizeof fx->track);fx->was_active=0;
-        }
+        if(fx->was_active){memset(fx->track,0,sizeof fx->track);memset(fx->wet,0,sizeof fx->wet);fx->was_active=0;}
     }else{
         fx->was_active=1;
         for(unsigned i=0;i<p->capacity;i++)if(p->voice[i].active)voices|=1u<<p->voice[i].track;
-        memset(out,0,frames*2*sizeof *out);if(send)memset(fx->send,0,sizeof fx->send);
+        memset(out,0,frames*2*sizeof *out);
         for(unsigned t=0;t<PV_TRACKS;t++){
             fx_track_state *st=&fx->track[t];
-            if(!(voices&(1u<<t))){*st=(fx_track_state){0};continue;}
+            if(!(p->mask&(1u<<t))){*st=(fx_track_state){0};fx->wet[t]=(fx_wet_state){0};continue;}
             pv_track *tr=&p->track[t];const fx_params *f=&tr->fx;
-            collect_mix(p,fx->scratch,frames,0,(int)t);
             int32_t vol=(100-tr->attenuation)*128/100,l=tr->pan>0?vol*(100-tr->pan)/100:vol,r=tr->pan<0?vol*(100+tr->pan)/100:vol;
-            fx_coeff c={0};if(f->type)c=fx_coefficients(f);
-            unsigned process=f->drive||f->type||f->crush||f->down;
-            if(!process)*st=(fx_track_state){0};
-            for(unsigned j=0;j<frames;j++){
-                int32_t x=fx->scratch[j];
-                if(process)x=fx_sample(st,f,&c,x);
-                out[2*j]+=x*l/128;out[2*j+1]+=x*r/128;
-                if(f->chorus||f->delay||f->reverb){
-                    int32_t a=x*vol/128;
-                    if(f->chorus)fx->send[0][j/4]+=a*f->chorus/100;
-                    if(f->delay)fx->send[1][j/4]+=a*f->delay/100;
-                    if(f->reverb)fx->send[2][j/4]+=a*f->reverb/100;
+            unsigned active=voices&(1u<<t);
+            if(active){
+                collect_mix(p,fx->scratch,frames,0,(int)t);
+                fx_coeff c={0};if(f->type)c=fx_coefficients(f);
+                unsigned process=f->drive||f->type||f->crush||f->down;
+                if(!process)*st=(fx_track_state){0};
+                for(unsigned j=0;j<frames;j++){
+                    int32_t x=fx->scratch[j];if(process)x=fx_sample(st,f,&c,x);
+                    fx->scratch[j]=x;out[2*j]+=x*l/128;out[2*j+1]+=x*r/128;
                 }
-            }
+            }else *st=(fx_track_state){0};
+            fx_track_returns(fx,t,f,fx->bpm?fx->bpm:120,out,active?fx->scratch:0,frames,l,r);
         }
-        fx_returns(fx,out,frames,send);
     }
     fx_equalize(fx,equalizer,out,frames);
     return finish_stereo(p,out,frames,state,limiter,mono,eq,gain);

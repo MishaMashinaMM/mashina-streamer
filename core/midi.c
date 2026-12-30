@@ -25,6 +25,7 @@ unsigned midi_pitched_byte(stream_midi *p,uint8_t b){
     if(!p->got){p->first=b;p->got=1;return 0;}
     p->got=0;
     if(type==0xb0&&(p->first==120||p->first==123))return PV_EVENT(PV_PANIC,ch,0);
+    if(type==0xb0&&p->first<120)return MIDI_CC(ch,p->first,b);
     if(type==0x90&&b)return PV_EVENT(PV_ON,ch,p->first);
     if(type==0x80||type==0x90)return PV_EVENT(PV_OFF,ch,p->first);
     return 0;
