@@ -21,7 +21,7 @@ const char *sr_capture_failure(unsigned reason);
 int sr_capture_init(sr_capture *s,const uh_audio *a,uint32_t rate,unsigned gain,uint32_t limit);
 /* One completed USB packet; no storage calls here. */
 int sr_capture_packet(sr_capture *s,const uint8_t *data,unsigned n);
-/* Drain at most one sector; push may occur reentrantly in storage callback
+/* Drain at most one checked batch (or sector); push may occur reentrantly in storage callback
    but ring bytes currently being written are not released until success. */
 int sr_capture_drain(sr_capture *s,unsigned final);
 #endif

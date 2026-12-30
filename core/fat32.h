@@ -48,13 +48,19 @@ int mf_mkdir(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
 int mf_put(mf_volume *v,uint32_t parent,const char *name,uint32_t size,mf_source_fn source,void *ctx,int replace,mf_entry *entry);
 /* Foreground exclusive direct-to-disk PCM16 writer: caller brackets with
    mf_write_begin/end and supplies a bounded recording capacity. */
+#define MF_RECORD_BATCH_SECTORS 4u
+#define MF_RECORD_BATCH_BYTES (512u*MF_RECORD_BATCH_SECTORS)
+/* Callback must physically write and read back every byte, not use cache. */
+typedef int (*mf_checked_blocks_fn)(void *,uint32_t,const uint8_t *,unsigned);
 typedef struct {
     mf_volume *v;
+    mf_checked_blocks_fn batch;
     uint32_t parent,first,reserved,limit,rate,size;
     char name[13];
-    uint8_t sector[512];
+    uint8_t sector[MF_RECORD_BATCH_BYTES];
 } mf_record;
 int mf_record_open(mf_volume *v,mf_record *r,uint32_t parent,const char *name,uint32_t rate,uint32_t max_pcm);
+int mf_record_set_batch(mf_record *r,mf_checked_blocks_fn fn);
 int mf_record_append(mf_record *r,const uint8_t *pcm,uint32_t n);
 int mf_record_finish(mf_record *r,mf_entry *out);
 int mf_record_abort(mf_record *r);

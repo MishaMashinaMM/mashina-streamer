@@ -443,13 +443,28 @@ int mf_record_open(mf_volume *v,mf_record *r,uint32_t parent,const char *name,ui
     memset(r,0,sizeof *r);r->v=v;r->parent=parent;r->first=first;r->reserved=need;r->limit=max_pcm;r->rate=rate;
     memcpy(r->name,name,name_len+1u);r->size=44u;return 0;
 }
+int mf_record_set_batch(mf_record *r,mf_checked_blocks_fn fn){
+    if(!r||!r->v||!r->v->writing||r->v->write_failed||r->size!=44u||!fn)return -1;
+    r->batch=fn;return 0;
+}
+static int record_batch_write(mf_record *r,uint32_t off){
+    mf_volume *v=r->v;const unsigned count=MF_RECORD_BATCH_SECTORS;
+    uint32_t base=data_lba(v,r->first),extent=r->reserved*v->spc;
+    if(!v->writing||v->write_failed||off>=extent||count>extent-off||
+       base<v->data_lba||base>=v->limit||off>=v->limit-base||count>v->limit-base-off)return write_bad(v);
+    v->data_cached=v->fat_cached=MF_NONE;
+    if(r->batch(v->ctx,base+off,r->sector,count))return write_bad(v);
+    return 0;
+}
 int mf_record_append(mf_record *r,const uint8_t *pcm,uint32_t n){
     if(!r||!r->v||!r->v->writing||r->v->write_failed||(!pcm&&n)||(n&1u)||n>r->limit-(r->size-44u))return -1;
+    uint32_t bytes=r->batch?MF_RECORD_BATCH_BYTES:512u;
     while(n){
-        uint32_t at=r->size%512u,k=512u-at;if(k>n)k=n;
+        uint32_t at=r->size%bytes,k=bytes-at;if(k>n)k=n;
         memcpy(r->sector+at,pcm,k);r->size+=k;pcm+=k;n-=k;
-        if(!(r->size%512u)){
-            if(write_block(r->v,data_lba(r->v,r->first)+r->size/512u-1u,r->sector))return -1;
+        if(!(r->size%bytes)){
+            uint32_t off=(r->size-bytes)/512u;
+            if(r->batch?record_batch_write(r,off):write_block(r->v,data_lba(r->v,r->first)+off,r->sector))return -1;
         }
     }
     return 0;
@@ -469,11 +484,14 @@ int mf_record_finish(mf_record *r,mf_entry *out){
     if(!r||!r->v||!out)return -1;
     mf_volume *v=r->v;
     if(!v->writing||v->write_failed||r->size<=44u||!record_unique(v,r->parent,r->name))return -1;
-    uint32_t lba=data_lba(v,r->first),at=r->size%512u;
+    uint32_t bytes=r->batch?MF_RECORD_BATCH_BYTES:512u;
+    uint32_t lba=data_lba(v,r->first),at=r->size%bytes;
     if(at){
-        memset(r->sector+at,0,512u-at);
+        uint32_t padded=(at+511u)&~511u,start=(r->size-at)/512u;
+        memset(r->sector+at,0,padded-at);
         if(r->size<512u)recording_header(r->sector,r->size,r->rate);
-        if(write_block(v,lba+r->size/512u,r->sector))return -1;
+        for(uint32_t i=0;i<padded;i+=512u)
+            if(write_block(v,lba+start+i/512u,r->sector+i))return -1;
     }
     if(r->size>=512u){
         if(sector(v,lba,0))return write_bad(v);

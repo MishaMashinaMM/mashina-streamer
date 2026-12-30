@@ -95,8 +95,9 @@ int sr_capture_packet(sr_capture *s,const uint8_t *data,unsigned n){
 }
 int sr_capture_drain(sr_capture *s,unsigned final){
     if(!s||s->failed)return -1;
-    if(!s->used||(!final&&s->used<512))return 0;
-    unsigned n=s->used;if(n>512)n=512;
+    unsigned bytes=s->file.batch?MF_RECORD_BATCH_BYTES:512u;
+    if(!s->used||(!final&&s->used<bytes))return 0;
+    unsigned n=s->used;if(n>bytes)n=bytes;
     if(n>SR_RING_BYTES-s->read)n=SR_RING_BYTES-s->read;
     if(mf_record_append(&s->file,s->ring+s->read,n)){sr_capture_fail(s,SR_FAIL_WRITE);return -1;}
     s->read+=n;if(s->read==SR_RING_BYTES)s->read=0;s->used-=n;return 1;

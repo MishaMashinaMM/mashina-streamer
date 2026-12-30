@@ -101,7 +101,7 @@ static const char *record_status="READY";
 static char record_name[13]="rec001.wav";
 /* Snapshot before the arena is returned to playback; no live redraw
    or additional USB requests from error reporting. */
-static struct {uint32_t packets,rate;uint16_t rx;uint8_t csr,reason,schedule,channels,bits;} record_diag;
+static struct {uint32_t packets,rate;uint16_t rx;uint8_t csr,reason,schedule,channels,bits,stage,opcode,owner;} record_diag;
 static const uint32_t record_rates[]={11025,22050,44100};
 static int us_capture_pump(unsigned bulk);
 static void ui_draw(void);
@@ -792,6 +792,9 @@ static void record_end(unsigned want_save){
     /* Preserve root cause and input format independently of playback arena. */
     record_diag.packets=r->packets;record_diag.rx=link->last_rx;record_diag.csr=link->last_csr;
     record_diag.reason=r->failed;record_diag.schedule=link->schedule.failed;
+    record_diag.stage=link->fail_latched?link->fail_stage:link->stage;
+    record_diag.opcode=link->fail_latched?link->fail_opcode:link->opcode;
+    record_diag.owner=link->fail_latched?link->fail_owner:link->schedule.owner;
     record_diag.rate=r->in_rate;record_diag.channels=r->channels;record_diag.bits=(uint8_t)(r->bytes*8u);
     playing=preview=buffering=0;
     uint32_t ie=fm1_icfg();fm1_irq_off();
@@ -832,6 +835,7 @@ static void record_action(void){
         }while(seconds>=7);
         if(!rc)record_max=seconds;
     }
+    if(!rc)rc=mf_record_set_batch(&r->file,us_record_blocks);
     if(rc||sr_capture_init(r,&us_devices.audio,rate,record_gain,record_max*2u*rate)){
         record_end(0);if(!vol.write_failed&&!sie_fault)record_status="CANNOT RESERVE RECORDING";dirty=1;return;
     }
@@ -1051,6 +1055,9 @@ static void ui_record_screen(void){
     if(record_diag.reason){
         str_add(s,&n,"PKT:");num_add(s,&n,record_diag.packets);str_add(s,&n," RX:");num_add(s,&n,record_diag.rx);
         str_add(s,&n," CSR:");num_add(s,&n,record_diag.csr);str_add(s,&n," F:");num_add(s,&n,record_diag.schedule);
+        str_add(s,&n,record_diag.opcode==0x2a?" W":record_diag.opcode==0x28?" R":" A");
+        num_add(s,&n,record_diag.stage);
+        str_add(s,&n,record_diag.owner==UH_BULK?"B":record_diag.owner==UH_AUDIO?"A":"-");
     }
     textline(156,s,BLUE,1);
     s[0]=0;n=0;str_add(s,&n,"FILE: ");name_add(s,&n,record_name,12);

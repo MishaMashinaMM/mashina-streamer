@@ -11,7 +11,7 @@
 #define DATA (FAT+2*FATSZ)
 #define BLOCKS (DATA+66000u)
 static uint8_t (*image)[512];
-static unsigned writes,fail_at,corrupt_at;
+static unsigned writes,fail_at,corrupt_at,batches;
 static mf_volume v;
 static sr_capture streaming;
 static sr_capture *inject;
@@ -20,6 +20,12 @@ static void le(uint8_t *p,uint32_t x,unsigned n){while(n--){*p++=(uint8_t)x;x>>=
 static uint32_t r32(const uint8_t *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static int rd(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS)return -1;memcpy(b,image[lba],512);return 0;}
 static int wr(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS)return -1;if(++writes==fail_at)return -1;memcpy(image[lba],b,512);if(writes==corrupt_at)image[lba][100]^=1;if(inject){sr_capture *s=inject;inject=0;assert(!sr_capture_packet(s,inject_packet,sizeof inject_packet));}return 0;}
+static int batch_cb(void *ctx,uint32_t lba,const uint8_t *b,unsigned count){
+    uint8_t checked[512];assert(count==MF_RECORD_BATCH_SECTORS);batches++;
+    for(unsigned i=0;i<count;i++)if(wr(ctx,lba+i,(uint8_t *)b+512u*i))return -1;
+    for(unsigned i=0;i<count;i++)if(rd(ctx,lba+i,checked)||memcmp(checked,b+512u*i,512))return -1;
+    return 0;
+}
 static int sync_cb(void *ctx){(void)ctx;return 0;}
 static void setup(void){
     image=calloc(BLOCKS,512);assert(image);
@@ -41,12 +47,14 @@ int main(void){
     assert(!mf_put(&v,dir,"garbage.wav",52,pattern,0,0,&e));
     assert(!sr_next_name(&v,dir,name)&&!strcmp(name,"rec006.wav"));
     assert(!mf_record_open(&v,&rec,dir,name,22050,200000));
+    assert(!mf_record_set_batch(&rec,batch_cb));
     uint32_t first=rec.first,reserved=rec.reserved;
     assert(reserved>128&&fat(first)==first+1&&fat(first+reserved-1)==0x0fffffffu);
     assert(mf_find_file(&v,dir,name,&e)==0);
     uint8_t pcm[2222],out[2222];for(unsigned i=0;i<sizeof pcm;i++)pcm[i]=(uint8_t)(i*7u);
     unsigned before=writes;
     for(unsigned i=0;i<sizeof pcm;){unsigned n=sizeof pcm-i;if(n>154)n=154;assert(!mf_record_append(&rec,pcm+i,n));i+=n;}
+    assert(batches==1&&writes==before+4&&mf_record_set_batch(&rec,batch_cb)<0);
     assert(writes>before&&mf_find_file(&v,dir,name,&e)==0); /* data physically written before stop */
     assert(!mf_record_finish(&rec,&e)&&!strcmp(e.name,"rec006.wav")&&e.size==sizeof pcm+44);
     uint32_t used=(e.size+511)/512;assert(fat(first+used-1)==0x0fffffffu&&fat(first+used)==0&&fat(first+reserved-1)==0);
@@ -62,8 +70,14 @@ int main(void){
     assert(!mf_record_append(&rec,pcm,1000)&&!mf_record_abort(&rec)&&fat(first)==0);
     assert(mf_find_file(&v,dir,name,&e)==0);
     assert(!mf_record_open(&v,&rec,dir,name,11025,468));
+    assert(!mf_record_set_batch(&rec,batch_cb));
     assert(!mf_record_append(&rec,pcm,468)&&!mf_record_finish(&rec,&e)&&e.size==512);
     assert(!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==468);
+    assert(!sr_next_name(&v,dir,name)&&!mf_record_open(&v,&rec,dir,name,11025,1800));
+    assert(!mf_record_set_batch(&rec,batch_cb));
+    before=writes;assert(!mf_record_append(&rec,pcm,1300)&&writes==before);
+    assert(!mf_record_finish(&rec,&e)&&!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==1300);
+    assert(!mf_read_at(&f,w.data_offset,out,1300)&&!memcmp(pcm,out,1300));
     assert(!mf_put(&v,dir,"rec999.wav",48,pattern,0,0,&e));
     assert(!sr_next_name(&v,dir,name)&&!strcmp(name,"rec1000.wav"));
     assert(!mf_record_open(&v,&rec,dir,name,44100,1024u));
@@ -90,18 +104,19 @@ int main(void){
     for(unsigned i=0;i<512;i+=2)assert((unsigned)(out[i]|out[i+1]<<8)==15000u);
     assert(!sr_next_name(&v,dir,name)&&!mf_record_open(&v,&streaming.file,dir,name,44100,200000));
     a=(uh_audio){.rate=48000,.channels=1,.bytes=2};
+    assert(!mf_record_set_batch(&streaming.file,batch_cb));
     assert(!sr_capture_init(&streaming,&a,44100,200,200000));
     for(unsigned i=0;i<48;i++)le(inject_packet+2*i,20000,2);
-    for(unsigned i=0;i<8;i++)assert(!sr_capture_packet(&streaming,inject_packet,sizeof inject_packet));
+    for(unsigned i=0;i<24;i++)assert(!sr_capture_packet(&streaming,inject_packet,sizeof inject_packet));
     unsigned accepted=streaming.accepted;inject=&streaming;
     assert(sr_capture_drain(&streaming,0)==1&&!inject&&streaming.accepted>accepted);
-    assert(streaming.used==streaming.accepted-512);
+    assert(streaming.used==streaming.accepted-MF_RECORD_BATCH_BYTES);
     for(unsigned i=0;i<1000;i++){
         assert(!sr_capture_packet(&streaming,inject_packet,sizeof inject_packet));
         while(sr_capture_drain(&streaming,0)>0){}
     }
     while(sr_capture_drain(&streaming,1)>0){}
-    assert(streaming.packets==1009&&streaming.accepted==2u*(1009u*44100u/1000u));
+    assert(streaming.packets==1025&&streaming.accepted==2u*(1025u*44100u/1000u));
     assert(!mf_record_finish(&streaming.file,&e)&&!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==streaming.accepted);
     assert(!mf_read_at(&f,w.data_offset+2048,out,512));
     for(unsigned i=0;i<512;i+=2)assert((unsigned)(out[i]|out[i+1]<<8)==32767u);
@@ -151,5 +166,13 @@ int main(void){
     corrupt_at=writes+1;assert(mf_record_append(&rec,pcm,512)<0&&v.write_failed);
     assert(mf_record_finish(&rec,&e)<0&&mf_find_file(&v,dir,name,&e)==0);
     assert(mf_write_end(&v)<0&&mf_write_begin(&v,wr,sync_cb)<0);
+    free(image);writes=corrupt_at=0;setup();
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!mf_record_open(&v,&rec,v.root,"rec001.wav",44100,4096u));
+    assert(!mf_record_set_batch(&rec,batch_cb));
+    corrupt_at=writes+3;
+    assert(mf_record_append(&rec,pcm,sizeof pcm)<0&&v.write_failed);
+    assert(mf_record_finish(&rec,&e)<0&&mf_find_file(&v,v.root,"rec001.wav",&e)==0);
+    assert(mf_write_end(&v)<0);
     free(image);puts("direct recording: reserved extent, incremental checked writes, PCM16 WAV, sequence, abort, error safety PASS");
 }

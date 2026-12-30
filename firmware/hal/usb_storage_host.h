@@ -33,9 +33,18 @@ static uint32_t us_capture_clock(void){
     if(us_rec->subticks>=FM1_TICKS_PER_US){us_rec->subticks-=FM1_TICKS_PER_US;us_rec->us++;}
     return us_rec->us;
 }
+/* Snapshot the first failure, rather than the following BOT cleanup. */
+static void us_capture_latch(unsigned owner){
+    if(us_rec&&!us_rec->fail_latched){
+        us_rec->fail_latched=1;us_rec->fail_stage=us_rec->stage;
+        us_rec->fail_opcode=us_rec->opcode;us_rec->fail_owner=(uint8_t)owner;
+    }
+}
 static unsigned us_capture_schedule(unsigned bulk){
     unsigned frame=us_frame();uint32_t now=us_capture_clock();
-    return uh_schedule_next(&us_rec->schedule,frame,now,bulk);
+    unsigned action=uh_schedule_next(&us_rec->schedule,frame,now,bulk);
+    if(us_rec->schedule.failed)us_capture_latch(us_rec->schedule.owner);
+    return action;
 }
 static unsigned us_capture_schedule_failure(unsigned owner){
     switch(us_rec->schedule.failed){
@@ -47,7 +56,10 @@ static unsigned us_capture_schedule_failure(unsigned owner){
 }
 static void us_capture_complete(unsigned owner,int ok){
     unsigned frame=us_frame();uint32_t now=us_capture_clock();
-    if(uh_schedule_complete(&us_rec->schedule,owner,frame,now,ok))sr_capture_fail(&us_rec->pcm,us_capture_schedule_failure(owner));
+    if(uh_schedule_complete(&us_rec->schedule,owner,frame,now,ok)){
+        us_capture_latch(owner);sr_capture_fail(&us_rec->pcm,us_capture_schedule_failure(owner));
+    }
+    if(us_rec->pcm.failed)us_capture_latch(owner);
 }
 #define US_DIM 0u
 
@@ -236,6 +248,20 @@ static int us_capture_pump(unsigned bulk){
     }
     return sie_fault?-1:0;
 }
+/* No request is pending between BOT phases. Give the device time to
+   prepare data/status while preserving the microphone's SOF service.
+   This is pacing, not a guarantee about media readiness. */
+static int us_capture_idle(unsigned delay){
+    uint32_t t=fm1_ticks();
+    while(us_rec&&!us_rec->pcm.failed&&!us_rec->pcm.full&&fm1_ticks()-t<delay*FM1_TICKS_PER_US){
+        if(us_capture_pump(0))return -1;
+        fm1_wdt_feed();(void)usb_cancel_requested();
+    }
+    return sie_fault?-1:0;
+}
+static void us_phase(unsigned opcode,unsigned stage){
+    if(us_rec){us_rec->opcode=(uint8_t)opcode;us_rec->stage=(uint8_t)stage;}
+}
 static void us_bulk_finished(int ok){
     if(us_rec&&us_rec->schedule.owner==UH_BULK){
         if(!ok&&!us_rec->pcm.failed)us_rec->last_csr=(uint8_t)us_poll_bits;
@@ -263,7 +289,7 @@ static int us_bulk_out(const uint8_t *p, uint32_t n)
 }
 
 /* up to n bytes in: the count read, or -1 (a stall: the endpoint cleared, -2) */
-static int us_bulk_in(uint8_t *d, uint32_t n)
+static int us_bulk_in(uint8_t *d, uint32_t n,unsigned *mismatch)
 {
     uint32_t got = 0, k;
     while (got < n) {
@@ -283,7 +309,8 @@ static int us_bulk_in(uint8_t *d, uint32_t n)
         k = sie_rd(S_RXCOUNT1) | sie_rd(US_RXCOUNT2) << 8;
         fm1_usb_rx_sync();
         if (k > 64u || k > n - got){sie_fault=1;us_bulk_finished(0);return us_fail("BAD USB PACKET");}
-        memcpy(d + got, us_rxb, k);
+        if(mismatch){if(memcmp(d+got,us_rxb,k))*mismatch=1;}
+        else memcpy(d + got, us_rxb, k);
         sie_wr(S_RXCSR1, 0x10);                            /* the packet taken */
         us_bulk_finished(1);
         got += k;
@@ -294,7 +321,7 @@ static int us_bulk_in(uint8_t *d, uint32_t n)
 }
 
 /* a SCSI command, its data (if any) in: bulk-only transport (CBW, data, CSW). 0, 1 the stick refused it, -1 */
-static int us_scsi(const uint8_t *cdb, uint32_t clen, uint8_t *d, uint32_t n)
+static int us_scsi_ex(const uint8_t *cdb, uint32_t clen, uint8_t *d, uint32_t n,unsigned verify)
 {
     if(sie_fault)return -1;
     uint8_t *c = us_cbw;
@@ -309,16 +336,41 @@ static int us_scsi(const uint8_t *cdb, uint32_t clen, uint8_t *d, uint32_t n)
     memcpy(c + 15, cdb, clen);
     /* USB mass-storage only: WRITE(10), SYNCHRONIZE CACHE(10) plus existing reads. */
     if (cdb[0]!=0x12 && cdb[0]!=0x00 && cdb[0]!=0x03 && cdb[0]!=0x25 && cdb[0]!=0x28 && cdb[0]!=0x2a && cdb[0]!=0x35) return us_fail("BAD SCSI COMMAND");
+    unsigned mismatch=0;
+    us_phase(cdb[0],1);
     if (us_bulk_out(c, 31))
         return -1;
-    int got=n?(out?(us_bulk_out(d,n)?-1:(int)n):us_bulk_in(d,n)):0;
+    if(us_rec&&cdb[0]==0x28){us_phase(cdb[0],5);if(us_capture_idle(2000u))return -1;}
+    us_phase(cdb[0],2);
+    int got=n?(out?(us_bulk_out(d,n)?-1:(int)n):us_bulk_in(d,n,verify?&mismatch:0)):0;
     if(got==-1)return -1;
-    if (us_bulk_in(c, 13) != 13 && (sie_fault || usb_cancel_requested() || us_bulk_in(c, 13) != 13))  /* the CSW (again after a stall) */
+    if(us_rec&&out){us_phase(cdb[0],4);if(us_capture_idle(4000u))return -1;}
+    us_phase(cdb[0],3);
+    if (us_bulk_in(c, 13,0) != 13 && (sie_fault || usb_cancel_requested() || us_bulk_in(c, 13,0) != 13))  /* the CSW (again after a stall) */
         return -1;
     if(memcmp(c,"USBS",4)||us_le(c+4,4)!=us_tag)return us_fail("BAD USB REPLY");
-    if(!c[12])return got==(int)n&&!us_le(c+8,4)?0:us_fail("SHORT USB READ");
+    if(!c[12]){
+        if(got!=(int)n||us_le(c+8,4))return us_fail("SHORT USB READ");
+        if(mismatch)return us_fail("RECORD VERIFY FAILED");
+        us_phase(0,0);return 0;
+    }
     us_err = "STICK ERROR";
     return 1;                                              /* (the command went through; the stick said no) */
+}
+
+static int us_scsi(const uint8_t *cdb,uint32_t clen,uint8_t *d,uint32_t n){
+    return us_scsi_ex(cdb,clen,d,n,0);
+}
+/* Contiguous recording data only. Compare the full physical readback
+   in the USB packet buffer, then validate CSW; no cached verification. */
+static int us_record_blocks(void *ctx,uint32_t lba,const uint8_t *data,unsigned count){
+    (void)ctx;
+    if(count!=MF_RECORD_BATCH_SECTORS||count>us_blocks||lba>us_blocks-count)return us_fail("BAD RECORD SECTORS");
+    uint8_t cdb[10]={0x2a,0,(uint8_t)(lba>>24),(uint8_t)(lba>>16),(uint8_t)(lba>>8),(uint8_t)lba,0,0,(uint8_t)count,0};
+    us_lba=~0u;
+    if(us_scsi(cdb,10,(uint8_t *)data,count*512u))return -1;
+    cdb[0]=0x28;
+    return us_scsi_ex(cdb,10,(uint8_t *)data,count*512u,1);
 }
 
 
