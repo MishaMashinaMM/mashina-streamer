@@ -54,7 +54,7 @@ static int16_t filter(sr_capture *s,int16_t v){
 }
 static int output(sr_capture *s,int32_t x){
     if(s->accepted==s->limit){s->full=1;return 0;}
-    if(s->used>SR_RING_BYTES-2){s->failed=1;return -1;}
+    if(s->used>SR_RING_BYTES-2){sr_capture_fail(s,SR_FAIL_RING);return -1;}
     x=clip(x*(int32_t)s->gain/100);uint32_t level=x<0?(uint32_t)-x:(uint32_t)x;
     if(level>s->peak)s->peak=level;
     uint16_t u=(uint16_t)x;s->ring[s->write]=(uint8_t)u;s->ring[s->write+1]=(uint8_t)(u>>8);
@@ -66,11 +66,12 @@ int sr_capture_packet(sr_capture *s,const uint8_t *data,unsigned n){
     if(!s||s->failed||!s->in_rate)return -1;
     if(s->full)return 0;
     unsigned stride=s->channels*s->bytes;
-    if(!data||!n||n>384||n%stride){s->failed=1;return -1;}
-    /* Permit asynchronous clock drift of one sample/frame. A short packet
-       cannot be silently treated as arbitrary missing audio. */
+    if(!data||!n||n>384||n%stride){sr_capture_fail(s,SR_FAIL_PACKET);return -1;}
+    /* Permit asynchronous clock drift of one sample/frame. First packet may
+       be short during interface startup; keep its real samples, no padding.
+       Once started, short packets fail closed. */
     unsigned frames=n/stride;
-    if(frames+1u<s->in_rate/1000u||frames>(s->in_rate+999u)/1000u+1u){s->failed=1;return -1;}
+    if((s->packets&&frames+1u<s->in_rate/1000u)||frames>(s->in_rate+999u)/1000u+1u){sr_capture_fail(s,SR_FAIL_CADENCE);return -1;}
     for(unsigned i=0;i<n&&!s->full;i+=stride){
         int32_t x=sample(data+i,s->bytes);
         if(s->channels==2)x=(x+sample(data+i+s->bytes,s->bytes))/2;
@@ -97,6 +98,28 @@ int sr_capture_drain(sr_capture *s,unsigned final){
     if(!s->used||(!final&&s->used<512))return 0;
     unsigned n=s->used;if(n>512)n=512;
     if(n>SR_RING_BYTES-s->read)n=SR_RING_BYTES-s->read;
-    if(mf_record_append(&s->file,s->ring+s->read,n)){s->failed=1;return -1;}
+    if(mf_record_append(&s->file,s->ring+s->read,n)){sr_capture_fail(s,SR_FAIL_WRITE);return -1;}
     s->read+=n;if(s->read==SR_RING_BYTES)s->read=0;s->used-=n;return 1;
+}
+
+const char *sr_capture_failure(unsigned reason){
+    switch(reason){
+    case SR_FAIL_PACKET:return "MIC PACKET INVALID - NO WAV";
+    case SR_FAIL_CADENCE:return "MIC PACKET RATE - NO WAV";
+    case SR_FAIL_RING:return "RECORD BUFFER FULL - NO WAV";
+    case SR_FAIL_WRITE:return "RECORD WRITE FAILED";
+    case SR_FAIL_ALT:return "MIC ALT FAILED - NO WAV";
+    case SR_FAIL_SET_RATE:return "MIC SET RATE - NO WAV";
+    case SR_FAIL_GET_RATE:return "MIC GET RATE - NO WAV";
+    case SR_FAIL_RATE_MISMATCH:return "MIC RATE MISMATCH - NO WAV";
+    case SR_FAIL_EP4:return "MIC EP4 SETUP - NO WAV";
+    case SR_FAIL_AUDIO_CSR:return "MIC RX ERROR - NO WAV";
+    case SR_FAIL_AUDIO_TIMEOUT:return "MIC RX TIMEOUT - NO WAV";
+    case SR_FAIL_SOF_GAP:return "USB FRAME GAP - NO WAV";
+    case SR_FAIL_DEADLINE:return "MIC FRAME MISSED - NO WAV";
+    case SR_FAIL_SOF_FROZEN:return "USB SOF STOPPED - NO WAV";
+    case SR_FAIL_MSC:return "MSC TRANSFER FAILED - NO WAV";
+    case SR_FAIL_STOP:return "MIC STOP FAILED";
+    default:return "CAPTURE FAILED - NO WAV";
+    }
 }

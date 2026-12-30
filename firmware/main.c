@@ -99,6 +99,9 @@ static unsigned record_active,record_rate=2,record_gain=100,record_seconds,recor
 static uint32_t record_at;
 static const char *record_status="READY";
 static char record_name[13]="rec001.wav";
+/* Snapshot before the arena is returned to playback; no live redraw
+   or additional USB requests from error reporting. */
+static struct {uint32_t packets,rate;uint16_t rx;uint8_t csr,reason,schedule,channels,bits;} record_diag;
 static const uint32_t record_rates[]={11025,22050,44100};
 static int us_capture_pump(unsigned bulk);
 static void ui_draw(void);
@@ -404,7 +407,7 @@ static int enter_screen(unsigned s){
     if(s==LFO||s==HOME||s==FX||(s==GLO&&rec_wait==2&&!mounted))return 0;
     if(!mounted)mount_usb();
     if(s==REC){
-        record_seconds=record_max=record_meter=0;
+        record_seconds=record_max=record_meter=0;memset(&record_diag,0,sizeof record_diag);
         record_status=!mounted?"CONNECT USB STICK":!us_devices.audio.ep?"CONNECT USB AUDIO":"READY";
         if(mounted&&us_devices.audio.ep){
             unsigned paused=suspend_performance();mf_entry e;
@@ -768,9 +771,10 @@ static void project_action(void){
    project scratch. The USB pump is only called from foreground, including
    packet-boundary hooks in the FAT writer. No RAM-only recording workflow. */
 static void record_end(unsigned want_save){
-    sr_capture *r=&arena.recording.pcm;
+    us_record_link *link=&arena.recording;sr_capture *r=&link->pcm;
     record_active=0; /* no UI capture pump during stop/finalization */
     int stopped=us_capture_stop();
+    if(stopped)sr_capture_fail(r,SR_FAIL_STOP);
     record_seconds=r->accepted/(2u*record_rates[record_rate]);
     if(stopped||sie_fault||r->failed)want_save=0;
     if(want_save&&r->accepted){
@@ -785,6 +789,10 @@ static void record_end(unsigned want_save){
         if(sie_fault){vol.write_failed=1;vol.writing=0;}
         else if(mf_write_end(&vol))saved=0;
     }
+    /* Preserve root cause and input format independently of playback arena. */
+    record_diag.packets=r->packets;record_diag.rx=link->last_rx;record_diag.csr=link->last_csr;
+    record_diag.reason=r->failed;record_diag.schedule=link->schedule.failed;
+    record_diag.rate=r->in_rate;record_diag.channels=r->channels;record_diag.bits=(uint8_t)(r->bytes*8u);
     playing=preview=buffering=0;
     uint32_t ie=fm1_icfg();fm1_irq_off();
     for(unsigned i=0;i<7;i++)knob_steps[i]=0;
@@ -795,7 +803,7 @@ static void record_end(unsigned want_save){
     }else{
         request_prepare();
         record_status=saved?(r->full?"SAVED - TIME LIMIT":"RECORDING SAVED"):
-            r->failed?"CAPTURE FAILED - NO WAV":r->accepted?"RECORDING NOT SAVED":"NO AUDIO RECORDED";
+            r->failed?sr_capture_failure(r->failed):r->accepted?"RECORDING NOT SAVED":"NO AUDIO RECORDED";
     }
     dirty=1;
 }
@@ -810,7 +818,7 @@ static void record_action(void){
     perf_live=0;buffering=1;rec_wait=0;
     us_record_link *link=&arena.recording;memset(link,0,sizeof *link);
     sr_capture *r=&link->pcm;
-    record_seconds=record_meter=record_max=0;record_status="RESERVING USB SPACE";ui_draw();
+    record_seconds=record_meter=record_max=0;memset(&record_diag,0,sizeof record_diag);record_status="RESERVING USB SPACE";ui_draw();
     uint32_t samples=0,dir=0,rate=record_rates[record_rate];
     int rc=mf_write_begin(&vol,write_sector,sync_usb);
     if(!rc)rc=sr_destination(&vol,catalog.root,&samples,&dir,record_name);
@@ -829,7 +837,7 @@ static void record_action(void){
     }
     /* Draw all fixed fields before enabling time-critical capture. */
     record_status="RECORDING";ui_draw();
-    if(us_capture_start(link)){r->failed=1;record_end(0);return;}
+    if(us_capture_start(link)){sr_capture_fail(r,SR_FAIL_EP4);record_end(0);return;}
     buffering=0;record_active=1;record_at=fm1_ticks();dirty=0;
     play_events=button_events=0;
 }
@@ -1024,16 +1032,28 @@ static void record_draw_live(void){
 }
 static void ui_record_screen(void){
     static const char *const rates[]={"11.025K","22.05K","44.1K"};
-    textline(31,"REC | USB AUDIO / MONO",BLUE,1);
+    char fmt[40]={0};unsigned f=0;str_add(fmt,&f,"REC | USB AUDIO / MONO");
+    if(record_diag.reason&&record_diag.rate){
+        fmt[0]=0;f=0;str_add(fmt,&f,"REC IN: ");num_add(fmt,&f,record_diag.rate);
+        str_add(fmt,&f," ");num_add(fmt,&f,record_diag.channels);str_add(fmt,&f,"CH ");num_add(fmt,&f,record_diag.bits);str_add(fmt,&f,"BIT");
+    }
+    textline(31,fmt,BLUE,1);
     home_cell(0,"K1 RATE",rates[record_rate]);
     fx_value(1,"K2 GAIN",record_gain,"%");
-    textline(130,"INPUT LEVEL",BLUE,1);border(5,142,230,14);
+    /* Keep exact cause visible even when dirty-media warning takes footer. */
+    textline(130,record_diag.reason?sr_capture_failure(record_diag.reason):"INPUT LEVEL",record_diag.reason?RED:BLUE,1);border(5,142,230,14);
     /* Draw meter's empty slots only on entry / after stop; never on knob turns. */
     if(!record_active){
         if(!record_meter_init){for(unsigned i=0;i<16;i++)lcd_fill(8+i*14,145,12,8,BG);lcd_sync();record_meter_init=1;}
         record_meter_draw(0);
     }
-    char s[40]={0};unsigned n=0;str_add(s,&n,"FILE: ");name_add(s,&n,record_name,12);
+    char s[40]={0};unsigned n=0;
+    if(record_diag.reason){
+        str_add(s,&n,"PKT:");num_add(s,&n,record_diag.packets);str_add(s,&n," RX:");num_add(s,&n,record_diag.rx);
+        str_add(s,&n," CSR:");num_add(s,&n,record_diag.csr);str_add(s,&n," F:");num_add(s,&n,record_diag.schedule);
+    }
+    textline(156,s,BLUE,1);
+    s[0]=0;n=0;str_add(s,&n,"FILE: ");name_add(s,&n,record_name,12);
     textline(164,s,WHITE,1);
     s[0]=0;n=0;if(record_max){str_add(s,&n,"MAX ");num_add(s,&n,record_max);str_add(s,&n," S");}
     text_region(6,186,84,s,BLUE,0,1,0);

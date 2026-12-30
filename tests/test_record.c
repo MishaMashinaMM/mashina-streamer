@@ -113,9 +113,13 @@ int main(void){
     assert(streaming.full&&streaming.accepted==22050);
     assert(!sr_capture_init(&streaming,&a,44100,100,200000));
     unsigned packet=0;while(!streaming.failed&&packet++<1000)(void)sr_capture_packet(&streaming,inject_packet,sizeof inject_packet);
-    assert(streaming.failed&&streaming.used==SR_RING_BYTES&&streaming.accepted==SR_RING_BYTES);
+    assert(streaming.failed==SR_FAIL_RING&&streaming.used==SR_RING_BYTES&&streaming.accepted==SR_RING_BYTES);
     assert(!sr_capture_init(&streaming,&a,44100,100,200000));
-    assert(sr_capture_packet(&streaming,inject_packet,5)<0&&streaming.failed);
+    assert(sr_capture_packet(&streaming,inject_packet,5)<0&&streaming.failed==SR_FAIL_PACKET);
+    sr_capture_fail(&streaming,SR_FAIL_STOP);assert(streaming.failed==SR_FAIL_PACKET);
+    assert(!sr_capture_init(&streaming,&a,44100,100,200000));
+    assert(!sr_capture_packet(&streaming,inject_packet,24)&&streaming.packets==1);
+    assert(sr_capture_packet(&streaming,inject_packet,24)<0&&streaming.failed==SR_FAIL_CADENCE);
     /* Validate every supported input/output rate against exact fractional
        packet cadence, both signs and subframe widths. */
     const uint32_t inputs[]={11025,16000,22050,32000,44100,48000},outputs[]={11025,22050,44100};

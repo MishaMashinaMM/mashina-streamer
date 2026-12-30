@@ -112,6 +112,22 @@ int uh_discover(uh_devices *d,uh_control ctl,uh_wait wait,void *ctx,uint8_t *scr
     return d->msc.in?0:-1;
 }
 
+/* A valid SET_CUR ACK is sufficient if GET_CUR explicitly stalls; some
+   UAC1 devices do not implement readback. Conversely, a SET_CUR stall may
+   mean a fixed rate, so only accept it if GET_CUR confirms the exact rate.
+   Never accept a timeout, malformed reply or confirmed rate mismatch. */
+unsigned uh_audio_activate(const uh_audio *a,uh_control ctl,void *ctx){
+    if(!a||!ctl||!a->ep||ctl(ctx,a->address,a->mps,1,11,a->alt,a->iface,0,0)!=0)return UH_ACT_ALT;
+    if(!a->frequency_control)return UH_ACT_OK;
+    uint8_t b[3]={(uint8_t)a->rate,(uint8_t)(a->rate>>8),(uint8_t)(a->rate>>16)};
+    int set=ctl(ctx,a->address,a->mps,0x22,1,0x100,0x80u|a->ep,b,3);
+    if(set!=3&&set!=UH_CTL_STALL)return UH_ACT_SET_RATE;
+    int get=ctl(ctx,a->address,a->mps,0xa2,0x81,0x100,0x80u|a->ep,b,3);
+    if(get==UH_CTL_STALL&&set==3)return UH_ACT_OK;
+    if(get!=3)return UH_ACT_GET_RATE;
+    return le24(b)==a->rate?UH_ACT_OK:UH_ACT_RATE_MISMATCH;
+}
+
 /* A conservative initial admission window: audio first; require a 250 us
    guard before the next frame to start a 64-byte MSC packet. This bounds
    admission, not completion: NAKs can keep a real controller busy longer. */
@@ -121,9 +137,11 @@ static int observe(uh_schedule *s,unsigned frame,uint32_t now){
     if(!s->observed){s->observed=1;s->frame=frame;s->edge_us=s->seen_us=now;s->audio_done=1;return 0;}
     unsigned delta=(frame-s->frame)&2047u;
     if(delta){
-        if(delta!=1||!s->audio_done)s->failed=1;
+        /* Before the first observed SOF edge no capture has begun. A delayed
+           initial synchronization must not look like a lost recorded frame. */
+        if(!s->failed&&s->observed==2){if(delta!=1)s->failed=UH_FAULT_GAP;else if(!s->audio_done)s->failed=UH_FAULT_DEADLINE;}
         s->frame=frame;s->edge_us=s->seen_us;s->audio_done=0;s->observed=2;
-    }else if(now-s->edge_us>25000u)s->failed=1; /* frozen SOF */
+    }else if(!s->failed&&now-s->edge_us>25000u)s->failed=UH_FAULT_FROZEN; /* frozen SOF */
     s->seen_us=now;return s->failed?-1:0;
 }
 unsigned uh_schedule_next(uh_schedule *s,unsigned frame,uint32_t now,unsigned pending){
@@ -139,7 +157,7 @@ unsigned uh_schedule_next(uh_schedule *s,unsigned frame,uint32_t now,unsigned pe
 int uh_schedule_complete(uh_schedule *s,unsigned owner,unsigned frame,uint32_t now,int ok){
     if(!s->owner||owner!=s->owner)return -1; /* retain ownership on caller bug */
     s->owner=0;
-    if(!ok)s->failed=1;
+    if(!ok&&!s->failed)s->failed=UH_FAULT_TERMINAL;
     if(owner==UH_AUDIO&&((frame-s->frame)&2047u)==0)s->audio_done=1;
     /* Audio that completes in a later frame is ambiguous: fail closed. */
     if(observe(s,frame,now)||s->failed)return -1;

@@ -79,3 +79,10 @@ User approved combined v0.3.0 gated FWSC build. Native preflight and main fast-f
 
 
 - User explicitly approved gated v0.7.0 FWSC build. Previous full native optimized/ASan/UBSan suite and strict 32-bit syntax passed on the integrated candidate; only version/metadata changes for build. Target RAM/flash and both independent loader geometry audits must pass before installation. Physical direct-stick regression, hub enumeration and capture/save tests still pending.
+
+
+## Pending REC startup compatibility and retained error detail
+- v0.7.0 GitHub native and target/installer audit succeeded (db6b6885). Physical test with desktop USB microphone and Behringer U-PHORIA UM2: immediate CAPTURE FAILED - NO WAV, no visible meter movement, same at all three output sample rates / gain 50–200%. Root cause still unknown (initialization, packet/USB timing). No evidence that device is incompatible or simultaneous recording is impossible.
+- `uh_audio_activate`: accept explicit terminal GET_CUR stall only after acknowledged SET_CUR; or terminal SET_CUR stall only when GET_CUR confirms desired rate. No timeout/incorrect readback fallback. First aligned nonempty partial packet permitted; no startup frame-gap rejection before first observed SOF edge, strict thereafter. No relaxed write safety or acceptance of missed frames mid-recording.
+- First error reason latched (alt, set/get rate, mismatch, EP4, RX CSR/timeout, SOF gap/deadline/freeze, packet/cadence, ring, MSC/write/stop). REC retains exact reason, native input rate/channels/width, packet count, last RX size, decimal CSR and SOF status across arena reuse. Dirty-media warning still footer when applicable. No extra debug controls or playback/capture changes. Target memory audit pending.
+- Focused optimized and ASan/UBSan USB host/recorder tests PASS; strict 32-bit freestanding syntax PASS. Await explicit approval for next FWSC; then ordinary REC attempt on each device and read exact error/photo if it still fails.

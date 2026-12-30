@@ -47,6 +47,16 @@ static int ctl(void *ctx,unsigned addr,unsigned mps,unsigned rt,unsigned req,uns
     assert(0);return -1;
 }
 static void wait_cb(void *ctx,unsigned ms){((mock *)ctx)->wait+=ms;}
+typedef struct {int alt,set,get;uint32_t returned;unsigned calls;} activation_mock;
+static int act_ctl(void *ctx,unsigned addr,unsigned mps,unsigned rt,unsigned req,unsigned val,unsigned idx,uint8_t *b,unsigned n){
+    activation_mock *m=ctx;m->calls++;assert(addr==2&&mps==64);
+    if(rt==1){assert(req==11&&val==1&&idx==2&&!n&&!b);return m->alt;}
+    assert(n==3&&val==0x100&&idx==0x83);
+    if(rt==0x22){assert(req==1&&b[0]==0x44&&b[1]==0xac&&!b[2]);return m->set;}
+    assert(rt==0xa2&&req==0x81);
+    if(m->get==3){b[0]=(uint8_t)m->returned;b[1]=(uint8_t)(m->returned>>8);b[2]=(uint8_t)(m->returned>>16);}
+    return m->get;
+}
 int main(void){
     uh_msc m={0};uh_audio a={0};
     assert(!uh_parse_config(stick,sizeof stick,&m,&a)&&m.in==2&&m.out==1&&!a.ep);
@@ -62,6 +72,18 @@ int main(void){
     t=(mock){.root=8};assert(!uh_discover(&d,ctl,wait_cb,&t,scratch,sizeof scratch)&&d.msc.address==1&&!d.hub_address&&!d.audio.ep);
     t=(mock){.root=9,.fail_reset=1};assert(uh_discover(&d,ctl,wait_cb,&t,scratch,sizeof scratch)<0&&!d.msc.in);
     t=(mock){.root=8,.oversize=1};assert(uh_discover(&d,ctl,wait_cb,&t,scratch,sizeof scratch)<0&&!d.msc.in);
+    a=(uh_audio){.rate=44100,.address=2,.mps=64,.iface=2,.alt=1,.ep=3,.frequency_control=1};
+    activation_mock am={.set=3,.get=3,.returned=44100};
+    assert(uh_audio_activate(&a,act_ctl,&am)==UH_ACT_OK&&am.calls==3);
+    am=(activation_mock){.set=3,.get=UH_CTL_STALL};assert(uh_audio_activate(&a,act_ctl,&am)==UH_ACT_OK);
+    am=(activation_mock){.set=UH_CTL_STALL,.get=3,.returned=44100};assert(uh_audio_activate(&a,act_ctl,&am)==UH_ACT_OK);
+    am=(activation_mock){.set=UH_CTL_STALL,.get=UH_CTL_STALL};assert(uh_audio_activate(&a,act_ctl,&am)==UH_ACT_GET_RATE);
+    am=(activation_mock){.set=-1,.get=3,.returned=44100};assert(uh_audio_activate(&a,act_ctl,&am)==UH_ACT_SET_RATE&&am.calls==2);
+    am=(activation_mock){.set=3,.get=-1};assert(uh_audio_activate(&a,act_ctl,&am)==UH_ACT_GET_RATE);
+    am=(activation_mock){.set=3,.get=3,.returned=48000};assert(uh_audio_activate(&a,act_ctl,&am)==UH_ACT_RATE_MISMATCH);
+    am=(activation_mock){.alt=-1};assert(uh_audio_activate(&a,act_ctl,&am)==UH_ACT_ALT&&am.calls==1);
+    a.frequency_control=0;am=(activation_mock){0};assert(uh_audio_activate(&a,act_ctl,&am)==UH_ACT_OK&&am.calls==1);
+    puts("UAC activation ACK, terminal STALL compatibility, confirmed rate and transport failure PASS");
     uh_schedule sc;uh_schedule_reset(&sc);
     assert(uh_schedule_next(&sc,2047,990,1)==UH_WAIT); /* wait for actual SOF edge */
     assert(uh_schedule_next(&sc,0,1000,1)==UH_AUDIO);
@@ -81,13 +103,23 @@ int main(void){
     assert(uh_schedule_next(&sc,2,3210,1)==UH_BULK);
     assert(uh_schedule_next(&sc,5,6010,1)==UH_WAIT);
     assert(uh_schedule_complete(&sc,UH_BULK,5,6020,1)<0);
-    assert(uh_schedule_next(&sc,5,6030,1)==UH_ERROR);
+    assert(uh_schedule_next(&sc,5,6030,1)==UH_ERROR&&sc.failed==UH_FAULT_GAP);
     uh_schedule_reset(&sc);assert(uh_schedule_next(&sc,0,0xfffffff0u,1)==UH_WAIT);
     assert(uh_schedule_next(&sc,1,0x20u,1)==UH_AUDIO);
     assert(!uh_schedule_complete(&sc,UH_AUDIO,1,0x80u,1));
     assert(uh_schedule_next(&sc,1,0x100u,1)==UH_BULK);
     assert(uh_schedule_complete(&sc,UH_BULK,1,0x200u,0)<0);
     assert(uh_schedule_next(&sc,2,0x500u,1)==UH_ERROR);
+    assert(sc.failed==UH_FAULT_TERMINAL);
+    uh_schedule_reset(&sc);assert(uh_schedule_next(&sc,0,0,0)==UH_WAIT);
+    assert(uh_schedule_next(&sc,3,3000,0)==UH_AUDIO&&!sc.failed); /* no recorded frames yet */
+    assert(!uh_schedule_complete(&sc,UH_AUDIO,3,3200,1));
+    uh_schedule_reset(&sc);assert(uh_schedule_next(&sc,0,0,0)==UH_WAIT);
+    assert(uh_schedule_next(&sc,1,1000,0)==UH_AUDIO);
+    assert(uh_schedule_next(&sc,2,2000,0)==UH_WAIT&&sc.failed==UH_FAULT_DEADLINE);
+    assert(uh_schedule_complete(&sc,UH_AUDIO,2,2100,0)<0&&sc.failed==UH_FAULT_DEADLINE);
+    uh_schedule_reset(&sc);assert(uh_schedule_next(&sc,0,0,0)==UH_WAIT);
+    assert(uh_schedule_next(&sc,0,26000,0)==UH_ERROR&&sc.failed==UH_FAULT_FROZEN);
     puts("USB SOF wrap, audio priority, bulk ownership, deadline and failure PASS");
     puts("USB configuration bounds, UAC1 capture, direct MSC, powered hub enumeration and reset failure PASS");
 }

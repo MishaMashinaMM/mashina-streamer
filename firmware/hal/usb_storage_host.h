@@ -37,9 +37,17 @@ static unsigned us_capture_schedule(unsigned bulk){
     unsigned frame=us_frame();uint32_t now=us_capture_clock();
     return uh_schedule_next(&us_rec->schedule,frame,now,bulk);
 }
+static unsigned us_capture_schedule_failure(unsigned owner){
+    switch(us_rec->schedule.failed){
+    case UH_FAULT_GAP:return SR_FAIL_SOF_GAP;
+    case UH_FAULT_DEADLINE:return SR_FAIL_DEADLINE;
+    case UH_FAULT_FROZEN:return SR_FAIL_SOF_FROZEN;
+    default:return owner==UH_BULK?SR_FAIL_MSC:SR_FAIL_AUDIO_CSR;
+    }
+}
 static void us_capture_complete(unsigned owner,int ok){
     unsigned frame=us_frame();uint32_t now=us_capture_clock();
-    if(uh_schedule_complete(&us_rec->schedule,owner,frame,now,ok))us_rec->pcm.failed=1;
+    if(uh_schedule_complete(&us_rec->schedule,owner,frame,now,ok))sr_capture_fail(&us_rec->pcm,us_capture_schedule_failure(owner));
 }
 #define US_DIM 0u
 
@@ -142,30 +150,36 @@ static void us_wait_callback(void *ctx,unsigned ms){(void)ctx;us_wait_ms(ms);}
    Use its FS bulk-emulated ISO IN token style, one packet per SOF. An
    unresolved request is NEVER cancelled to switch FADDR: reset host on
    timeout; a terminal failure invalidates the recording, not its source WAVs. */
+static int us_capture_control(void *ctx,unsigned addr,unsigned mps,unsigned rt,unsigned req,unsigned val,unsigned idx,uint8_t *buf,unsigned len){
+    us_record_link *r=ctx;
+    int n=us_control(0,addr,mps,rt,req,val,idx,buf,len);
+    r->last_csr=(uint8_t)us_poll_bits;r->last_rx=n>0?(uint16_t)n:0;
+    return n<0&&!sie_fault&&us_poll_bits==4u?UH_CTL_STALL:n;
+}
 static int us_capture_start(us_record_link *r){
     uh_audio *a=&us_devices.audio;
-    if(us_rec||sie_fault||!a->ep||!r)return -1;
-    if(us_control(0,a->address,a->mps,1,11,a->alt,a->iface,0,0)<0)return -1;
-    if(a->frequency_control){
-        uint8_t rate[3]={(uint8_t)a->rate,(uint8_t)(a->rate>>8),(uint8_t)(a->rate>>16)};
-        if(us_control(0,a->address,a->mps,0x22,1,0x100,0x80u|a->ep,rate,3)!=3||
-           us_control(0,a->address,a->mps,0xa2,0x81,0x100,0x80u|a->ep,rate,3)!=3||
-           us_le(rate,3)!=a->rate){
-            if(!sie_fault&&us_control(0,a->address,a->mps,1,11,0,a->iface,0,0)<0)sie_fault=1;
-            return us_fail("MIC RATE UNSUPPORTED");
-        }
+    if(!r)return -1;
+    if(us_rec||sie_fault||!a->ep){sr_capture_fail(&r->pcm,SR_FAIL_EP4);return -1;}
+    unsigned activation=uh_audio_activate(a,us_capture_control,r);
+    if(activation!=UH_ACT_OK){
+        static const uint8_t errors[]={SR_FAIL_NONE,SR_FAIL_ALT,SR_FAIL_SET_RATE,SR_FAIL_GET_RATE,SR_FAIL_RATE_MISMATCH};
+        sr_capture_fail(&r->pcm,errors[activation]);
+        /* Retain diagnostic from the failing control request before cleanup. */
+        if(!sie_fault&&activation!=UH_ACT_ALT&&us_control(0,a->address,a->mps,1,11,0,a->iface,0,0)<0)sie_fault=1;
+        return -1;
     }
     FM1_USB_EP4_RADR=(uint32_t)(uintptr_t)r->dma;fm1_usb_rx_sync();
     FM1_USB_CON0&=~(1u<<23); /* enable EP4; Felucca BSP endpoint enable mask */
     sie_wr(S_INDEX,4);sie_wr(S_RXMAXP,0xff);sie_wr(S_RXCSR1,0x90);sie_wr(US_RXCSR2,0);
-    if(sie_fault)return -1;
+    if(sie_fault){sr_capture_fail(&r->pcm,SR_FAIL_EP4);return -1;}
+    r->last_rx=r->last_csr=0;
     uh_schedule_reset(&r->schedule);r->tick=fm1_ticks();r->us=r->subticks=0;r->empty_start=8;us_rec=r;
     return 0;
 }
 static int us_capture_stop(void){
     if(!us_rec)return 0;
     uh_audio *a=&us_devices.audio;
-    if(us_rec->schedule.owner){sie_fault=1;us_rec=0;return -1;}
+    if(us_rec->schedule.owner){sr_capture_fail(&us_rec->pcm,SR_FAIL_STOP);sie_fault=1;us_rec=0;return -1;}
     us_rec=0;
     if(sie_fault)return -1;
     sie_wr(S_INDEX,4);sie_wr(S_RXCSR1,0x10);
@@ -181,26 +195,28 @@ static int us_audio_packet(void){
     sie_wr(S_RXCSR1,0xa0); /* DATA0 + request; reference SUM-1 bulk-emulated ISO */
     for(;;){
         fm1_wdt_feed();(void)usb_cancel_requested();(void)us_capture_schedule(0);
-        csr=sie_rd(S_RXCSR1);
+        csr=sie_rd(S_RXCSR1);us_rec->last_csr=(uint8_t)csr;
         if(sie_fault||fm1_ticks()-started>2500u*FM1_TICKS_PER_US){
             /* No terminal event: pending owner may still be active. Do not
                flush EP4 or issue storage/EP0 requests until host reset. */
-            us_rec->pcm.failed=1;sie_fault=1;return us_fail("MIC USB TIMEOUT");
+            sr_capture_fail(&us_rec->pcm,SR_FAIL_AUDIO_TIMEOUT);sie_fault=1;return us_fail("MIC USB TIMEOUT");
         }
         if(csr&0x4cu){
             sie_wr(S_RXCSR1,0x10);sie_wr(S_RXCSR1,0);
-            us_capture_complete(UH_AUDIO,0);return 0;
+            sr_capture_fail(&us_rec->pcm,SR_FAIL_AUDIO_CSR);us_capture_complete(UH_AUDIO,0);return 0;
         }
         if(csr&1u)break;
     }
     unsigned n=sie_rd(S_RXCOUNT1)|(sie_rd(US_RXCOUNT2)<<8);fm1_usb_rx_sync();
+    us_rec->last_rx=(uint16_t)n;
     sie_wr(S_RXCSR1,0x10);sie_wr(S_RXCSR1,0);
+    if(n>a->packet||n>384u)sr_capture_fail(&us_rec->pcm,SR_FAIL_PACKET);
     us_capture_complete(UH_AUDIO,n<=a->packet&&n<=384u&&!sie_fault);
     if(!us_rec->pcm.failed){
         /* Only tolerate empty startup packets, never omit valid sound or
            accept a zero-sized packet after recording has begun. */
         if(!n&&!us_rec->pcm.packets&&us_rec->empty_start)us_rec->empty_start--;
-        else if(sr_capture_packet(&us_rec->pcm,us_rec->dma,n))us_rec->pcm.failed=1;
+        else (void)sr_capture_packet(&us_rec->pcm,us_rec->dma,n);
     }
     return sie_fault?-1:0;
 }
@@ -211,7 +227,7 @@ static int us_capture_pump(unsigned bulk){
     if(sie_fault)return -1;
     while(us_rec&&!us_rec->pcm.failed&&!us_rec->pcm.full){
         unsigned action=us_capture_schedule(bulk);
-        if(action==UH_ERROR){us_rec->pcm.failed=1;break;}
+        if(action==UH_ERROR){sr_capture_fail(&us_rec->pcm,us_capture_schedule_failure(UH_AUDIO));break;}
         if(action==UH_AUDIO){if(us_audio_packet())return -1;}
         else if(action==UH_BULK)return sie_fault?-1:0;
         else if(!bulk)break;
@@ -222,7 +238,8 @@ static int us_capture_pump(unsigned bulk){
 }
 static void us_bulk_finished(int ok){
     if(us_rec&&us_rec->schedule.owner==UH_BULK){
-        if(sie_fault)us_rec->pcm.failed=1; /* retain owner until reset */
+        if(!ok&&!us_rec->pcm.failed)us_rec->last_csr=(uint8_t)us_poll_bits;
+        if(sie_fault)sr_capture_fail(&us_rec->pcm,SR_FAIL_MSC); /* retain owner until reset */
         else us_capture_complete(UH_BULK,ok);
     }
 }

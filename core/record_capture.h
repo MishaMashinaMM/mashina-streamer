@@ -5,6 +5,7 @@
 #include "usb_host.h"
 #define SR_RING_BYTES 57344u
 #define SR_MAX_SECONDS 120u
+enum {SR_FAIL_NONE,SR_FAIL_PACKET,SR_FAIL_CADENCE,SR_FAIL_RING,SR_FAIL_WRITE,SR_FAIL_ALT,SR_FAIL_SET_RATE,SR_FAIL_GET_RATE,SR_FAIL_RATE_MISMATCH,SR_FAIL_EP4,SR_FAIL_AUDIO_CSR,SR_FAIL_AUDIO_TIMEOUT,SR_FAIL_SOF_GAP,SR_FAIL_DEADLINE,SR_FAIL_SOF_FROZEN,SR_FAIL_MSC,SR_FAIL_STOP};
 typedef struct {
     mf_record file;
     uint32_t in_rate,out_rate,phase,accepted,read,write,used,peak,packets,limit;
@@ -13,6 +14,8 @@ typedef struct {
     int16_t history[48],previous;
     uint8_t ring[SR_RING_BYTES];
 } sr_capture;
+static inline void sr_capture_fail(sr_capture *s,unsigned reason){if(!s->failed)s->failed=reason;}
+const char *sr_capture_failure(unsigned reason);
 /* file is already opened by the caller; resets conversion and bounded ring,
    not the writer. Gain 0..200 percent, source UAC1 PCM16/24. */
 int sr_capture_init(sr_capture *s,const uh_audio *a,uint32_t rate,unsigned gain,uint32_t limit);

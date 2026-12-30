@@ -148,3 +148,7 @@ must coexist. Native audio may be 48 kHz; convert to one supported WAV rate
 
 No code from SUM-1 was copied. Its published design is reference evidence,
 not proof that the mixed MSC/UAC workload works with STREAMER.
+
+
+## First physical test / follow-up
+v0.7.0 failed immediately with both a desktop USB microphone and Behringer UM2, no meter response at any selected WAV rate or tested gain. Generic error was insufficient to identify stage. Pending follow-up distinguishes stream-init, packet cadence, EP4 CSR, SOF and storage errors and retains numeric packet evidence on REC. Rate negotiation tolerates a terminal GET_CUR stall only when SET_CUR succeeded (or SET_CUR stall with exact GET_CUR confirmation). This is a controlled compatibility change, not proof of failure cause. First short aligned input packet is retained, pre-capture initial SOF sync delay accepted; no omitted audio or relaxed frame deadlines after capture starts. No FWSC until approval.
