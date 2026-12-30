@@ -3,8 +3,8 @@
 #define STREAMER_PROJECT_H
 #include "macros.h"
 #define SP_MAX (PV_TRACKS*130u)
-/* Byte-defined MSP v4: portable and never contains FAT cluster numbers. */
-#define SP_HEADER 446u
+/* Byte-defined MSP v5: portable and never contains FAT cluster numbers. */
+#define SP_HEADER 670u
 #define SP_RECORD 54u
 #define SP_LIMIT (SP_HEADER+SP_MAX*SP_RECORD+4u)
 typedef struct {

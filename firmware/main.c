@@ -36,7 +36,7 @@
 #define GREEN 0x07e0u
 #define RED 0xf800u
 #define BG 0x2124u
-enum {HOME,SEL,ENV,SAVE,GLO,FX,REC};
+enum {HOME,SEL,ENV,SAVE,GLO,FX,LFO};
 static mf_volume vol;
 static st_catalog catalog;
 static st_track tracks[PV_TRACKS];
@@ -361,9 +361,9 @@ static void dismiss_save_result(void){
 static int enter_screen(unsigned s){
     play_events=0; /* Do not apply a pending PLAY to a different page. */
     if(preview)request_prepare();
-    dismiss_save_result();if(s!=REC){rec_delete=0;if(rec_wait==1||(rec_wait==2&&s!=FX&&s!=GLO))rec_wait=0;}screen=s;calibration=about=hold_armed=0;
-    panel_page_led=LED_BIT(s==HOME?LED_HOME:s==SEL?LED_SEL:s==ENV?LED_ENV:s==GLO?LED_GLO:s==FX?LED_FX:s==REC?LED_REC:LED_SAVE);dirty=1;
-    if(s==REC||s==HOME||s==FX||(s==GLO&&rec_wait==2&&!mounted))return 0;
+    dismiss_save_result();if(s!=LFO){rec_delete=0;if(rec_wait==1||(rec_wait==2&&s!=FX&&s!=GLO))rec_wait=0;}screen=s;calibration=about=hold_armed=0;
+    panel_page_led=LED_BIT(s==HOME?LED_HOME:s==SEL?LED_SEL:s==ENV?LED_ENV:s==GLO?LED_GLO:s==FX?LED_FX:s==LFO?LED_LFO:LED_SAVE);dirty=1;
+    if(s==LFO||s==HOME||s==FX||(s==GLO&&rec_wait==2&&!mounted))return 0;
     if(!mounted)mount_usb();
     if(!mounted||s==GLO)return 0;
     unsigned paused=suspend_performance();int rc=0;
@@ -458,14 +458,14 @@ static void param_apply(unsigned track,unsigned id,unsigned value){
 static int macro_target(unsigned id){
     if(rec_wait!=2||macros.count>=CC_MAX||id>=CT_COUNT)return 0;
     cc_row *r=&macros.row[macros.count];*r=(cc_row){rec_cc,rec_ch,id>=CT_BPM?CC_GLOBAL:active_slot,id,CC_ON,0,127};
-    rec_pick=macros.count++;rec_wait=0;rec_settle=fm1_ticks();cc_rt=(cc_runtime){0};enter_screen(REC);return 1;
+    rec_pick=macros.count++;rec_wait=0;rec_settle=fm1_ticks();cc_rt=(cc_runtime){0};enter_screen(LFO);return 1;
 }
 static void cc_service(void){
     for(unsigned budget=0;budget<8&&cc_rd!=cc_wr;budget++){
         __asm__ volatile("" ::: "memory");uint32_t e=cc_events[cc_rd&15u];cc_rd++;
         if(preview||buffering||auto_pending)continue;
         unsigned ch=(e>>14)&15,cc=(e>>7)&127,v=e&127;
-        if(rec_wait==1&&screen==REC){rec_cc=cc;rec_ch=ch;rec_wait=2;dirty=1;continue;}
+        if(rec_wait==1&&screen==LFO){rec_cc=cc;rec_ch=ch;rec_wait=2;dirty=1;continue;}
         for(unsigned i=0;i<macros.count;i++){
             const cc_row *r=&macros.row[i];unsigned value;
             if(cc_match(r,&cc_rt,i,ch,cc,v,&value)&&value!=cc_get(r->target,&tracks[r->track<PV_TRACKS?r->track:0],&project_eq,&macros))param_apply(r->track,r->target,value);
@@ -577,12 +577,12 @@ static int knob_service(void){
         }
         return 0;
     }
-    if(screen!=REC){unsigned any=0;for(unsigned i=0;i<6;i++)if(k[i])any=1;if(!any)return 0;}
+    if(screen!=LFO){unsigned any=0;for(unsigned i=0;i<6;i++)if(k[i])any=1;if(!any)return 0;}
     uint32_t now=fm1_ticks();
     for(unsigned i=0;i<6;i++)if(k[i]){
         k[i]*=knob_direction[i];
         /* Accelerate continuous values only, never page/action selectors. */
-        unsigned continuous=(screen==GLO&&glo_page==1&&(i==0||i==1||i==3))||(screen==FX&&i<4&&fx_targets[fx_page][i]!=CT_NONE&&cc_specs[fx_targets[fx_page][i]].max>15)||(screen==REC&&(i==1||i==2))||
+        unsigned continuous=(screen==GLO&&glo_page==1&&(i==0||i==1||i==3))||(screen==FX&&i<4&&fx_targets[fx_page][i]!=CT_NONE&&cc_specs[fx_targets[fx_page][i]].max>15)||(screen==LFO&&(i==1||i==2))||
             (screen==ENV&&i==0&&tracks[active_slot].mode!=ST_MULTI);
         if(knob_speed&&continuous&&knob_last[i]&&now-knob_last[i]<70u*TICKS_MS)k[i]*=4;
         knob_last[i]=now;
@@ -590,7 +590,7 @@ static int knob_service(void){
     if(screen==HOME){home_knobs(k);return 0;}
     if(screen==GLO){glo_knobs(k);return 0;}
     if(screen==FX){effect_knobs(k);return 0;}
-    if(screen==REC){rec_knobs(k);return 0;}
+    if(screen==LFO){rec_knobs(k);return 0;}
     if(!mounted)return 0;
     if(screen==SAVE)return save_knobs(k);
     st_track *t=&tracks[active_slot];
@@ -841,7 +841,7 @@ static void ui_home(void){
     }
     if(about){
         textline(31,"HOME | ABOUT",BLUE,1);textline(62,"MASHINA STREAMER",WHITE,2);
-        textline(96,"V0.5.0 | USB STREAMING SAMPLER",WHITE,1);
+        textline(96,"V0.6.0 | USB STREAMING SAMPLER",WHITE,1);
         textline(115,"6 TRACKS / PCM16 MONO WAV",WHITE,1);
         textline(145,"SELECT: BACK",BLUE,1);return;
     }
@@ -893,7 +893,7 @@ static void rec_col(char *s,unsigned pos,unsigned width,unsigned val){
 }
 static void ui_rec(void){
     char s[40]={0};unsigned n=0;
-    str_add(s,&n,"REC | CC MACROS ");num_add(s,&n,macros.count);str_add(s,&n,"/32");textline(31,s,BLUE,1);
+    str_add(s,&n,"LFO | CC MACROS ");num_add(s,&n,macros.count);str_add(s,&n,"/");num_add(s,&n,CC_MAX);textline(31,s,BLUE,1);
     textline(45,rec_delete?"DELETE? OCT+ YES | OCT- NO":rec_wait==1?"SEND CC FROM CONTROLLER":rec_wait==2?"FX/GLO: TURN TARGET KNOB":"SELECT: ROW | ALGO: ON/OFF",GREEN,1);
     textline(59,"CC  CH  TARGET        TYP  RANGE  RV ON",WHITE,1);
     unsigned first=(rec_pick/6)*6;
@@ -999,7 +999,7 @@ static void ui_draw(void){
     else if(screen==HOME)ui_home();
     else if(screen==GLO)ui_glo();
     else if(screen==FX)ui_fx();
-    else if(screen==REC)ui_rec();
+    else if(screen==LFO)ui_rec();
     if(screen==SAVE&&save_done){
         /* The completed bar is invalidated by the explicit bottom clear
            after save, not by ordinary knob updates. */
@@ -1042,8 +1042,8 @@ void fm1_cstart(void){
             else if(b&KEY_SAVE){if(enter_screen(SAVE))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_GLO){if(enter_screen(GLO))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_FX){if(enter_screen(FX))disconnect("DIRECTORY ERROR");}
-            else if(b&KEY_REC){if(screen==REC&&rec_wait){rec_wait=0;dirty=1;}else if(enter_screen(REC))disconnect("DIRECTORY ERROR");}
-            else if(screen==REC&&(b&(PREV|NEXT)))rec_buttons(b);
+            else if(b&KEY_LFO){if(screen==LFO&&rec_wait){rec_wait=0;dirty=1;}else if(enter_screen(LFO))disconnect("DIRECTORY ERROR");}
+            else if(screen==LFO&&(b&(PREV|NEXT)))rec_buttons(b);
 
         }
         /* Do not confirm a SAVE action until its selected operation was drawn. */

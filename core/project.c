@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "project.h"
 #include <string.h>
-#define SP_MAGIC "MSP4"
+#define SP_MAGIC "MSP5"
+#define SP_V4_HEADER 446u
 #define SP_V3_HEADER 148u
 #define SP_V2_HEADER 72u
 _Static_assert(sizeof(fx_params)==24,"MSP4 FX bytes");
@@ -49,14 +50,14 @@ static int project_dirs(mf_volume *v,uint32_t parent,st_catalog *c){
 static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,uint32_t size,st_catalog *active){
     uint8_t *b=w->bytes;
     if(size<SP_V1_HEADER+4||get32(b+4)!=size||crc(b,size-4)!=get32(b+size-4))return -1;
-    unsigned old=!memcmp(b,"MSP1",4),v2=!memcmp(b,"MSP2",4),v3=!memcmp(b,"MSP3",4),header=old?SP_V1_HEADER:v2?SP_V2_HEADER:v3?SP_V3_HEADER:SP_HEADER;
-    if((!old&&!v2&&!v3&&memcmp(b,SP_MAGIC,4))||size<header+4)return -1;
+    unsigned old=!memcmp(b,"MSP1",4),v2=!memcmp(b,"MSP2",4),v3=!memcmp(b,"MSP3",4),v4=!memcmp(b,"MSP4",4),header=old?SP_V1_HEADER:v2?SP_V2_HEADER:v3?SP_V3_HEADER:v4?SP_V4_HEADER:SP_HEADER;
+    if((!old&&!v2&&!v3&&!v4&&memcmp(b,SP_MAGIC,4))||size<header+4)return -1;
     unsigned count=(size-header-4)/SP_RECORD;
     if(count>SP_MAX||header+count*SP_RECORD+4!=size)return -1;
     st_catalog cat=*lib;if(project_dirs(v,parent,&cat))return -1;
     memset(w->staged,0,sizeof w->staged);w->staged_eq=(fx_eq){0};cc_defaults(&w->staged_cc);
     if(!old&&!v2){const uint8_t *q=b+(v3?144:216);w->staged_eq=(fx_eq){(int8_t)((int)q[0]-15),(int8_t)((int)q[1]-15),(int8_t)((int)q[2]-15),q[3]};if(q[0]>30||q[1]>30||q[2]>30||!fx_eq_valid(&w->staged_eq))return -1;}
-    if(!old&&!v2&&!v3){memcpy(&w->staged_cc,b+220,sizeof(cc_bank));if(!cc_valid(&w->staged_cc))return -1;}
+    if(!old&&!v2&&!v3){memcpy(&w->staged_cc,b+220,v4?226u:sizeof(cc_bank));if((v4&&w->staged_cc.count>32)||!cc_valid(&w->staged_cc))return -1;}
     for(unsigned i=0;i<PV_TRACKS;i++){
         const uint8_t *p=b+12+(old?6u:v2?10u:v3?22u:34u)*i;
         if(p[0]>ST_MULTI||p[1]>15||p[2]>1||p[3]>1||p[4]>127||p[5]>127)return -1;

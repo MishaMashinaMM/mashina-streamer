@@ -2,7 +2,7 @@
 #ifndef STREAMER_MACROS_H
 #define STREAMER_MACROS_H
 #include "browser.h"
-#define CC_MAX 32u
+#define CC_MAX 64u
 #define CC_ON 1u
 #define CC_TOGGLE 2u
 #define CC_REVERSE 4u
@@ -13,7 +13,7 @@ enum {CT_DRIVE,CT_CHORUS,CT_DELAY,CT_REVERB,CT_CUTOFF,CT_FILTER,CT_RESONANCE,CT_
  CT_VOLUME,CT_PAN,CT_TRANSPOSE,CT_OFFSET,CT_BPM,CT_EQ_LOW,CT_EQ_MID,CT_EQ_HIGH,CT_EQ_ON,CT_COUNT};
 typedef struct {uint8_t cc,ch,track,target,flags,lo,hi;} cc_row;
 typedef struct {uint8_t bpm,count;cc_row row[CC_MAX];} cc_bank;
-typedef struct {uint32_t high,toggled;} cc_runtime;
+typedef struct {uint32_t high[2],toggled[2];} cc_runtime;
 typedef struct {const char *name;uint8_t max;} cc_spec;
 extern const cc_spec cc_specs[CT_COUNT];
 void cc_defaults(cc_bank *b);

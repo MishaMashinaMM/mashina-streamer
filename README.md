@@ -1,6 +1,6 @@
 # MASHINA STREAMER
 
-Six-track FM1 USB-streaming sampler. v0.5.0 adds nine FX pages, independent track effects, tempo-synced delay and MIDI CC macros. Includes automatic MIDI readiness, global EQ, HOME device settings, GLO mixer/tuning, stereo output, selectable mix gain, self-contained USB projects and three simultaneous track modes.
+Six-track FM1 USB-streaming sampler. v0.6.0 adds USB performance metrics and 64 MIDI CC macros on LFO, with nine FX pages, independent track effects and tempo-synced delay. Includes automatic MIDI readiness, global EQ, HOME device settings, GLO mixer/tuning, stereo output, selectable mix gain, self-contained USB projects and three simultaneous track modes.
 Derived from the MASHINA STREAM experimental engine; that repository remains separate.
 
 ## USB stick layout
@@ -78,7 +78,7 @@ remain live after loading or saving. Reboot is not needed.
 Each project is a directory under STREAMER/PROJECTS with its same-named MSP
 settings file and independent INSTRUMENTS/SAMPLES folders. MAP and CLASSIC copy
 only assigned WAVs; MULTI copies its complete bank. Inactive mode assignments,
-disabled tracks are included, together with track volume, pan, transpose and trigger delay, track FX, global EQ, BPM and CC macros (MSP4; MSP1–MSP3 load with default new parameters, BPM and empty macros). Physical MASTER volume is live and never restored from a project. Identical dependencies
+disabled tracks are included, together with track volume, pan, transpose and trigger delay, track FX, global EQ, BPM and CC macros (MSP5; MSP4 retains its original 32 macros, MSP1–MSP3 load with default new parameters, BPM and empty macros). Physical MASTER volume is live and never restored from a project. Identical dependencies
 are reused; conflicting files are never overwritten (use SAVE AS with a new name).
 Previously referenced multisample banks cannot gain unexpected notes during an
 update. Old unreferenced project WAVs are retained. Project loading validates
@@ -114,7 +114,7 @@ GLO 1/4 shows the six tracks. GLO 2/4 shows all six tracks and their four mixer 
 
 ### Real-time processing (FX)
 All three modes support independent track effects. SELECT cycles nine pages,
-PRESETS selects track (BPM is global). LFO is unused.
+PRESETS selects track (BPM is global). LFO opens CC macros; REC is reserved for future exclusive recording.
 
 | Page | K1 | K2 | K3 | K4 |
 |---|---|---|---|---|
@@ -138,12 +138,12 @@ Chorus and reverb also use compact reduced-rate wet processing; dry streaming
 remains full-rate, and the 15-page arena is unchanged. Preview is dry.
 Physical MASTER and HOME speaker EQ remain independent.
 
-### REC — MIDI CC macros
-Up to 32 project macros; each has a MIDI channel, CC number, target, range
+### LFO — MIDI CC macros
+Up to 64 project macros; each has a MIDI channel, CC number, target, range
 0–127, reverse, type (RNG/TGL), and enable. To add:
-1. REC, OCT+, then move a controller CC.
+1. LFO, OCT+, then move a controller CC.
 2. Open FX or GLO, select the desired track/page, and turn the destination
-   knob. The new macro appears in REC. Capture does not change the target.
+   knob. The new macro appears in LFO. Capture does not change the target.
 3. SELECT selects macro row; K1 type, K2 min, K3 max, K4 reverse. ALGORITHM (or PRESETS)
    clockwise enables, counterclockwise disables. OCT- requests deletion,
    OCT+ confirms, OCT- cancels. In learn mode OCT- cancels.

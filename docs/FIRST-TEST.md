@@ -1,4 +1,4 @@
-# MASHINA STREAMER v0.5.0 — hardware test
+# MASHINA STREAMER v0.6.0 — hardware test
 
 **Experimental candidate:** install only on a previously verified old-chip FM1
 using the current MASHINA LOADER, normal dry-run and same-device backup match.
@@ -31,15 +31,16 @@ New-chip hardware installation has not been verified. No OTA or raw flash tools.
 6. HOME: SELECT changes between CONTROLS and AUDIO. Check button glow and
    encoder speedup. K3 on AUDIO selects MIX GAIN OFF/LITE/FULL; compare overlapping
    voices at a safe physical MASTER level. Check stereo/mono and speaker EQ.
-7. GLO: SELECT cycles track overview, six-row mixer table and global EQ. PRESETS
+7. GLO: SELECT cycles track overview, six-row mixer table, global EQ and USB performance. PRESETS
    selects a row. Adjust K1 volume, K2 pan, K3 transpose and K4 delay on several
    tracks; check that only the affected values/selection rows redraw. MIDI automatically resumes after cache changes. Verify stereo pan at the audio out, transpose and gate
    cancellation of delayed notes. No manual arming. Test automatic resumption after audition and edits.
-8. FX: SELECT cycles DRIVE, DELAY, REVERB, CHORUS, CUTOFF, RESONANCE, BITCRUSH, DOWNSAMPLE and BPM. PRESETS selects track. Check distinct delay times/feedback on separate tracks; enable sync and change global BPM. LFO is unused.
+8. FX: SELECT cycles DRIVE, DELAY, REVERB, CHORUS, CUTOFF, RESONANCE, BITCRUSH, DOWNSAMPLE and BPM. PRESETS selects track. Check distinct delay times/feedback on separate tracks; enable sync and change global BPM. REC is reserved for recording; it currently has no action.
    Check strong crusher at 1 bit, downsample at 64x, all filter types, and wet/dry.
    Check GLO EQ low/mid/high +/-15 dB and ON/OFF. Compare polyphony and DMA/underruns both dry and with effects active. PLAY panic clears effects tails.
-9. REC: OCT+ then send a controller CC; FX/GLO then turn the destination knob. Check the macro returns to REC, range/reverse/toggle, row selection, enable and delete. Test BPM, FX and global EQ targets while playing.
-10. SAVE AS a new project on a backed-up FAT32 stick. Observe the bordered
+9. LFO: OCT+ then send a controller CC; FX/GLO then turn the destination knob. Check the macro returns to LFO, range/reverse/toggle, row selection, enable and delete. Test BPM, FX and global EQ targets while playing.
+10. GLO 4/4: K4 clockwise runs the read-only USB performance benchmark; PLAY switches live monitoring. Check benchmark rates, latency, estimated stream counts, real underruns/DMA late counts, and automatic MIDI resumption. Try another backed-up FAT32 stick.
+11. SAVE AS a new project on a backed-up FAT32 stick. Observe the bordered
    progress bar/percentage. Alter the mixer, then LOAD the saved project and
    verify all track values, FX, EQ, BPM, macros and assignments return, while HOME and MASTER remain
    independent. See PROJECT-TEST.md for portability. No forced reboot needed.

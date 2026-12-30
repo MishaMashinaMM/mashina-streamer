@@ -39,11 +39,11 @@ must coexist. Native audio may be 48 kHz; convert to one supported WAV rate
    endpoints, transfer toggles and DMA buffers; verify both devices on same hub.
    Direct stick support must remain intact. No FAT writes or flash changes.
 2. One UAC1 input at 16/22/44.1/48 kHz as exposed by device; capture to RAM and
-   monitor/meter, measure missing packets, frame timing, and format. Schedule
+   meter input without audio playback, measure missing packets, frame timing, and format. Schedule
    audio at SOF and serialize SIE ownership. Test actual storage reads between
    audio transactions. Do not simply run the current blocking BOT loop and
    SUM-1 ISR on the same registers. Compare endpoint/DMA behavior.
-3. Record-only mode: suspend streaming and repurpose the existing 60 KiB
+3. Record-only mode: suspend all playback, preview, MIDI note triggers and audio monitoring and repurpose the existing 60 KiB
    audio arena as PCM ring; 60 KiB is about 0.70 s at 44.1k mono, 1.39 s
    at 22.05k or 2.79 s at 11.025k, before ring bookkeeping. Use bounded
    asynchronous BOT command states, audio priority, and checked write
@@ -56,10 +56,9 @@ must coexist. Native audio may be 48 kHz; convert to one supported WAV rate
    Never overwrite existing samples; write failures must fail closed without
    advertising a complete file. Reuse tested FAT bounds, dirty-volume checks
    and readback where possible. Reload through current SEL/ENV browser.
-5. Only after record-only success, investigate simultaneous playback +
-   capture; may require sacrificing voices/cache pages or audited RAM-layout
-   work. Monitoring, live loops, slicing and waveform editing remain separate
-   feature phases. No claims of physical viability until actual tests pass.
+5. After STOP and safe publication, resume normal sampler operation and make
+   the file available in SEL/ENV. Simultaneous playback/capture is explicitly
+   out of scope. No claims of physical viability until actual tests pass.
 
 No code from SUM-1 was copied. Its published design is reference evidence,
 not proof that the mixed MSC/UAC workload works with STREAMER.

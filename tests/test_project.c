@@ -30,6 +30,8 @@ static void le(uint8_t *p,uint32_t x,unsigned n){while(n--){*p++=(uint8_t)x;x>>=
 static int rd(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS)return -1;memcpy(b,image[lba],512);return 0;}
 static int wr(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS)return -1;if(++writes==fail_at)return -1;memcpy(image[lba],b,512);return 0;}
 static int sync_cb(void *ctx){(void)ctx;return 0;}
+static int bytes_read(void *ctx,uint32_t off,uint8_t *b,uint32_t n){memcpy(b,(uint8_t *)ctx+off,n);return 0;}
+static uint32_t checksum(const uint8_t *p,uint32_t n){uint32_t c=~0u;while(n--){c^=*p++;for(unsigned j=0;j<8;j++)c=(c>>1)^(0xedb88320u&(0u-(c&1u)));}return ~c;}
 static int pattern(void *ctx,uint32_t off,uint8_t *b,uint32_t n){(void)ctx;for(unsigned i=0;i<n;i++)b[i]=(uint8_t)((off+i)*3u+seed);return 0;}
 static void setup(void){
     image=calloc(BLOCKS,512);assert(image);
@@ -62,7 +64,8 @@ int main(void){
     tracks[0].attenuation=35;tracks[0].pan=-100;tracks[0].delay_ms=250;tracks[0].transpose=12;
     tracks[0].fx=(fx_params){.drive=84,.chorus=7,.delay=15,.reverb=25,.cutoff=23,.type=2,.resonance=90,.filter_dry=20,.crush=15,.crush_dry=5,.down=63,.down_dry=10,.delay_time=98,.delay_sync=5,.delay_feedback=90,.chorus_rate=80,.reverb_decay=99};
     fx_eq saved_eq={-15,7,15,1},loaded_eq={0};
-    cc_bank bank,loaded_bank;cc_defaults(&bank);bank.bpm=173;bank.count=2;bank.row[0]=(cc_row){74,9,0,CT_CUTOFF,CC_ON,0,127};bank.row[1]=(cc_row){7,0,CC_GLOBAL,CT_BPM,CC_ON|CC_REVERSE,12,111};
+    cc_bank bank,loaded_bank;cc_defaults(&bank);bank.bpm=173;bank.count=64;bank.row[0]=(cc_row){74,9,0,CT_CUTOFF,CC_ON,0,127};bank.row[1]=(cc_row){7,0,CC_GLOBAL,CT_BPM,CC_ON|CC_REVERSE,12,111};
+    for(unsigned i=2;i<64;i++)bank.row[i]=(cc_row){i,15,5,CT_DELAY,CC_ON|CC_TOGGLE,0,127};
     tracks[1].pan=100;tracks[1].transpose=-12;
     for(unsigned i=0;i<128;i++)tracks[0].map[i]=st_reference(2,drums.cluster,&c);
     tracks[0].classic=st_reference(1,piano.cluster,&b);
@@ -86,6 +89,16 @@ int main(void){
     assert(!memcmp(loaded,tracks,sizeof tracks));
     assert(mf_find_dir(&v,active.category[4],"Old Grand Piano",&folder)==1);
     assert(mf_find_file(&v,folder.cluster,"piano037.wav",&e)==1&&e.size==b.size);
+    /* Convert the new byte manifest to the previous 32-row format and reload. */
+    assert(mf_find_file(&v,project.cluster,"PUNKY01.MSP",&e)==1);
+    mf_file f;assert(!mf_open(&v,&f,&e));assert(!mf_read_at(&f,0,w.bytes,e.size));
+    uint32_t oldsize=e.size-224u;memmove(w.bytes+446,w.bytes+670,e.size-670);
+    memcpy(w.bytes,"MSP4",4);le(w.bytes+4,oldsize,4);w.bytes[221]=32;
+    le(w.bytes+oldsize-4,checksum(w.bytes,oldsize-4),4);
+    assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,project.cluster,"PUNKY01.MSP",oldsize,bytes_read,w.bytes,1,&e));assert(!mf_write_end(&v));
+    assert(!sp_load_full(&v,&fresh,"PUNKY01",&w,loaded,&active,&loaded_eq,&loaded_bank));
+    assert(loaded_bank.count==32&&loaded_bank.bpm==bank.bpm&&!memcmp(loaded_bank.row,bank.row,32*sizeof(cc_row)));
+    for(unsigned i=32;i<64;i++)assert(!loaded_bank.row[i].flags);
     /* SAVE keeps original data and updates state; SAVE AS copies project assets. */
     tracks[0].channel=9;memset(&log,0,sizeof log);assert(!sp_save(&v,&cat,"PUNKY01",1,&w,tracks,wr,sync_cb,progress,&log)&&log.complete==1);
     assert(tracks[0].map[0].cluster==sample.cluster);

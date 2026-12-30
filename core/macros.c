@@ -2,7 +2,7 @@
 #include "macros.h"
 #include <string.h>
 _Static_assert(sizeof(fx_params)==24,"FX parameter byte order");
-_Static_assert(sizeof(cc_bank)==226,"CC bank byte order");
+_Static_assert(sizeof(cc_bank)==450,"CC bank byte order");
 const cc_spec cc_specs[CT_COUNT]={
  {"DRIVE",100},{"CHORUS",100},{"DELAY",100},{"REVERB",100},{"CUTOFF",31},{"FILTER",4},{"RESON",100},{"F MIX",100},{"CRUSH",15},{"B MIX",100},{"DOWN",63},{"D MIX",100},
  {"DRV MIX",100},{"SHAPE",2},{"DRV TONE",100},{"DLY TIME",98},{"FEEDBACK",90},{"DLY SYNC",5},{"REV SIZE",100},{"DECAY",100},{"DAMP",100},{"CHO RATE",100},{"DEPTH",100},{"WIDTH",100},
@@ -33,12 +33,12 @@ void cc_set(unsigned id,st_track *t,fx_eq *eq,cc_bank *b,unsigned value){
     }
 }
 int cc_match(const cc_row *r,cc_runtime *s,unsigned i,unsigned ch,unsigned cc,unsigned value,unsigned *out){
-    if(!(r->flags&CC_ON)||r->ch!=ch||r->cc!=cc)return 0;
-    uint32_t bit=1u<<i;
+    if(i>=CC_MAX||r->target>=CT_COUNT||!(r->flags&CC_ON)||r->ch!=ch||r->cc!=cc)return 0;
+    unsigned word=i>>5;uint32_t bit=1u<<(i&31u);
     if(r->flags&CC_TOGGLE){
-        if(value<64){s->high&=~bit;return 0;}
-        if(s->high&bit)return 0;
-        s->high|=bit;s->toggled^=bit;value=s->toggled&bit?127:0;
+        if(value<64){s->high[word]&=~bit;return 0;}
+        if(s->high[word]&bit)return 0;
+        s->high[word]|=bit;s->toggled[word]^=bit;value=s->toggled[word]&bit?127:0;
     }
     if(r->flags&CC_REVERSE)value=127-value;
     unsigned norm=(r->lo*(127-value)+r->hi*value+63)/127;
