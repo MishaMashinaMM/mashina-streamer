@@ -13,3 +13,5 @@ No vendor libraries, synth engines, sequencer, BLE, USB device stack, installer 
 
 - STREAMER v0.1 derives its streaming core, timing, USB read-only transport and packaging gates from MASHINA STREAM commit 89ff44f2c79fe6312fff887cff5c55712b474e3b. The reduced PCM arena, MAP assignment/browser, and product SEL/ENV UI are new.
 - STREAMER panel coordinates/labels: MASHINA revision 730eaceb81f57020c2ff81fcc1db261e4b4305d3, firmware/hal/fm1_input.h and firmware/src/panel.c. Only the proven relevant matrix coordinates/default roles were adapted; no full synth input or synth UI imported.
+
+- Physical MASTER ADC driver from MASHINA revision 730eaceb81f57020c2ff81fcc1db261e4b4305d3, firmware/hal/fm1_adc.h; PB6 only. Square-law taper adapted to existing Q7 mix scale.

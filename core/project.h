@@ -13,6 +13,6 @@ typedef struct {
 } sp_work;
 typedef void (*sp_progress)(void *,unsigned);
 int sp_name_ok(const char *name);
-int sp_load(mf_volume *v,const st_catalog *library,const char *name,sp_work *w,st_track *tracks,unsigned *volume,st_catalog *active);
-int sp_save(mf_volume *v,st_catalog *catalog,const char *name,int replace,sp_work *w,st_track *tracks,unsigned volume,mf_sector_fn write,int (*sync)(void *),sp_progress progress,void *ctx);
+int sp_load(mf_volume *v,const st_catalog *library,const char *name,sp_work *w,st_track *tracks,st_catalog *active);
+int sp_save(mf_volume *v,st_catalog *catalog,const char *name,int replace,sp_work *w,st_track *tracks,mf_sector_fn write,int (*sync)(void *),sp_progress progress,void *ctx);
 #endif

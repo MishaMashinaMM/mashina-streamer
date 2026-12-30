@@ -13,6 +13,8 @@
 #include "text.h"
 #include "keys.h"
 #include "encoder.h"
+#include "fm1_adc.h"
+#include "master.h"
 #include "pitch.h"
 #include "browser.h"
 #include "project.h"
@@ -46,7 +48,7 @@ _Static_assert(sizeof(sp_work)<=sizeof(pv_memory),"project workspace must reuse 
 static int32_t abuf[2u*HALF_WORDS] __attribute__((aligned(4)));
 static int32_t mix[HALF_FRAMES];
 /* 0 stopped, 1 performance, 2 audition. */
-static volatile uint32_t render_gate,gain=64u,audio_late,audio_max_ticks,audio_clipped;
+static volatile uint32_t render_gate,gain,audio_late,audio_max_ticks,audio_clipped;
 #define MIDI_RING 128u
 #define MIDI_QUEUE 64u
 static volatile uint8_t uart_ring[MIDI_RING] __attribute__((aligned(16)));
@@ -58,8 +60,10 @@ static uint32_t midi_seen_drops;
 static volatile unsigned gate_mask;
 static uint32_t last_half=2;
 static unsigned mounted,active_slot,playing,buffering,screen,env_page,category,preview;
-static volatile unsigned panel_raw,volume_percent=50;
-static stream_encoder select_encoder,knob_encoder[5];
+static volatile unsigned panel_raw;
+static stream_encoder knob_encoder[5];
+static stream_master master;
+static uint32_t master_at;
 static volatile int32_t knob_steps[5];
 static unsigned knobs_were_scanned;
 static unsigned dirty=1,pending_stop,play_events,button_events;
@@ -70,6 +74,13 @@ static char project_name[9],new_name[9]="PROJECT1";
 static const char *status="CONNECT FAT32 USB";
 static volatile uint32_t boot_pending __attribute__((section(".noinit")));
 #define BOOT_PENDING 0x5354524du
+static void master_refresh(unsigned immediate){
+    uint32_t now=fm1_ticks();
+    if(!immediate&&now-master_at<20u*TICKS_MS)return;
+    master_at=now;
+    /* Foreground only, after USB refill. First valid read starts muted-safe. */
+    gain=stream_master_sample(&master,fm1_adc_read(FM1_ADC_MASTER),immediate);
+}
 static void close_gate(void){
     render_gate=0;
     __asm__ volatile("" ::: "memory");
@@ -149,8 +160,7 @@ void fm1_panel_irq(void){
         for(unsigned i=0;i<5;i++){knob_encoder[i].ready=0;knob_steps[i]=0;}
     }
     knobs_were_scanned=scan_knobs;
-    int steps=stream_encoder_sample(&select_encoder,enc);
-    if(steps){unsigned next=stream_volume_step(volume_percent,steps);volume_percent=next;gain=next*128u/100u;}
+    (void)enc; /* SELECT is not an audio control. */
 }
 static void key_service(void){
     uint32_t now=fm1_ticks();if(now-scan_at<5u*TICKS_MS)return;scan_at=now;
@@ -358,12 +368,11 @@ static void project_action(void){
     if(!save_confirm){save_confirm=1;status=save_op==0?"PLAY AGAIN TO LOAD":"PLAY AGAIN TO SAVE";dirty=1;return;}
     save_confirm=0;close_gate();memset(&player,0,sizeof player);
     status=save_op==0?"LOADING PROJECT":"SAVING PROJECT";probe_status(status);
-    unsigned vol_setting=volume_percent;vol.errors=0;
-    int rc=save_op==0?sp_load(&vol,&catalog,name,&arena.project,tracks,&vol_setting,&catalog):
-        sp_save(&vol,&catalog,name,save_op==1,&arena.project,tracks,vol_setting,write_sector,sync_usb,project_progress,0);
+    vol.errors=0;
+    int rc=save_op==0?sp_load(&vol,&catalog,name,&arena.project,tracks,&catalog):
+        sp_save(&vol,&catalog,name,save_op==1,&arena.project,tracks,write_sector,sync_usb,project_progress,0);
     if(!rc){
         memcpy(project_name,name,9);
-        if(save_op==0){volume_percent=vol_setting;gain=vol_setting*128u/100u;}
         status=save_op==0?"PROJECT LOADED":"PROJECT SAVED";
         save_op=1;
     }else status=vol.write_failed?"USB WRITE ERROR - REPAIR ON PC":rc==-2?"NAME/FILE CONFLICT - SAVE AS":"PROJECT FAILED";
@@ -387,6 +396,7 @@ static void begin_play(void){
     if(rc||pending_stop){prepare_failed(failed,rc);return;}
     pv_arm(&player,&memory);gate_mask=0;
     for(unsigned i=0;i<PV_TRACKS;i++)if(tracks[i].mode!=ST_MAP&&tracks[i].gate)gate_mask|=1u<<i;
+    master_refresh(1);
     buffering=0;preview=audition;
     uint32_t ie=fm1_icfg();fm1_irq_off();
     audio_late=audio_max_ticks=audio_clipped=midi_drops=midi_seen_drops=0;midi_rd=midi_wr;
@@ -508,7 +518,9 @@ void fm1_cstart(void){
     fm1_usb_host_off();lcd_init();key_init();
     unsigned enc,k[5];panel_raw=keys_scan(&enc,k,1);
     if((panel_raw&BOTH)==BOTH){boot_pending=0;fm1_enter_uboot();}
-    (void)stream_encoder_sample(&select_encoder,enc);
+    fm1_adc_init();
+    (void)fm1_adc_read(FM1_ADC_MASTER);
+    master_refresh(1);
     for(unsigned i=0;i<5;i++)(void)stream_encoder_sample(&knob_encoder[i],k[i]);
     reset_tracks();
     fm1_audio_init(abuf,HALF_WORDS,isr_alnk0,3);
@@ -536,6 +548,7 @@ void fm1_cstart(void){
             else if(pending_stop)stop_play("STOPPED");
             else if(preview&&!pv_active(&player))stop_play("PREVIEW DONE");
         }
+        master_refresh(0);
         uint32_t now=fm1_ticks();
         if(mounted&&!buffering&&!pv_active(&player)&&now-media_at>=100u*TICKS_MS){
             media_at=now;if(!(sie_rd(US_DEVCTL)&0x40u)||sie_fault)disconnect("USB REMOVED");

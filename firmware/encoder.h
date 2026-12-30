@@ -41,9 +41,4 @@ static inline int stream_encoder_sample(stream_encoder *e,unsigned state){
     return n<0?-steps:steps;
 }
 
-static inline unsigned stream_volume_step(unsigned volume,int steps){
-    /* Clamp before scaling; the input from the decoder is bounded. */
-    int next=(int)volume+5*steps;
-    return next<0?0u:next>100?100u:(unsigned)next;
-}
 #endif

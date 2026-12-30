@@ -49,9 +49,10 @@ int main(void){
     tracks[0].classic=st_reference(1,piano.cluster,&b);
     tracks[1].mode=ST_CLASSIC;tracks[1].root=60;tracks[1].classic=st_reference(1,piano.cluster,&a);
     tracks[2].mode=ST_MULTI;tracks[2].instrument=piano.cluster;tracks[2].enabled=1;
-    assert(!sp_save(&v,&cat,"PUNKY01",0,&w,tracks,73,wr,sync_cb,0,0));identical_fats();
+    assert(!sp_save(&v,&cat,"PUNKY01",0,&w,tracks,wr,sync_cb,0,0));identical_fats();
     mf_entry project,folder,sample,prjcat;
     assert(mf_find_dir(&v,cat.category[3],"PUNKY01",&project)==1);
+    assert(mf_find_file(&v,project.cluster,"PUNKY01.MSP",&e)==1);assert(image[DATA+e.cluster-2][8]==0);
     assert(mf_find_dir(&v,project.cluster,"SAMPLES",&prjcat)==1);
     assert(mf_find_dir(&v,prjcat.cluster,"POSTY1",&folder)==1);
     assert(mf_find_file(&v,folder.cluster,"my kick long.wav",&sample)==1);
@@ -60,39 +61,39 @@ int main(void){
     assert(tracks[0].map[127].cluster==sample.cluster&&st_category(tracks[0].map[0])==5);
     assert(tracks[2].instrument!=piano.cluster);
     /* Reopen with fresh FAT caches, no dependency on original library. */
-    assert(!mf_mount(&v,rd,0,0,BLOCKS));st_catalog fresh,active;unsigned volume;
-    assert(st_mount(&v,&fresh)==1);fresh.category[1]=fresh.category[2]=0;assert(!sp_load(&v,&fresh,"PUNKY01",&w,loaded,&volume,&active));
-    assert(volume==73&&!memcmp(loaded,tracks,sizeof tracks));
+    assert(!mf_mount(&v,rd,0,0,BLOCKS));st_catalog fresh,active;
+    assert(st_mount(&v,&fresh)==1);fresh.category[1]=fresh.category[2]=0;assert(!sp_load(&v,&fresh,"PUNKY01",&w,loaded,&active));
+    assert(!memcmp(loaded,tracks,sizeof tracks));
     assert(mf_find_dir(&v,active.category[4],"Old Grand Piano",&folder)==1);
     assert(mf_find_file(&v,folder.cluster,"piano037.wav",&e)==1&&e.size==b.size);
     /* SAVE keeps original data and updates state; SAVE AS copies project assets. */
-    tracks[0].channel=9;assert(!sp_save(&v,&cat,"PUNKY01",1,&w,tracks,20,wr,sync_cb,0,0));
+    tracks[0].channel=9;assert(!sp_save(&v,&cat,"PUNKY01",1,&w,tracks,wr,sync_cb,0,0));
     assert(tracks[0].map[0].cluster==sample.cluster);
-    assert(!sp_save(&v,&cat,"PUNKY02",0,&w,tracks,20,wr,sync_cb,0,0));
+    assert(!sp_save(&v,&cat,"PUNKY02",0,&w,tracks,wr,sync_cb,0,0));
     assert(tracks[0].map[0].cluster!=sample.cluster);
-    assert(!sp_load(&v,&fresh,"PUNKY01",&w,loaded,&volume,&active)&&volume==20&&loaded[0].channel==9);
+    assert(!sp_load(&v,&fresh,"PUNKY01",&w,loaded,&active)&&loaded[0].channel==9);
     /* Adding a note to a locked instrument cannot change a previous snapshot. */
     assert(!mf_write_begin(&v,wr,sync_cb));make_file(piano.cluster,"piano038.wav",1000,13,&e);assert(!mf_write_end(&v));
     uint32_t saved_bank=tracks[2].instrument;tracks[2].instrument=piano.cluster;
-    assert(sp_save(&v,&cat,"PUNKY02",1,&w,tracks,99,wr,sync_cb,0,0)==-2);
+    assert(sp_save(&v,&cat,"PUNKY02",1,&w,tracks,wr,sync_cb,0,0)==-2);
     assert(mf_find_file(&v,saved_bank,"piano038.wav",&e)==0);
     tracks[2].instrument=saved_bank;
     /* Source path collision must not overwrite existing project WAV or MSP. */
     tracks[0].map[0]=st_reference(2,drums.cluster,&c);
     image[DATA+c.cluster-2][0]^=1;
-    assert(sp_save(&v,&cat,"PUNKY02",1,&w,tracks,99,wr,sync_cb,0,0)==-2);
-    assert(!sp_load(&v,&fresh,"PUNKY02",&w,loaded,&volume,&active)&&volume==20&&loaded[0].map[0].cluster!=c.cluster);
+    assert(sp_save(&v,&cat,"PUNKY02",1,&w,tracks,wr,sync_cb,0,0)==-2);
+    assert(!sp_load(&v,&fresh,"PUNKY02",&w,loaded,&active)&&loaded[0].map[0].cluster!=c.cluster);
     identical_fats();
     /* A corrupted MSP never replaces live settings. */
     assert(mf_find_dir(&v,fresh.category[3],"PUNKY02",&project)==1);
     assert(mf_find_file(&v,project.cluster,"PUNKY02.MSP",&e)==1);
     image[DATA+e.cluster-2][0]^=1;
-    assert(sp_load(&v,&fresh,"PUNKY02",&w,loaded,&volume,&active)<0&&volume==20&&loaded[0].channel==9);
+    assert(sp_load(&v,&fresh,"PUNKY02",&w,loaded,&active)<0&&loaded[0].channel==9);
     image[DATA+e.cluster-2][0]^=1;
     /* A new write failure leaves the previous project readable and blocks writes. */
     fail_at=writes+8;
-    assert(sp_save(&v,&cat,"PUNKY03",0,&w,tracks,99,wr,sync_cb,0,0)<0&&v.write_failed);
-    assert(!sp_load(&v,&fresh,"PUNKY01",&w,loaded,&volume,&active)&&volume==20);
+    assert(sp_save(&v,&cat,"PUNKY03",0,&w,tracks,wr,sync_cb,0,0)<0&&v.write_failed);
+    assert(!sp_load(&v,&fresh,"PUNKY01",&w,loaded,&active));
     assert(mf_write_begin(&v,wr,sync_cb)<0);
     free(image);puts("project SAVE/LOAD/SAVE AS, LFN, deduplication, mirrored FAT, conflict, CRC and failure PASS");
     return 0;

@@ -42,9 +42,9 @@ static int project_dirs(mf_volume *v,uint32_t parent,st_catalog *c){
         c->category[j+3]=rc?e.cluster:0;
     }return 0;
 }
-static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,uint32_t size,unsigned *volume,st_catalog *active){
+static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,uint32_t size,st_catalog *active){
     uint8_t *b=w->bytes;
-    if(size<SP_HEADER+4||memcmp(b,SP_MAGIC,4)||get32(b+4)!=size||crc(b,size-4)!=get32(b+size-4)||b[8]>100)return -1;
+    if(size<SP_HEADER+4||memcmp(b,SP_MAGIC,4)||get32(b+4)!=size||crc(b,size-4)!=get32(b+size-4))return -1;
     unsigned count=(size-SP_HEADER-4)/SP_RECORD;
     if(count>SP_MAX||SP_HEADER+count*SP_RECORD+4!=size)return -1;
     st_catalog cat=*lib;if(project_dirs(v,parent,&cat))return -1;
@@ -69,14 +69,14 @@ static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,
         if(out->cluster)return -1;
         *out=st_reference(c+3,folder.cluster,&file);
     }
-    *volume=b[8];*active=cat;return 0;
+    *active=cat;return 0;
 }
-int sp_load(mf_volume *v,const st_catalog *library,const char *name,sp_work *w,st_track *tracks,unsigned *volume,st_catalog *active){
+int sp_load(mf_volume *v,const st_catalog *library,const char *name,sp_work *w,st_track *tracks,st_catalog *active){
     mf_entry dir,e;char filename[13];
     if(!sp_name_ok(name)||!library->category[ST_PROJECTS]||mf_find_dir(v,library->category[ST_PROJECTS],name,&dir)!=1)return -1;
     manifest_name(name,filename);
     if(mf_find_file(v,dir.cluster,filename,&e)!=1||e.size>SP_LIMIT)return -1;
-    mf_file f;if(mf_open(v,&f,&e)||mf_read_at(&f,0,w->bytes,e.size)||decode(v,library,dir.cluster,w,e.size,volume,active))return -1;
+    mf_file f;if(mf_open(v,&f,&e)||mf_read_at(&f,0,w->bytes,e.size)||decode(v,library,dir.cluster,w,e.size,active))return -1;
     if(tracks!=w->staged)memcpy(tracks,w->staged,sizeof w->staged);
     return 0;
 }
@@ -150,23 +150,23 @@ static int add_record(mf_volume *v,const st_catalog *cat,uint32_t dest,uint8_t *
     memcpy(r+27,file.name,23);put32(r+50,file.size);
     return copy_wav(v,target.cluster,&file,ctx);
 }
-int sp_save(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_work *w,st_track *tracks,unsigned volume,mf_sector_fn write,int (*sync)(void *),sp_progress progress,void *ctx){
-    if(!sp_name_ok(name)||volume>100)return -1;
+int sp_save(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_work *w,st_track *tracks,mf_sector_fn write,int (*sync)(void *),sp_progress progress,void *ctx){
+    if(!sp_name_ok(name))return -1;
     mf_entry projects,dir,e;char filename[13];manifest_name(name,filename);
     int rc=mf_find_dir(v,cat->root,"PROJECTS",&projects);if(rc<0)return -1;
     int exists=rc?mf_find_dir(v,projects.cluster,name,&dir):0;
     if(exists<0||(!replace&&exists)||(replace&&!exists))return -2;
     copy_ctx cp={.progress=progress,.ctx=ctx};
     if(replace){
-        unsigned saved_volume;st_catalog saved;
+        st_catalog saved;
         /* Validate the previous snapshot before allowing replacement. */
-        if(sp_load(v,cat,name,w,w->staged,&saved_volume,&saved))return -1;
+        if(sp_load(v,cat,name,w,w->staged,&saved))return -1;
         for(unsigned i=0;i<PV_TRACKS;i++)if(w->staged[i].instrument)lock_folder(&cp,w->staged[i].instrument);
     }
     if(mf_write_begin(v,write,sync))return -1;
     int result=-1;
     if(mf_mkdir(v,cat->root,"PROJECTS",&projects)||mf_mkdir(v,projects.cluster,name,&dir))goto done;
-    memset(w->bytes,0,sizeof w->bytes);memcpy(w->bytes,SP_MAGIC,4);w->bytes[8]=(uint8_t)volume;
+    memset(w->bytes,0,sizeof w->bytes);memcpy(w->bytes,SP_MAGIC,4);/* Bytes 8-11 reserved; physical MASTER is never restored from a project. */
     unsigned count=0;
     for(unsigned i=0;i<PV_TRACKS;i++){
         const st_track *t=&tracks[i];uint8_t *p=w->bytes+12+6*i;
@@ -194,8 +194,8 @@ int sp_save(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_work *w
     uint32_t len=SP_HEADER+count*SP_RECORD+4;
     put32(w->bytes+4,len);put32(w->bytes+len-4,crc(w->bytes,len-4));
     /* Resolve the new state before publishing it. */
-    st_catalog active=*cat;active.category[ST_PROJECTS]=projects.cluster;unsigned check;
-    if(decode(v,&active,dir.cluster,w,len,&check,&active))goto done;
+    st_catalog active=*cat;active.category[ST_PROJECTS]=projects.cluster;
+    if(decode(v,&active,dir.cluster,w,len,&active))goto done;
     if(mf_put(v,dir.cluster,filename,len,memory_read,w->bytes,replace,&e))goto done;
     result=0;
 done:
@@ -203,7 +203,7 @@ done:
     if(mf_find_dir(v,cat->root,"PROJECTS",&projects)==1)cat->category[ST_PROJECTS]=projects.cluster;
     if(!result){
         cat->category[ST_PROJECTS]=projects.cluster;
-        return sp_load(v,cat,name,w,tracks,&volume,cat);
+        return sp_load(v,cat,name,w,tracks,cat);
     }
     return result;
 }

@@ -55,7 +55,7 @@ assignments until USB remount or reboot, or persist all of them together with SA
   the selected file's suffix note read-only. File lists wrap both directions.
 - **PLAY on SEL or ENV assignment**: preview selected WAV at original speed.
   PLAY again stops; EOF stops automatically. Stop before making other changes.
-- **SELECT**: inherited master listening level. No per-track volume/pan or global
+- **MASTER (physical volume knob)**: live output level, including previews. SELECT does not change volume. No per-track volume/pan or global
   setting pages in this stage.
 
 Connect a powered USB OTG stick and TRS MIDI controller. Press HOME/SEL/ENV/SAVE to
@@ -79,7 +79,7 @@ remain live after loading or saving. Reboot is not needed.
 Each project is a directory under STREAMER/PROJECTS with its same-named MSP
 settings file and independent INSTRUMENTS/SAMPLES folders. MAP and CLASSIC copy
 only assigned WAVs; MULTI copies its complete bank. Inactive mode assignments,
-disabled tracks and SELECT master volume are included. Identical dependencies
+disabled tracks are included. Physical MASTER volume is live and never restored from a project. Identical dependencies
 are reused; conflicting files are never overwritten (use SAVE AS with a new name).
 Previously referenced multisample banks cannot gain unexpected notes during an
 update. Old unreferenced project WAVs are retained. Project loading validates

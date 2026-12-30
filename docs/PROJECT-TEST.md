@@ -14,7 +14,7 @@ connected during saves. Read-only v0.1 playback already passed physical tests.
    sample categories appear as PRJ INSTRUMENTS / PRJ SAMPLES. Edit a channel or
    assignment, stop if playing, SAVE > SAVE > PLAY twice.
 4. SAVE > LOAD (K1), K4 select PUNKY01, PLAY twice. Verify edits, disabled tracks,
-   and SELECT level restored. No reboot needed.
+   and assignments restored. MASTER follows the physical knob, never project data. No reboot needed.
 5. SAVE AS PUNKY02; confirm both projects load separately. On a computer,
    inspect STREAMER/PROJECTS/PUNKY01 and PUNKY02: each contains its same-named
    MSP and relevant WAV trees; MAP/CLASSIC copy only assigned files and MULTI
