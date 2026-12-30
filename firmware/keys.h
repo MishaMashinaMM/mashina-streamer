@@ -36,13 +36,21 @@ static void led_lines(unsigned rows){
     PA(0)=(PA(0)&~((1u<<9)|(1u<<10)))|((rows&6u)<<8);
     PH(0)=(PH(0)&~((1u<<6)|(1u<<9)))|((rows&8u)<<3)|((rows&16u)<<5);
 }
+/* Only ALNK0 can preempt this panel IRQ. Mask that one source during a
+   <=6us light slice, not the scan/settle/shift, and do not ACK pending
+   audio events here. Restore the original enable/priority word with the
+   LEDs already blank, including the pre-IRQ startup scan. */
+static void led_slice(unsigned rows,unsigned us){
+    uint32_t saved=FM1_ICFG(FM1_IRQ_ALNK0);
+    fm1_irq_mask(FM1_IRQ_ALNK0);
+    __asm__ volatile("csync" ::: "memory");
+    led_lines(rows);fm1_delay_us(us);led_lines(0);
+    __asm__ volatile("csync" ::: "memory");
+    FM1_ICFG(FM1_IRQ_ALNK0)=saved;
+    __asm__ volatile("csync" ::: "memory");
+}
 static void led_pulse(unsigned col,unsigned active){
-    unsigned dim=panel_led_rows(col,0x3fffu),bright=panel_led_rows(col,active);
-    if(!dim)return;
-    unsigned d=led_dim_us;
-    if(d){led_lines(dim);fm1_delay_us(d);}
-    if(bright){led_lines(bright);fm1_delay_us(32u-d);}
-    led_lines(0);
+    panel_led_emit(col,active,led_dim_us,led_slice);
 }
 static unsigned keys_scan(unsigned *enc,unsigned k[6],unsigned scan_knobs,unsigned active){
     unsigned a[11]={0},b[2]={0};

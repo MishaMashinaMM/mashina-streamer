@@ -20,4 +20,19 @@ static inline unsigned panel_led_rows(unsigned col,unsigned buttons){
     if(col<2&&(buttons&LED_BIT(col)))mask|=16u;
     return mask;
 }
+/* The driver blanks between these short slices; the requested total on-time
+   is unchanged. Never hold a row on over an unbounded high-priority IRQ. */
+#define PANEL_LED_SLICE_US 6u
+typedef void (*panel_led_emit_fn)(unsigned rows,unsigned us);
+static inline void panel_led_emit(unsigned col,unsigned active,unsigned dim_us,panel_led_emit_fn emit){
+    unsigned dim=panel_led_rows(col,0x3fffu),bright=panel_led_rows(col,active);
+    if(!dim)return;
+    if(dim_us>PANEL_LED_SLICE_US)dim_us=PANEL_LED_SLICE_US;
+    if(dim_us)emit(dim,dim_us);
+    unsigned left=bright?32u-dim_us:0u;
+    while(left){
+        unsigned us=left>PANEL_LED_SLICE_US?PANEL_LED_SLICE_US:left;
+        emit(bright,us);left-=us;
+    }
+}
 #endif
