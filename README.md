@@ -54,7 +54,7 @@ assignments until USB remount or reboot, or persist all of them together with SA
   the selected file's suffix note read-only. File lists wrap both directions.
 - **PLAY on SEL or ENV assignment**: preview selected WAV at original speed.
   PLAY again stops; EOF stops automatically. Preview temporarily pauses MIDI playback and restores it automatically.
-- **MASTER (physical volume knob)**: live output level, including previews. SELECT changes HOME/GLO/FX pages, never volume. HOME settings are independent of projects.
+- **MASTER (physical volume knob)**: live output level, including previews. SELECT changes HOME/GLO/FX pages, stopping at the first and last page (no wrapping), never volume. HOME settings are independent of projects.
 
 Connect a powered USB OTG stick and TRS MIDI controller. Press SEL/ENV/SAVE/GLO to mount, then assign tracks or load a project. MIDI input is ready automatically after cache preparation; there is no manual arming. During preview, source changes or project IO, playback pauses safely and resumes automatically. Directory reads may interrupt active voices briefly; subsequent notes play as soon as MIDI is ready. No manual rename/delete/move/conversion, ADSL or sequencer in this stage.
 
@@ -113,7 +113,7 @@ HOME controls: hold time (0.3–0.6 s), continuous knob speedup, idle button glo
 GLO 1/4 shows the six tracks. GLO 2/4 shows all six tracks and their four mixer values in one table (K1–K4 column headers; PRESETS selects the highlighted row). MAP transpose changes playback pitch, not pad assignment; CLASSIC adds pitch shift to the existing root-relative range; MULTI selects the transposed exact note WAV (missing notes do not play). Offset is a positive trigger delay, not a sample start trim; gate note-off cancels pending triggers. There is no manual arming; mixer edits are live and source changes automatically rebuild caches. HOME/GLO PLAY is panic. No per-note mixer controls.
 
 ### Real-time processing (FX)
-All three modes support independent track effects. SELECT cycles nine pages,
+All three modes support independent track effects. SELECT navigates nine pages,
 PRESETS selects track (BPM is global). LFO opens CC macros; REC is reserved for future exclusive recording.
 
 | Page | K1 | K2 | K3 | K4 |

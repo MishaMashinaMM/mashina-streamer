@@ -198,6 +198,19 @@ int main(void){
     assert(!transfers&&!yields);
     reset_counts();assert(ui_begin_view(&view,ui_view_key(GLO,0)));assert(transfers==30&&yields==30);
     assert(ui_view_key(GLO,0)!=ui_view_key(GLO,1));
-    puts("display dirty glyphs, cursor, name, list row, retained FX pages, bounded transfers and invalidation PASS");
+    /* SELECT is directional and never wraps for HOME, GLO or FX.
+       The return value is the firmware's dirty/redraw condition. */
+    const unsigned pages[]={2,4,9};
+    for(unsigned s=0;s<3;s++){
+        unsigned p=0,n=pages[s];
+        assert(!ui_page_turn(&p,-1,n)&&p==0);
+        assert(!ui_page_turn(&p,0,n)&&p==0);
+        for(unsigned i=1;i<n;i++)assert(ui_page_turn(&p,1,n)&&p==i);
+        assert(!ui_page_turn(&p,1,n)&&p==n-1);
+        assert(!ui_page_turn(&p,127,n)&&p==n-1);
+        for(unsigned i=n-1;i>0;i--)assert(ui_page_turn(&p,-1,n)&&p==i-1);
+        assert(!ui_page_turn(&p,-127,n)&&p==0);
+    }
+    puts("display retained FX pages, bounded transfers, clamped SELECT and dirty-region checks PASS");
     return 0;
 }

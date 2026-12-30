@@ -447,7 +447,7 @@ static void home_knobs(const int32_t k[6]){
     if(calibration==1){
         if(k[3]<0||k[5]){calibration=hold_armed=0;dirty=1;}return;
     }
-    if(k[5]){home_page^=1u;dirty=1;return;}
+    if(k[5]){if(ui_page_turn(&home_page,k[5],2))dirty=1;return;}
     if(!home_page){
         if(k[0]){hold_setting=clamped(hold_setting,k[0],3);dirty=1;}
         if(k[1]){knob_speed=k[1]>0;dirty=1;}
@@ -518,7 +518,7 @@ static void rec_buttons(unsigned b){
     dirty=1;
 }
 static void glo_knobs(const int32_t k[6]){
-    if(k[5]){glo_page=(glo_page+(k[5]>0?1u:3u))%4u;dirty=1;return;}
+    if(k[5]){if(ui_page_turn(&glo_page,k[5],4))dirty=1;return;}
     if(glo_page==3){if(k[3]>0&&rec_wait!=2)perf_run();return;}
     if(glo_page==2){
         for(unsigned i=0;i<4;i++)if(k[i]&&macro_target(CT_EQ_LOW+i))return;
@@ -576,7 +576,7 @@ static const uint8_t fx_targets[9][4]={
  {CT_BPM,CT_NONE,CT_NONE,CT_NONE}
 };
 static void effect_knobs(const int32_t k[6]){
-    if(k[5]){fx_page=(fx_page+(k[5]>0?1u:8u))%9u;dirty=1;return;}
+    if(k[5]){if(ui_page_turn(&fx_page,k[5],9))dirty=1;return;}
     if(k[4]&&fx_page!=8){active_slot=clamped(active_slot,k[4],PV_TRACKS-1);dirty=1;}
     for(unsigned i=0;i<4;i++)if(k[i]){
         unsigned id=fx_targets[fx_page][i];if(id==CT_NONE)continue;

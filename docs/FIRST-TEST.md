@@ -31,14 +31,14 @@ New-chip hardware installation has not been verified. No OTA or raw flash tools.
    HOME/GLO PLAY stops sounding voices but leaves MIDI enabled. ENV reopens existing assignments. Test SEL/ENV auditions
    again. Report audible latency, U/DMA, voice activity or panel mapping issues.
    The physical MASTER knob controls listening volume; SELECT changes pages in HOME/GLO. GLO mixer controls apply live; transpose and offset apply on subsequent notes.
-6. HOME: SELECT changes between CONTROLS and AUDIO. Check button glow and
+6. HOME: SELECT changes between CONTROLS and AUDIO. Verify backward on the first page and forward on the last page do nothing; repeat on GLO and FX. Check button glow and
    encoder speedup. K3 on AUDIO selects MIX GAIN OFF/LITE/FULL; compare overlapping
    voices at a safe physical MASTER level. Check stereo/mono and speaker EQ.
-7. GLO: SELECT cycles track overview, six-row mixer table, global EQ and USB performance. PRESETS
+7. GLO: SELECT navigates track overview, six-row mixer table, global EQ and USB performance. PRESETS
    selects a row. Adjust K1 volume, K2 pan, K3 transpose and K4 delay on several
    tracks; check that only the affected values/selection rows redraw. MIDI automatically resumes after cache changes. Verify stereo pan at the audio out, transpose and gate
    cancellation of delayed notes. No manual arming. Test automatic resumption after audition and edits.
-8. FX: SELECT cycles DRIVE, DELAY, REVERB, CHORUS, CUTOFF, RESONANCE, BITCRUSH, DOWNSAMPLE and BPM. PRESETS selects track. Check distinct delay times/feedback on separate tracks; enable sync and change global BPM. REC is reserved for recording; it currently has no action.
+8. FX: SELECT navigates DRIVE, DELAY, REVERB, CHORUS, CUTOFF, RESONANCE, BITCRUSH, DOWNSAMPLE and BPM. PRESETS selects track. Check distinct delay times/feedback on separate tracks; enable sync and change global BPM. REC is reserved for recording; it currently has no action.
    Check strong crusher at 1 bit, downsample at 64x, all filter types, and wet/dry.
    While holding a dry streamed note, turn SELECT across all nine FX pages; shared grid/header must remain and U should stay unchanged if the workload is otherwise stable. M reports detected MIDI losses, not received bytes. Compare CC and local K1 bitcrush during gate playback.
    Check GLO EQ low/mid/high +/-15 dB and ON/OFF. Compare polyphony and DMA/underruns both dry and with effects active. PLAY panic clears effects tails.
