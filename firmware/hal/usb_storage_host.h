@@ -42,6 +42,8 @@ static void us_capture_latch(unsigned owner){
 }
 static unsigned us_capture_schedule(unsigned bulk){
     unsigned frame=us_frame();uint32_t now=us_capture_clock();
+    if(bulk&&!us_rec->schedule.owner)
+        us_rec->schedule.bulk_window_us=(uint16_t)uh_record_bulk_window(us_rec->pcm.used,us_rec->bulk_last_us);
     unsigned action=uh_schedule_next(&us_rec->schedule,frame,now,bulk);
     if(action==UH_BULK)us_rec->bulk_started=fm1_ticks();
     if(us_rec->schedule.failed)us_capture_latch(us_rec->schedule.owner);
@@ -97,7 +99,6 @@ static int us_poll(uint32_t reg, uint32_t set, uint32_t clr, uint32_t bad)
     for (;;) {
         fm1_wdt_feed();
         if (usb_cancel_requested()){sie_fault=1;return us_fail("STOPPED");}
-        if(us_rec&&us_rec->schedule.owner==UH_BULK)(void)us_capture_schedule(0);
         r = sie_rd(reg);
         if (sie_fault) return us_fail("USB CONTROLLER ERROR");
         if (r & bad) {
@@ -107,6 +108,9 @@ static int us_poll(uint32_t reg, uint32_t set, uint32_t clr, uint32_t bad)
         }
         if ((r & set) || (clr && !(r & clr)))
             return 0;
+        /* Observe SOF while still pending; the terminal completion path
+           independently observes it. Avoid redundant SIE reads on ACK. */
+        if(us_rec&&us_rec->schedule.owner==UH_BULK)(void)us_capture_schedule(0);
         if (fm1_ticks() - t > 1000u * 1000u * FM1_TICKS_PER_US){
             /* A NAK-loop may still own the SIE. Do not issue another
                request or clear ReqPkt; outer disconnect resets the host. */
@@ -187,7 +191,7 @@ static int us_capture_start(us_record_link *r){
     FM1_USB_CON0&=~(1u<<23); /* enable EP4; Felucca BSP endpoint enable mask */
     sie_wr(S_INDEX,4);sie_wr(S_RXMAXP,0xff);sie_wr(S_RXCSR1,0x90);sie_wr(US_RXCSR2,0);
     if(sie_fault){sr_capture_fail(&r->pcm,SR_FAIL_EP4);return -1;}
-    r->last_rx=r->last_csr=0;
+    r->last_rx=r->last_csr=0;us_poll_bits=0;us_lba=~0u;
     uh_schedule_reset(&r->schedule);r->tick=fm1_ticks();r->us=r->subticks=0;r->empty_start=8;us_rec=r;
     return 0;
 }
@@ -199,9 +203,13 @@ static int us_capture_stop(void){
     if(sie_fault)return -1;
     sie_wr(S_INDEX,4);sie_wr(S_RXCSR1,0x10);
     if(us_control(0,a->address,a->mps,1,11,0,a->iface,0,0)<0){sie_fault=1;return -1;}
+    /* Only EP4 is reset, after a terminal stop. Keep MSC data toggles and
+       BOT tag for the mounted stick untouched. */
+    sie_wr(S_INDEX,4);sie_wr(S_RXCSR1,0x90);sie_wr(US_RXCSR2,0);sie_wr(US_RXINTERVAL,0);
     FM1_USB_CON0|=1u<<23; /* no active endpoint DMA into reused arena */
     FM1_USB_EP4_RADR=0;
-    return 0;
+    sie_wr(S_INDEX,0);us_lba=~0u;us_poll_bits=0;
+    return sie_fault?-1:0;
 }
 static int us_audio_packet(void){
     uh_audio *a=&us_devices.audio;uint32_t started=fm1_ticks();unsigned csr;
@@ -268,6 +276,7 @@ static void us_phase(unsigned opcode,unsigned stage){
 static void us_bulk_finished(int ok){
     if(us_rec&&us_rec->schedule.owner==UH_BULK){
         uint32_t elapsed=(fm1_ticks()-us_rec->bulk_started)/FM1_TICKS_PER_US;
+        us_rec->bulk_last_us=elapsed;
         if(elapsed>us_rec->bulk_max_us)us_rec->bulk_max_us=elapsed;
         if(!ok&&!us_rec->pcm.failed)us_rec->last_csr=(uint8_t)us_poll_bits;
         if(sie_fault)sr_capture_fail(&us_rec->pcm,SR_FAIL_MSC); /* retain owner until reset */
@@ -277,8 +286,14 @@ static void us_bulk_finished(int ok){
 
 static int us_bulk_out(const uint8_t *p, uint32_t n)
 {
-    uint32_t k;
-    for (; n; p += k, n -= k) {
+    uint32_t k, sent=0;
+    for (; n; p += k, n -= k, sent += k) {
+        /* Pace WRITE payload only, before the first and each following
+           sector. Previous packet/CBW has completed, so EP4 can own SIE.
+           Never skip, replay or cancel a possibly acknowledged packet. */
+        if(us_rec&&us_rec->opcode==0x2a&&us_rec->stage==2&&!(sent%512u)){
+            if(us_capture_idle(uh_record_write_pause(us_rec->pcm.used,us_rec->bulk_last_us)))return -1;
+        }
         if(us_capture_pump(1))return -1;
         k = n < 64u ? n : 64u;
         memcpy(us_txb, p, k);

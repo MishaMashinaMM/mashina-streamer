@@ -93,8 +93,26 @@ int sr_capture_packet(sr_capture *s,const uint8_t *data,unsigned n){
     }
     s->packets++;return 0;
 }
+const char *sr_capture_interruption(unsigned reason){
+    switch(reason){
+    case SR_FAIL_PACKET:return "MIC PACKET INVALID";
+    case SR_FAIL_CADENCE:return "MIC PACKET RATE";
+    case SR_FAIL_RING:return "RECORD BUFFER FULL";
+    case SR_FAIL_AUDIO_CSR:return "MIC RX ERROR";
+    case SR_FAIL_SOF_GAP:return "USB FRAME GAP";
+    case SR_FAIL_DEADLINE:return "MIC FRAME MISSED";
+    default:return 0;
+    }
+}
+int sr_capture_can_salvage(const sr_capture *s){
+    /* Never publish if the accepted PCM/counts disagree, or if a writer error
+       made the allocated extent uncertain. The original failure is retained. */
+    return s&&sr_capture_interruption(s->failed)&&s->accepted&&s->file.v&&
+        s->file.v->writing&&!s->file.v->write_failed&&s->file.size>=44u&&
+        s->used<=s->accepted&&s->file.size-44u==s->accepted-s->used;
+}
 int sr_capture_drain(sr_capture *s,unsigned final){
-    if(!s||s->failed)return -1;
+    if(!s||(s->failed&&(!final||!sr_capture_can_salvage(s))))return -1;
     unsigned bytes=s->file.batch?MF_RECORD_BATCH_BYTES:512u;
     if(!s->used||(!final&&s->used<bytes))return 0;
     unsigned n=s->used;if(n>bytes)n=bytes;

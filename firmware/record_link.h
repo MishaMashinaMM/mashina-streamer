@@ -5,7 +5,7 @@
 typedef struct {
     sr_capture pcm;
     uh_schedule schedule;
-    uint32_t tick,us,subticks,bulk_started,bulk_max_us;
+    uint32_t tick,us,subticks,bulk_started,bulk_max_us,bulk_last_us;
     uint32_t checksums[SR_MAX_CHECKSUMS];
     unsigned empty_start;
     uint16_t last_rx;

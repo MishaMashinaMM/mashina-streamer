@@ -28,10 +28,14 @@ int uh_discover(uh_devices *,uh_control,uh_wait,void *,uint8_t *,unsigned);
    A missed audio frame latches failure and prevents new requests. */
 typedef struct {
     uint32_t edge_us,seen_us;
-    uint16_t frame;
+    uint16_t frame,bulk_window_us;
     uint8_t observed,audio_done,owner,failed;
 } uh_schedule;
 #define UH_BULK_WINDOW_US 500u /* start only during first half of observed SOF */
+/* Recording-only pacing; queued PCM is still retained until acknowledged. */
+#define UH_RECORD_PRESSURE_BYTES (32u*1024u)
+unsigned uh_record_bulk_window(unsigned queued,unsigned last_bulk_us);
+unsigned uh_record_write_pause(unsigned queued,unsigned last_bulk_us);
 enum {UH_WAIT,UH_AUDIO,UH_BULK,UH_ERROR};
 enum {UH_FAULT_NONE,UH_FAULT_GAP,UH_FAULT_DEADLINE,UH_FAULT_FROZEN,UH_FAULT_TERMINAL};
 void uh_schedule_reset(uh_schedule *s);

@@ -131,7 +131,18 @@ unsigned uh_audio_activate(const uh_audio *a,uh_control ctl,void *ctx){
 /* A conservative initial admission window: audio first; require a 500 us
    guard before the next frame to start a 64-byte MSC packet. This bounds
    admission, not completion: NAKs can keep a real controller busy longer. */
-void uh_schedule_reset(uh_schedule *s){*s=(uh_schedule){0};}
+void uh_schedule_reset(uh_schedule *s){*s=(uh_schedule){0};s->bulk_window_us=UH_BULK_WINDOW_US;}
+/* Give storage a short idle interval at confirmed WRITE data sector boundaries
+   while the PCM ring has ample space. Remove added pacing under pressure.
+   A recent long terminal transfer also narrows the admission window; this
+   cannot bound a hardware NAK loop once it has begun. */
+unsigned uh_record_bulk_window(unsigned queued,unsigned last_bulk_us){
+    return queued<UH_RECORD_PRESSURE_BYTES&&last_bulk_us>400u?400u:UH_BULK_WINDOW_US;
+}
+unsigned uh_record_write_pause(unsigned queued,unsigned last_bulk_us){
+    if(queued>=UH_RECORD_PRESSURE_BYTES)return 0;
+    return last_bulk_us>400u?2000u:1000u;
+}
 static int observe(uh_schedule *s,unsigned frame,uint32_t now){
     frame&=2047u;
     if(!s->observed){s->observed=1;s->frame=frame;s->edge_us=s->seen_us=now;s->audio_done=1;return 0;}
@@ -150,7 +161,7 @@ unsigned uh_schedule_next(uh_schedule *s,unsigned frame,uint32_t now,unsigned pe
     if(s->failed||observe(s,frame,now))return UH_ERROR;
     if(s->observed<2)return UH_WAIT;
     if(!s->audio_done)s->owner=UH_AUDIO;
-    else if(pending&&now-s->edge_us<UH_BULK_WINDOW_US)s->owner=UH_BULK;
+    else if(pending&&now-s->edge_us<s->bulk_window_us)s->owner=UH_BULK;
     else return UH_WAIT;
     return s->owner;
 }

@@ -104,7 +104,7 @@ static const char *record_status="READY";
 static char record_name[13]="rec001.wav";
 /* Snapshot before the arena is returned to playback; no live redraw
    or additional USB requests from error reporting. */
-static struct {uint32_t packets,rate,bulk_us;uint16_t rx;uint8_t csr,reason,schedule,channels,bits,stage,opcode,owner;} record_diag;
+static struct {uint32_t packets,rate,bulk_us;uint16_t rx;uint8_t csr,reason,schedule,channels,bits,stage,opcode,owner,saved;} record_diag;
 static const uint32_t record_rates[]={11025,22050,44100};
 static int us_capture_pump(unsigned bulk);
 static void ui_draw(void);
@@ -850,13 +850,16 @@ static void record_verify_progress(void *ctx,unsigned percent){
 }
 static void record_end(unsigned want_save){
     us_record_link *link=&arena.recording;sr_capture *r=&link->pcm;
+    unsigned was_active=record_active;
     record_active=0; /* no UI capture pump during stop/finalization */
     int stopped=us_capture_stop();
     if(stopped)sr_capture_fail(r,SR_FAIL_STOP);
     record_seconds=r->accepted/(2u*record_rates[record_rate]);
-    if(stopped||sie_fault||r->failed)want_save=0;
+    unsigned interrupted=was_active&&!stopped&&!sie_fault&&sr_capture_can_salvage(r);
+    if(stopped||sie_fault||vol.write_failed)want_save=0;
+    else if(r->failed)want_save=interrupted;
     if(want_save&&r->accepted){
-        record_status="FINALIZING WAV";ui_draw();
+        record_status=interrupted?"SAVING VALID AUDIO":"FINALIZING WAV";ui_draw();
         int rc;while((rc=sr_capture_drain(r,1))>0)fm1_wdt_feed();
         if(rc<0)want_save=0;
     }else want_save=0;
@@ -872,7 +875,8 @@ static void record_end(unsigned want_save){
     }
     /* Preserve root cause and input format independently of playback arena. */
     record_diag.packets=r->packets;record_diag.bulk_us=link->bulk_max_us;record_diag.rx=link->last_rx;record_diag.csr=link->last_csr;
-    record_diag.reason=r->failed;record_diag.schedule=link->schedule.failed;
+    record_diag.reason=r->file.verify_failed?SR_FAIL_VERIFY:r->failed;record_diag.schedule=link->schedule.failed;
+    record_diag.saved=(uint8_t)saved;
     record_diag.stage=link->fail_latched?link->fail_stage:link->stage;
     record_diag.opcode=link->fail_latched?link->fail_opcode:link->opcode;
     record_diag.owner=link->fail_latched?link->fail_owner:link->schedule.owner;
@@ -886,7 +890,7 @@ static void record_end(unsigned want_save){
         us_rec=0;disconnect("USB ERROR - CHECK STICK ON PC");record_status=record_diag.reason==SR_FAIL_VERIFY?"VERIFY FAILED - CHECK STICK":"USB ERROR - CHECK STICK";
     }else{
         request_prepare();
-        record_status=saved?(r->full?"SAVED - TIME LIMIT":"RECORDING SAVED"):
+        record_status=saved?(interrupted?"INTERRUPTED - WAV SAVED":r->full?"SAVED - TIME LIMIT":"RECORDING SAVED"):
             r->failed?sr_capture_failure(r->failed):r->accepted?"RECORDING NOT SAVED":"NO AUDIO RECORDED";
     }
     dirty=1;
@@ -1096,7 +1100,7 @@ static void ui_home(void){
     }
     if(about){
         textline(31,"HOME | ABOUT",BLUE,1);textline(62,"MASHINA STREAMER",WHITE,2);
-        textline(96,"V0.8.2 | USB STREAMING SAMPLER",WHITE,1);
+        textline(96,"V0.8.3 | USB STREAMING SAMPLER",WHITE,1);
         textline(115,"6 TRACKS / PCM16 MONO WAV",WHITE,1);
         textline(145,"SELECT: BACK",BLUE,1);return;
     }
@@ -1144,7 +1148,8 @@ static void ui_record_screen(void){
     home_cell(0,"K1 RATE",rates[record_rate]);
     fx_value(1,"K2 GAIN",record_gain,"%");
     /* Keep exact cause visible even when dirty-media warning takes footer. */
-    textline(130,record_diag.reason?sr_capture_failure(record_diag.reason):"INPUT LEVEL",record_diag.reason?RED:BLUE,1);border(5,142,230,14);
+    const char *rec_label=record_diag.reason?(record_diag.saved?sr_capture_interruption(record_diag.reason):sr_capture_failure(record_diag.reason)):"INPUT LEVEL";
+    textline(130,rec_label?rec_label:"CAPTURE INTERRUPTED",record_diag.reason?RED:BLUE,1);border(5,142,230,14);
     /* Draw meter's empty slots only on entry / after stop; never on knob turns. */
     if(!record_active){
         if(!record_meter_init){for(unsigned i=0;i<16;i++)lcd_fill(8+i*14,145,12,8,BG);lcd_sync();record_meter_init=1;}

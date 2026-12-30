@@ -15,12 +15,12 @@ static unsigned writes,fail_at,corrupt_at,batches,verify_reads,verify_allowed,ve
 static uint32_t checksums[SR_MAX_CHECKSUMS];
 static mf_volume v;
 static sr_capture streaming;
-static sr_capture *inject;
+static sr_capture *inject,*interrupt_on_write;
 static uint8_t inject_packet[96];
 static void le(uint8_t *p,uint32_t x,unsigned n){while(n--){*p++=(uint8_t)x;x>>=8;}}
 static uint32_t r32(const uint8_t *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static int rd(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS)return -1;memcpy(b,image[lba],512);return 0;}
-static int wr(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS)return -1;if(++writes==fail_at)return -1;memcpy(image[lba],b,512);if(writes==corrupt_at)image[lba][100]^=1;if(inject){sr_capture *s=inject;inject=0;assert(!sr_capture_packet(s,inject_packet,sizeof inject_packet));}return 0;}
+static int wr(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS)return -1;if(++writes==fail_at)return -1;memcpy(image[lba],b,512);if(writes==corrupt_at)image[lba][100]^=1;if(inject){sr_capture *s=inject;inject=0;assert(!sr_capture_packet(s,inject_packet,sizeof inject_packet));}if(interrupt_on_write){sr_capture_fail(interrupt_on_write,SR_FAIL_DEADLINE);interrupt_on_write=0;}return 0;}
 static int batch_cb(void *ctx,uint32_t lba,const uint8_t *b,unsigned count){
     uint8_t checked[512];assert(count==MF_RECORD_BATCH_SECTORS);batches++;
     for(unsigned i=0;i<count;i++)if(wr(ctx,lba+i,(uint8_t *)b+512u*i))return -1;
@@ -145,6 +145,39 @@ int main(void){
     for(unsigned i=0;i<512;i+=2)assert((unsigned)(out[i]|out[i+1]<<8)==32767u);
     assert(!sr_next_name(&v,dir,name));
     assert(!mf_write_end(&v));clean();
+    /* Interrupted capture: retain precisely the contiguous accepted PCM,
+       including the unflushed tail. No more audio or live storage drains;
+       after a terminal stop, verify and publish the exact prefix. */
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!mf_record_open(&v,&streaming.file,dir,name,44100,200000));
+    reset_verify();assert(!set_deferred(&streaming.file));
+    a=(uh_audio){.rate=44100,.channels=1,.bytes=2};
+    assert(!sr_capture_init(&streaming,&a,44100,100,200000));
+    uint8_t real[88];for(unsigned i=0;i<44;i++)le(real+2*i,1234,2);
+    for(unsigned i=0;i<39;i++)assert(!sr_capture_packet(&streaming,real,sizeof real));
+    /* Mic misses a frame during WRITE data; the already issued BOT command
+       still completes successfully before the valid prefix is drained. */
+    interrupt_on_write=&streaming;
+    assert(sr_capture_drain(&streaming,0)==1&&!interrupt_on_write);
+    assert(streaming.file.checksum_count==1&&streaming.used&&streaming.accepted==39u*88u);
+    assert(streaming.failed==SR_FAIL_DEADLINE);
+    assert(sr_capture_can_salvage(&streaming)&&sr_capture_drain(&streaming,0)<0);
+    assert(sr_capture_packet(&streaming,real,sizeof real)<0);
+    assert(streaming.accepted==39u*88u&&!mf_find_file(&v,dir,name,&e));
+    /* Fail closed for a nonterminal owner/MSC or a later writer error. */
+    streaming.failed=SR_FAIL_MSC;assert(!sr_capture_can_salvage(&streaming)&&sr_capture_drain(&streaming,1)<0);
+    streaming.failed=SR_FAIL_DEADLINE;v.write_failed=1;assert(!sr_capture_can_salvage(&streaming));v.write_failed=0;
+    streaming.accepted+=2;assert(!sr_capture_can_salvage(&streaming));streaming.accepted-=2;
+    while(sr_capture_drain(&streaming,1)>0){}
+    assert(!streaming.used&&streaming.failed==SR_FAIL_DEADLINE);
+    verify_allowed=1;assert(!mf_record_finish(&streaming.file,&e));
+    assert(!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==39u*88u&&w.sample_rate==44100);
+    for(unsigned off=0;off<w.data_bytes;off+=sizeof real){
+        assert(!mf_read_at(&f,w.data_offset+off,out,sizeof real)&&!memcmp(real,out,sizeof real));
+    }
+    assert(!mf_write_end(&v));clean();assert(!sr_next_name(&v,dir,name));
+    /* Restore the prior test input and ensure fresh capture clears fault. */
+    a=(uh_audio){.rate=48000,.channels=1,.bytes=2};
     /* PCM resampling, cap, overrun and malformed frames before any publish. */
     assert(!sr_capture_init(&streaming,&a,11025,100,22050));
     for(unsigned i=0;i<1000;i++)assert(!sr_capture_packet(&streaming,inject_packet,sizeof inject_packet));
@@ -236,5 +269,14 @@ int main(void){
     assert(!verify_reads);verify_allowed=1;verify_fail_at=2;
     assert(mf_record_finish(&rec,&e)<0&&rec.verify_failed&&v.write_failed&&verify_reads==2&&verify_progress==50);
     assert(!mf_find_file(&v,v.root,"rec001.wav",&e)&&mf_write_end(&v)<0);
-    free(image);puts("direct recording: reserved extent, incremental writes, deferred CRC32 verification, exact WAVs, abort, dirty-media safety PASS");
+    free(image);writes=corrupt_at=0;setup();assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!mf_record_open(&v,&streaming.file,v.root,"rec001.wav",44100,5000u));reset_verify();assert(!set_deferred(&streaming.file));
+    a=(uh_audio){.rate=44100,.channels=1,.bytes=2};
+    assert(!sr_capture_init(&streaming,&a,44100,100,5000u));
+    for(unsigned i=0;i<39;i++)assert(!sr_capture_packet(&streaming,real,sizeof real));
+    interrupt_on_write=&streaming;fail_at=writes+2;
+    assert(sr_capture_drain(&streaming,0)<0&&!interrupt_on_write&&streaming.failed==SR_FAIL_DEADLINE);
+    assert(v.write_failed&&!sr_capture_can_salvage(&streaming)&&sr_capture_drain(&streaming,1)<0);
+    assert(!mf_find_file(&v,v.root,"rec001.wav",&e)&&mf_write_end(&v)<0);
+    free(image);puts("direct recording: reserved extent, incremental writes, verified interrupted prefix, deferred CRC32 verification, exact WAVs, abort, dirty-media safety PASS");
 }

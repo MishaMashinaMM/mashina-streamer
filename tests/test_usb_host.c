@@ -84,7 +84,23 @@ int main(void){
     am=(activation_mock){.alt=-1};assert(uh_audio_activate(&a,act_ctl,&am)==UH_ACT_ALT&&am.calls==1);
     a.frequency_control=0;am=(activation_mock){0};assert(uh_audio_activate(&a,act_ctl,&am)==UH_ACT_OK&&am.calls==1);
     puts("UAC activation ACK, terminal STALL compatibility, confirmed rate and transport failure PASS");
+    assert(uh_record_bulk_window(0,308)==500);
+    assert(uh_record_bulk_window(0,450)==400);
+    assert(uh_record_bulk_window(UH_RECORD_PRESSURE_BYTES,450)==500);
+    assert(uh_record_write_pause(0,308)==1000);
+    assert(uh_record_write_pause(0,450)==2000);
+    assert(!uh_record_write_pause(UH_RECORD_PRESSURE_BYTES,450));
     uh_schedule sc;uh_schedule_reset(&sc);
+    assert(uh_schedule_next(&sc,0,0,0)==UH_WAIT);
+    assert(uh_schedule_next(&sc,0,990,0)==UH_WAIT);
+    assert(uh_schedule_next(&sc,1,1000,0)==UH_AUDIO);
+    assert(!uh_schedule_complete(&sc,UH_AUDIO,1,1200,1));
+    sc.bulk_window_us=(uint16_t)uh_record_bulk_window(0,450);
+    assert(uh_schedule_next(&sc,1,1400,1)==UH_WAIT);
+    sc.bulk_window_us=(uint16_t)uh_record_bulk_window(UH_RECORD_PRESSURE_BYTES,450);
+    assert(uh_schedule_next(&sc,1,1400,1)==UH_BULK);
+    assert(!uh_schedule_complete(&sc,UH_BULK,1,1450,1));
+    uh_schedule_reset(&sc);assert(sc.bulk_window_us==500&&!sc.owner&&!sc.failed);
     assert(uh_schedule_next(&sc,2047,990,1)==UH_WAIT); /* wait for actual SOF edge */
     assert(uh_schedule_next(&sc,0,1000,1)==UH_AUDIO);
     assert(uh_schedule_next(&sc,0,1010,1)==UH_WAIT); /* don't seize active owner */

@@ -18,12 +18,17 @@ typedef struct {
 } sr_capture;
 static inline void sr_capture_fail(sr_capture *s,unsigned reason){if(!s->failed)s->failed=reason;}
 const char *sr_capture_failure(unsigned reason);
+const char *sr_capture_interruption(unsigned reason);
+/* A contiguous real PCM prefix may be finalized after the caller has
+   confirmed capture stop and no outstanding/failed storage transaction. */
+int sr_capture_can_salvage(const sr_capture *s);
 /* file is already opened by the caller; resets conversion and bounded ring,
    not the writer. Gain 0..200 percent, source UAC1 PCM16/24. */
 int sr_capture_init(sr_capture *s,const uh_audio *a,uint32_t rate,unsigned gain,uint32_t limit);
 /* One completed USB packet; no storage calls here. */
 int sr_capture_packet(sr_capture *s,const uint8_t *data,unsigned n);
 /* Drain at most one acknowledged batch (or checked sector); push may occur reentrantly in storage callback
-   but ring bytes currently being written are not released until success. */
+   but ring bytes currently being written are not released until success.
+   Final drain of an eligible interrupted prefix requires capture stopped. */
 int sr_capture_drain(sr_capture *s,unsigned final);
 #endif
