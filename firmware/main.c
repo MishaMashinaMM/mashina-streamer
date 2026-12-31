@@ -132,6 +132,8 @@ static const uint32_t record_rates[]={11025,22050,44100};
 static int us_capture_pump(unsigned bulk);
 static void ui_draw(void);
 static void record_draw_live(void);
+static int sel_quiet(void);
+static int sel_lock(unsigned *paused);
 /* Nonzero only during a normal foreground draw, never during storage IO. */
 static unsigned ui_refill_state;
 static unsigned raw_prev,stable;
@@ -578,6 +580,19 @@ static void chop_bounds(void){
 static void chop_reset(void){
     sc_reset(&chop,editor.start,editor.end);chop_marker=chop_slice=0;chop_cursor=editor.start;
     lazy_rd=lazy_wr=lazy_overflow=0;chop_bounds();
+}
+/* Explicit zero-crossing snap: read a bounded PCM window, no file writes.
+   Do not change trim or markers if either read fails. */
+static int edit_snap_action(void){
+    if(!editor.valid||!mounted)return 0;
+    unsigned paused;if(!sel_lock(&paused)){edit_status="STOP SOUND FIRST";dirty=1;return 0;}
+    mf_file f;const mf_entry *entry=st_selected(&files);
+    int rc=!entry||mf_open(&vol,&f,entry)?-1:se_snap(&editor,edit_page==4,mf_read_at,&f);
+    if(rc<0)edit_status="SNAP READ ERROR";
+    else if(rc){edit_saved_valid=edit_confirm=0;if(edit_page==0)chop_reset();edit_status="ZERO CROSSINGS SNAPPED";}
+    else edit_status="NO CLOSER CROSSING";
+    buffering=0;resume_performance(paused);dirty=1;
+    return rc<0&&(sie_fault||vol.errors)?-1:0;
 }
 static void chop_lazy_service(void){
     unsigned w=lazy_wr;
@@ -1082,13 +1097,13 @@ static int knob_service(void){
         }
         return 0;
     }
-    if(screen!=LFO&&screen!=SEL&&!(screen==EDIT&&edit_page==2)){unsigned any=0;for(unsigned i=0;i<6;i++)if(k[i])any=1;if(!any)return 0;}
+    if(screen!=LFO&&screen!=SEL&&!(screen==EDIT&&(edit_page==2||edit_page==4))){unsigned any=0;for(unsigned i=0;i<6;i++)if(k[i])any=1;if(!any)return 0;}
     uint32_t now=fm1_ticks();
     for(unsigned i=0;i<6;i++)if(k[i]){
         k[i]*=knob_direction[i];
         /* Accelerate continuous values only, never page/action selectors. */
         unsigned continuous=(screen==GLO&&glo_page==1&&(i==0||i==1||i==3))||(screen==FX&&i<4&&fx_targets[fx_page][i]!=CT_NONE&&cc_specs[fx_targets[fx_page][i]].max>15)||(screen==LFO&&(i==1||i==2))||
-            (screen==ENV&&((i==0&&tracks[active_slot].mode!=ST_MULTI)||(env_page==1&&(i==1||i==2))||(env_page==2&&i==1)))||(screen==EDIT&&((edit_page==1&&i<3)||(edit_page==2&&chop_method==SC_EQUAL&&i==1)));
+            (screen==ENV&&((i==0&&tracks[active_slot].mode!=ST_MULTI)||(env_page==1&&(i==1||i==2))||(env_page==2&&i==1)))||(screen==EDIT&&((edit_page==1&&i<3)||(edit_page==2&&chop_method==SC_EQUAL&&i==1)||(edit_page==4&&i==2)));
         if(knob_speed&&continuous&&knob_last[i]&&now-knob_last[i]<70u*TICKS_MS)k[i]*=4;
         knob_last[i]=now;
     }
@@ -1098,7 +1113,7 @@ static int knob_service(void){
     if(screen==LFO){rec_knobs(k);return 0;}
     if(screen==EDIT){
         if(k[5]){
-            if(ui_page_turn(&edit_page,k[5],4)){if(preview)request_prepare();edit_confirm=0;dirty=1;}
+            if(ui_page_turn(&edit_page,k[5],5)){if(preview)request_prepare();edit_confirm=0;dirty=1;}
             return 0;
         }
         if(!editor.valid)return 0;
@@ -1129,6 +1144,29 @@ static int knob_service(void){
                 if(old_view!=editor.view||old_span!=editor.span)return edit_scan();
             }
             return 0;
+        }
+        if(edit_page==4){
+            uint32_t v=editor.view,span=editor.span;
+            mw_loop before=editor.loop;unsigned enabled=editor.loop_enabled;
+            se_loop_marker(&editor,0,k[0]);se_loop_marker(&editor,1,k[1]);
+            if(k[2]){
+                unsigned max=se_loop_fade_max(&editor);
+                if(max<editor.rate/1000u)editor.loop.fade=clamped(editor.loop.fade,k[2],max);
+                else{
+                    unsigned ms=(editor.loop.fade*1000u+editor.rate/2u)/editor.rate;
+                    ms=clamped(ms,k[2],MW_FADE_MAX_MS);
+                    editor.loop.fade=ms*editor.rate/1000u;se_loop_clamp(&editor);
+                }
+            }
+            if(editor.end-editor.start>=2u&&k[3])editor.loop_enabled=(uint8_t)clamped(editor.loop_enabled,k[3],1);
+            if(k[4])se_zoom(&editor,k[4]);
+            if(k[6])se_scroll(&editor,k[6]);
+            if(before.start!=editor.loop.start||before.end!=editor.loop.end||before.fade!=editor.loop.fade||enabled!=editor.loop_enabled){
+                edit_saved_valid=edit_confirm=0;edit_status="SAVE TO CREATE LOOP WAV";
+                if(preview)request_prepare();
+            }
+            if(v!=editor.view||span!=editor.span){if(preview)request_prepare();return edit_scan();}
+            dirty=1;return 0;
         }
         if(edit_page==3){
             if(k[0]||k[1]||k[2]||k[3]){
@@ -1477,7 +1515,9 @@ static void start_audio(unsigned audition){
     memset(&player,0,sizeof player);vol.max_read_ticks=vol.reads=vol.errors=0;
     unsigned failed=active_slot;int rc;
     if(audition&&screen==EDIT){
-        if(edit_page==1&&edit_saved_valid)rc=pv_prepare(&player,0,&vol,&edit_saved,&memory,60,0);
+        if(edit_page==4&&edit_saved_valid)rc=pv_prepare_loop_file(&player,&vol,&edit_saved,&memory);
+        else if(edit_page==1&&edit_saved_valid)rc=pv_prepare(&player,0,&vol,&edit_saved,&memory,60,0);
+        else if(edit_page==4&&editor.loop_enabled)rc=pv_prepare_loop_region(&player,&vol,e,&memory,editor.loop.start,editor.loop.end,&editor.loop);
         else if(edit_page==3&&sc_valid(&chop,editor.start,editor.end))rc=pv_prepare_region(&player,&vol,e,&memory,chop.edge[chop_slice],chop.edge[chop_slice+1]);
         else rc=pv_prepare_region(&player,&vol,e,&memory,editor.start,editor.end);
     }
@@ -1492,7 +1532,7 @@ static void start_audio(unsigned audition){
     uint32_t ie=fm1_icfg();fm1_irq_off();
     cc_rd=cc_wr;output_state=(pv_output){0};audio_late=audio_max_ticks=audio_clipped=midi_drops=midi_seen_drops=cc_drops=midi_last_note=0;midi_rd=midi_wr;
     if(audition){
-        pv_event(&player,PV_EVENT(PV_ON,0,60),0);
+        pv_event(&player,PV_EVENT(PV_ON,0,60),screen==EDIT&&edit_page==4&&editor.loop_enabled);
         if(screen==EDIT&&edit_page==2&&chop_method==SC_LAZY){
             lazy_rd=lazy_wr=lazy_overflow=0;lazy_base=editor.start;lazy_armed=1;
         }
@@ -1997,12 +2037,13 @@ static unsigned edit_has_process(void){
 }
 static void ui_edit(void){
     const mf_entry *entry=st_selected(&files);char s[40]={0};unsigned n=0;
-    static const char *const titles[]={"EDIT 1/4 TRIM | ","EDIT 2/4 PROCESS | ","EDIT 3/4 CHOP | ","EDIT 4/4 EXPORT | "};
+    static const char *const titles[]={"EDIT 1/5 TRIM | ","EDIT 2/5 PROCESS | ","EDIT 3/5 CHOP | ","EDIT 4/5 EXPORT | ","EDIT 5/5 LOOP | "};
     str_add(s,&n,titles[edit_page]);
     name_add(s,&n,editor.valid&&entry?entry->name:"SELECT WAV IN SEL",20);
     textline(31,s,BLUE,1);
     border(7,43,226,98);
-    if(edit_page>=2)ui_edit_wave_marks(&editor,&chop,edit_page==2&&chop_method==SC_MANUAL?se_column(&editor,chop_cursor):edit_page==3&&chop.count?se_column(&editor,chop.edge[chop_slice]):-1);
+    if(edit_page==4)ui_edit_loop_wave(&editor);
+    else if(edit_page>=2)ui_edit_wave_marks(&editor,&chop,edit_page==2&&chop_method==SC_MANUAL?se_column(&editor,chop_cursor):edit_page==3&&chop.count?se_column(&editor,chop.edge[chop_slice]):-1);
     else ui_edit_wave(&editor);
     if(editor.valid){
         if(edit_page==2){
@@ -2024,6 +2065,14 @@ static void ui_edit(void){
             str_add(s,&n,chop_method==SC_MANUAL?"PRESET: MARK | ALGO: +/-":chop_method==SC_LAZY?"EDIT: RESET | KEYS: MARK":"EDIT: DETECT/GENERATE");
             textline(207,s,BLUE,1);
             textline(216,chop_method==SC_LAZY?"PLAY: LAZY CHOP | SAVE: EXPORT":"PLAY: SOURCE | EDIT: APPLY | SAVE",WHITE,1);
+        }else if(edit_page==4){
+            uint32_t rate=editor.span<2u*SE_COLS?0:editor.rate;
+            edit_time(s,editor.loop.start,rate);ui_edit_cell(0,"K1 LOOP START",s);
+            edit_time(s,editor.loop.end,rate);ui_edit_cell(1,"K2 LOOP END",s);
+            n=0;s[0]=0;if(editor.loop.fade&&editor.loop.fade<editor.rate/1000u){num_add(s,&n,editor.loop.fade);str_add(s,&n," F");}else{num_add(s,&n,(editor.loop.fade*1000u+editor.rate/2u)/editor.rate);str_add(s,&n," MS");}ui_edit_cell(2,"K3 CROSSFADE",s);
+            ui_edit_cell(3,"K4 LOOP",editor.loop_enabled?"GATE":"OFF");
+            textline(207,"PRESET: ZOOM | ALGO: SCROLL",BLUE,1);
+            textline(216,"EDIT: SNAP | PLAY: LOOP | SAVE",WHITE,1);
         }else if(edit_page==3){
             n=0;s[0]=0;num_add(s,&n,chop_base);ui_edit_cell(0,"K1 FIRST NOTE",s);
             n=0;s[0]=0;if(chop_target){str_add(s,&n,"T");num_add(s,&n,chop_target);str_add(s,&n,tracks[chop_target-1].mode==(chop_multi?ST_MULTI:ST_MAP)?(chop_multi?" MULTI":" MAP"):" WRONG MODE");}else str_add(s,&n,"OFF");
@@ -2049,11 +2098,11 @@ static void ui_edit(void){
             edit_time(s,editor.view,rate);ui_edit_cell(3,"K4 SCROLL",s);
             textline(207,edit_has_process()?"PROCESS SET | SELECT: PAGE":editor.approximate?"OVERVIEW | SELECT: PAGE":rate?"EXACT | SELECT: PAGE":"EXACT | F: FRAME | SELECT: PAGE",BLUE,1);
         }
-        if(edit_page<2)textline(216,edit_page==1&&edit_saved_valid?"PLAY: SAVED WAV | SAVE: NEW":"PLAY: TRIM | SAVE: NEW WAV",WHITE,1);
+        if(edit_page<2)textline(216,edit_page==1&&edit_saved_valid?"PLAY: SAVED WAV | SAVE: NEW":edit_page==0?"EDIT: SNAP | PLAY: TRIM | SAVE":"PLAY: TRIM | SAVE: NEW WAV",WHITE,1);
     }else{
-        static const char *const labels[4][4]={{"K1 START","K2 END","K3 VIEW WIDTH","K4 SCROLL"},
+        static const char *const labels[5][4]={{"K1 START","K2 END","K3 VIEW WIDTH","K4 SCROLL"},
             {"K1 GAIN","K2 FADE IN","K3 FADE OUT","K4 REVERSE"},{"K1 METHOD","K2 MARK","K3 VIEW WIDTH","K4 SCROLL"},
-            {"K1 FIRST NOTE","K2 ASSIGN","K3 AUDITION","EXPORT"}};
+            {"K1 FIRST NOTE","K2 ASSIGN","K3 AUDITION","EXPORT"},{"K1 LOOP START","K2 LOOP END","K3 CROSSFADE","K4 LOOP"}};
         for(unsigned i=0;i<4;i++)ui_edit_cell(i,labels[edit_page][i],"--");
         textline(207,"SELECT A WAV IN SEL FIRST",BLUE,1);textline(216,"SEL: BACK",WHITE,1);
     }
@@ -2075,6 +2124,7 @@ static void edit_progress(void *ctx,unsigned phase,unsigned percent){
 static void edit_save_action(void){
     if(!mounted||!editor.valid||!st_selected(&files)){edit_status="SELECT WAV IN SEL";dirty=1;return;}
     if(vol.write_failed||sie_fault){edit_status="USB ERROR - CHECK STICK";dirty=1;return;}
+    if((edit_page==4||(edit_page<2&&editor.loop_enabled))&&!sel_quiet()){edit_confirm=0;edit_status="STOP SOUND FIRST";dirty=1;return;}
     if(edit_page==2){if(preview)request_prepare();edit_page=3;chop_bounds();return;}
     if(edit_page==3){
         if(!sc_valid(&chop,editor.start,editor.end)){edit_status="INVALID SLICES";dirty=1;return;}
@@ -2087,6 +2137,7 @@ static void edit_save_action(void){
     }
     if(!edit_confirm){edit_confirm=1;dirty=1;return;}
     if(dirty)return; /* show confirmation before accepting the second press */
+    if(edit_page==4||(edit_page<2&&editor.loop_enabled)){unsigned paused;if(!sel_lock(&paused)){edit_confirm=0;edit_status="STOP SOUND FIRST";dirty=1;return;}}
     edit_confirm=0;request_prepare();auto_pending=0;buffering=1;perf_live=0;
     memset(&player,0,sizeof player);vol.errors=0;
     status=edit_status=edit_page==3?"EXPORTING SLICES":"SAVING NEW WAV";probe_status(edit_status);
@@ -2194,7 +2245,7 @@ void fm1_cstart(void){
             else if(b&KEY_SAVE){if(screen==EDIT)edit_save_action();else if(enter_screen(SAVE))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_GLO){if(enter_screen(GLO))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_FX){if(enter_screen(FX))disconnect("DIRECTORY ERROR");}
-            else if(b&KEY_EDIT){if(screen==EDIT&&edit_page==2){if(chop_generate())disconnect("SLICE READ ERROR");}else if(enter_screen(EDIT))disconnect("WAVEFORM READ ERROR");}
+            else if(b&KEY_EDIT){if(screen==EDIT&&(edit_page==0||edit_page==4)){if(edit_snap_action())disconnect("SNAP READ ERROR");}else if(screen==EDIT&&edit_page==2){if(chop_generate())disconnect("SLICE READ ERROR");}else if(enter_screen(EDIT))disconnect("WAVEFORM READ ERROR");}
             else if(b&KEY_REC){if(screen==REC)record_action();else if(enter_screen(REC))disconnect("USB ERROR");}
             else if(b&KEY_LFO){if(screen==LFO&&rec_wait){rec_wait=0;dirty=1;}else if(enter_screen(LFO))disconnect("DIRECTORY ERROR");}
             else if(screen==LFO&&(b&(PREV|NEXT)))rec_buttons(b);

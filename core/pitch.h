@@ -32,6 +32,7 @@
    and attacks; remaining pages are available for streaming. */
 typedef struct {
     uint32_t cluster,size,data_offset,samples,attack_offset;
+    mw_loop loop;
     uint16_t cached,rate;
     uint8_t note,pad;
 } pv_sample;
@@ -66,6 +67,11 @@ typedef struct {
     uint32_t offset,released;
     volatile uint32_t produced,consumed,epoch,generation,active,pos;
     uint32_t frac,step,age,delay;
+    /* Loop-only ring uses wrapping byte counters, not absolute file offsets.
+       The foreground fills a continuous logical PCM stream across seams. */
+    uint32_t loop_prefix,loop_read,loop_write_pos;
+    mf_file loop_bookmark,loop_head;
+    uint8_t loop_mode,loop_streaming,loop_bookmarked;
     uint8_t note_flags; /* latched on trigger */
     volatile unsigned track,note; /* note identity: bit 7 = local keyboard */
 } pv_voice;
@@ -92,6 +98,11 @@ int pv_prepare(pv_player *p,unsigned track,mf_volume *v,const mf_entry *e,
                pv_memory *memory,unsigned root,unsigned channel);
 /* Exclusive one-source preview; bounds are PCM frames [start,end). */
 int pv_prepare_region(pv_player *p,mf_volume *v,const mf_entry *e,pv_memory *memory,uint32_t start,uint32_t end);
+/* Preview a selected trim with the editor's proposed loop. Boundaries are
+   original PCM frames, translated to the preview's trim-relative source. */
+int pv_prepare_loop_region(pv_player *,mf_volume *,const mf_entry *,pv_memory *,uint32_t,uint32_t,const mw_loop *);
+/* Audition embedded loop immediately, rather than playing a long attack. */
+int pv_prepare_loop_file(pv_player *,mf_volume *,const mf_entry *,pv_memory *);
 int pv_prepare_multi(pv_player *p,unsigned track,mf_volume *v,uint32_t instrument,
                      pv_memory *memory,unsigned channel);
 /* MAP assignments are exact notes, independent of source filenames. */

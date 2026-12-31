@@ -55,7 +55,7 @@ static void progress(void *ctx,unsigned phase,unsigned percent){
 static void begin_progress(void){last_phase=UINT32_MAX;last_percent=phase_mask=0;}
 static mw_wav parse(const mf_entry *e,mf_file *f){mw_wav w;assert(!mf_open(&v,f,e)&&!mw_parse(mf_read_at,f,e->size,&w));return w;}
 static void verify(const mf_entry *e,const generator *g,uint32_t first,uint32_t count,const se_process *p){
-    mf_file f;mw_wav w=parse(e,&f);assert(w.sample_rate==g->rate&&w.data_bytes==2u*count&&e->size==44u+2u*count);
+    mf_file f;mw_wav w=parse(e,&f);assert(w.sample_rate==g->rate&&w.data_bytes==2u*count&&e->size==w.data_offset+2u*count);
     uint32_t peak=0;for(uint32_t i=0;i<count;i++){int32_t x=value(g,first+i);unsigned a=x<0?(unsigned)-x:(unsigned)x;if(a>peak)peak=a;}
     uint32_t a=g->rate*p->fade_in_ms/1000u,b=g->rate*p->fade_out_ms/1000u;if(a>count)a=count;if(b>count)b=count;
     uint8_t buf[512];for(uint32_t at=0;at<count;){
@@ -189,6 +189,39 @@ int main(void){
     assert(completed==1&&v.write_failed&&!v.writing&&!(phase_mask&(1u<<SE_COMPLETE)));
     assert(mf_find_file(&v,chop_folder,"chop001.wav",&e)==1&&!mf_find_file(&v,chop_folder,"chop002.wav",&saved));
     se_defaults(&p);verify(&e,&slice_g,0,1024,&p);verify(&original,&slice_g,0,slice_g.len,&p);
-    free(image);puts("EDIT slice export: sequential exact PCM, no overwrite, partial verified prefix and dirty guard PASS");
+    free(image);corrupt_at=writes=0;setup();
+    generator loopg={.len=8192,.rate=22050};
+    assert(!mf_write_begin(&v,wr,sync_cb)&&!mf_mkdir(&v,v.root,"STREAMER",&root)&&!mf_mkdir(&v,root.cluster,"SAMPLES",&samples));
+    assert(!mf_mkdir(&v,samples.cluster,"INPUT",&srcdir)&&!mf_put(&v,srcdir.cluster,"SOURCE.WAV",44+2*loopg.len,generated,&loopg,0,&original)&&!mf_write_end(&v));
+    w=parse(&original,&f);assert(!se_init(&edit,&w)&&!edit.loop_enabled);
+    edit.start=100;edit.end=8000;edit.loop=(mw_loop){800,7100,220};edit.loop_enabled=1;sc=samples.cluster;
+    se_defaults(&p);begin_progress();assert(!se_save_wav(&v,root.cluster,&sc,&original,&edit,&p,&work,wr,sync_cb,progress,0,&saved));
+    w=parse(&saved,&f);assert(w.data_offset==128&&w.loop.start==700&&w.loop.end==7000&&w.loop.fade==220);
+    verify(&saved,&loopg,100,7900,&p);verify(&original,&loopg,0,8192,&p);clean();
+    static pv_memory pm;static pv_player player;
+    assert(!pv_prepare(&player,0,&v,&saved,&pm,60,0)&&player.sample[0].loop.end==7000);
+    pv_arm(&player,&pm);pv_event(&player,PV_EVENT(PV_ON,0,60),1);assert(player.voice[0].loop_mode);
+    pv_event(&player,PV_EVENT(PV_OFF,0,60),0);assert(!pv_active(&player)); /* gate changed while held */
+    memset(&player,0,sizeof player);
+    assert(!pv_prepare_loop_file(&player,&v,&saved,&pm)&&player.sample[0].loop.start==0&&player.sample[0].loop.end==6300&&player.sample[0].samples==6300);
+    memset(&player,0,sizeof player);
+    pv_map_ref refs[128]={0};refs[36]=(pv_map_ref){.cluster=saved.cluster,.size=saved.size};
+    static pv_note_params params[128];params[36].flags=PV_NOTE_GATE;
+    assert(!pv_prepare_map(&player,0,&v,refs,&pm,0)&&!pv_cache_multi(&player));player.track[0].notes=params;
+    pv_arm(&player,&pm);pv_event(&player,PV_EVENT(PV_LOCAL_ON,0,36),0);assert(player.voice[0].loop_mode);
+    pv_event(&player,PV_EVENT(PV_LOCAL_OFF,0,36),0);assert(!pv_active(&player));
+    assert(!mf_write_begin(&v,wr,sync_cb));mf_entry bank,inst_dir,copy;assert(!mf_mkdir(&v,root.cluster,"INSTRUMENTS",&inst_dir));
+    assert(mf_find_dir(&v,sc,"EDITED",&edited)==1);
+    assert(!mf_mkdir(&v,inst_dir.cluster,"BANK",&bank)&&!mf_mut_copy(&v,edited.cluster,&saved,bank.cluster,"BANK036.WAV",0,&copy,0,0));
+    assert(!mf_write_end(&v));
+    memset(&player,0,sizeof player);assert(!pv_prepare_multi(&player,0,&v,bank.cluster,&pm,0)&&!pv_cache_multi(&player));
+    pv_arm(&player,&pm);pv_event(&player,PV_EVENT(PV_ON,0,36),1);assert(player.voice[0].loop_mode);
+    pv_event(&player,PV_EVENT(PV_OFF,0,36),1);assert(!pv_active(&player));
+    p.reverse=1;begin_progress();assert(!se_save_wav(&v,root.cluster,&sc,&original,&edit,&p,&work,wr,sync_cb,progress,0,&saved));
+    w=parse(&saved,&f);assert(w.loop.start==900&&w.loop.end==7200&&w.loop.fade==220);
+    verify(&saved,&loopg,100,7900,&p);assert(!se_init(&edit,&w)&&edit.loop_enabled);
+    clean();free(image);
+    puts("loop WAV: smpl/msxf, trim/reverse translation, unchanged PCM, CLASSIC/MAP/MULTI GATE PASS");
+    puts("EDIT slice export: sequential exact PCM, no overwrite, partial verified prefix and dirty guard PASS");
     puts("EDIT save new WAV: multi-window reverse, trim, exact normalization, fades, saturation, silence, names, source preservation and write safety PASS");
 }

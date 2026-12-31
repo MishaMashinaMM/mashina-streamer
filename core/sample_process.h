@@ -17,6 +17,8 @@ typedef struct {
     mf_file source;
     mf_fat_cache fat;
     se_process params;
+    mw_loop loop;
+    uint32_t header_bytes;
     se_progress progress;
     void *progress_ctx;
     uint32_t frames,first,data_offset,rate,fade_in,fade_out,peak,window,window_frames,next;

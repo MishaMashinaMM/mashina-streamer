@@ -235,7 +235,7 @@ int main(void){
     /* EDIT waveform state shares only unused text slots, survives a view
        reset, and updates only the affected marker columns. */
     ui_edit_mode_set(1);
-    mw_wav w={44,22400,44100,1,16};assert(!se_init(&editor,&w));
+    mw_wav w={.data_offset=44,.data_bytes=22400,.sample_rate=44100,.channels=1,.bits=16};assert(!se_init(&editor,&w));
     assert(ui_begin_view(&view,ui_view_key(EDIT,0)));
     assert(editor.valid&&editor.end==11200);
     for(unsigned c=0;c<SE_COLS;c++){editor.peak[c][0]=-50;editor.peak[c][1]=70;}
@@ -261,9 +261,13 @@ int main(void){
     chops.edge[1]+=50;reset_counts();ui_edit_wave_marks(&editor,&chops,-1);
     assert(area==4u*EDIT_H&&max_x-min_x==4);
     reset_counts();ui_edit_wave(&editor);assert(area==2u*EDIT_H);
-    unsigned editpage=0;assert(!ui_page_turn(&editpage,-1,4));
-    for(unsigned i=1;i<4;i++)assert(ui_page_turn(&editpage,1,4)&&editpage==i);
-    assert(!ui_page_turn(&editpage,1,4));assert(ui_page_turn(&editpage,-1,4)&&editpage==2);
+    editor.loop.start=editor.view+100;editor.loop.end=editor.view+1500;
+    ui_edit_loop_wave(&editor);reset_counts();ui_edit_loop_wave(&editor);assert(!transfers);
+    editor.loop.end+=50;reset_counts();ui_edit_loop_wave(&editor);
+    assert(area==4u*EDIT_H&&max_x-min_x==4);
+    unsigned editpage=0;assert(!ui_page_turn(&editpage,-1,5));
+    for(unsigned i=1;i<5;i++)assert(ui_page_turn(&editpage,1,5)&&editpage==i);
+    assert(!ui_page_turn(&editpage,1,5));assert(ui_page_turn(&editpage,-1,5)&&editpage==3);
     ui_edit_mode_set(0);
     /* Actual REC live-field helpers: zero transfers while unchanged; meter
        segment and duration digit edits are small and yield after each stripe. */

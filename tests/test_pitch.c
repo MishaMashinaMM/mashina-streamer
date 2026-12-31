@@ -12,12 +12,31 @@ typedef struct {
     unsigned active,stalls,inject,check;
     uint64_t frac,position;
     uint32_t step,steps[PV_TRACKS];
-    unsigned expected_count;
+    unsigned expected_count,loop_check;
+    mw_loop loop;
 } disk;
 static void le(uint8_t *p,uint32_t v,unsigned n){while(n--){*p++=(uint8_t)v;v>>=8;}}
 static int16_t sample(unsigned lane,uint32_t i){return (int16_t)(7000+lane*1900+i%4093u);}
+static int32_t loop_expected(disk *d,unsigned lane,uint32_t at){
+    mw_loop l=d->loop;
+    if(at>=l.end)at=l.start+l.fade+(at-l.end)%(l.end-l.start-l.fade);
+    int32_t x=sample(lane,at);
+    if(l.fade&&at>=l.end-l.fade){
+        unsigned k=at-(l.end-l.fade);
+        /* Independent linear reference. */
+        unsigned q=l.fade==1?32768u:k*32768u/(l.fade-1u);
+        int32_t y=sample(lane,l.start+k);
+        x=(x*(int32_t)(32768u-q)+y*(int32_t)q)/32768;
+    }
+    return x;
+}
 static int16_t expected(disk *d,unsigned lane,uint64_t pos){
     uint32_t at=(uint32_t)(pos>>16),frac=(uint32_t)pos&65535u;
+    if(d->loop_check){
+        int32_t x=loop_expected(d,lane,at);
+        if(frac)x+=(loop_expected(d,lane,at+1u)-x)*(int32_t)(frac>>1)/32768;
+        return (int16_t)x;
+    }
     if(at>=d->samples[lane])return 0;
     int32_t x=sample(lane,at);
     if(frac&&at+1u<d->samples[lane])x+=(sample(lane,at+1u)-x)*(int32_t)(frac>>1)/32768;
@@ -339,8 +358,61 @@ static void preview_region(void){
     assert(!pv_active(&p)&&!p.track[0].underruns);
     puts("trim preview: exact unaligned start, streamed body, exclusive end PASS");
 }
+static void loop_case(unsigned rate,unsigned note,uint32_t step,mw_loop l,unsigned cached){
+    disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];
+    setup(&d,&p,v,e,rate);d.loop=l;
+    assert(!pv_prepare_loop_region(&p,&v[0],&e[0],&memory,0,d.samples[0],&l));
+    pv_arm(&p,&memory);uint32_t rd=d.reads;
+    pv_event(&p,PV_EVENT(PV_ON,0,note),1);
+    assert(d.reads==rd&&p.voice[0].loop_mode==(cached?2u:1u));
+    d.active=d.check=d.loop_check=1;d.expected_count=1;d.step=step;
+    until(&d,OUT_RATE*2u);assert(pv_active(&p)==1&&!p.track[0].underruns);
+    if(cached)assert(d.reads==rd);
+    else{
+        /* Offset the logical ring by a full-ring multiple, crossing uint32
+           wrap without needing to render several hours of audio. */
+        pv_voice *a=&p.voice[0];assert(a->loop_streaming);
+        uint32_t shift=(0u-a->produced)&~(PV_BLOCKS*PV_SECTOR-1u);
+        a->produced+=shift;a->consumed+=shift;a->released+=shift;a->loop_read+=shift;
+        until(&d,d.frames+OUT_RATE);assert(pv_active(&p)==1&&!p.track[0].underruns);
+    }
+    pv_event(&p,PV_EVENT(PV_OFF,0,note),1);assert(!pv_active(&p));d.active=0;
+    assert(!pv_service(&p)&&p.free_count==p.sector_count);
+    /* A one-shot using the same loop-bearing WAV still plays all PCM. */
+    pv_event(&p,PV_EVENT(PV_ON,0,note),0);assert(!p.voice[0].loop_mode);
+    d.frames=d.position=d.frac=0;d.loop_check=0;d.active=1;
+    until(&d,OUT_RATE/2u);assert(!p.track[0].underruns);
+    pv_stop(&p);d.active=0;assert(!pv_service(&p)&&p.free_count==p.sector_count);
+}
+static void looping(void){
+    loop_case(44100,60,65536,(mw_loop){100,800,90},1);
+    loop_case(22050,67,49096,(mw_loop){31,600,0},1);
+    loop_case(44100,60,65536,(mw_loop){8001,15991,1600},0);
+    loop_case(44100,60,65536,(mw_loop){3049,3055,2},0);
+    loop_case(22050,67,49096,(mw_loop){511,13003,1000},0);
+    loop_case(11025,72,32768,(mw_loop){2013,4104,0},0);
+    /* Six independent loops at 22.05 kHz, simultaneous seams. The simulated
+       disk advances the audio ISR during every sector fetch. */
+    disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];
+    setup(&d,&p,v,e,22050);d.loop=(mw_loop){1234,9001,220};
+    for(unsigned t=0;t<PV_TRACKS;t++){assert(!pv_prepare(&p,t,&v[0],&e[t],&memory,60,0));p.sample[t].loop=d.loop;}
+    pv_arm(&p,&memory);pv_event(&p,PV_EVENT(PV_ON,0,60),1);
+    d.active=d.check=d.loop_check=1;d.expected_count=PV_TRACKS;d.step=32768;
+    until(&d,OUT_RATE*2u);
+    for(unsigned t=0;t<PV_TRACKS;t++)assert(!p.track[t].underruns);
+    pv_stop(&p);d.active=0;assert(!pv_service(&p)&&p.free_count==p.sector_count);
+    /* A same-note retrigger during USB read replaces the loop generation;
+       the late block is inaccessible and the finite trigger starts clean. */
+    setup(&d,&p,v,e,44100);
+    mw_loop l={3000,9000,100};assert(!pv_prepare_loop_region(&p,&v[0],&e[0],&memory,0,d.samples[0],&l));
+    pv_arm(&p,&memory);pv_event(&p,PV_EVENT(PV_ON,0,60),1);
+    d.active=d.inject=1;assert(pv_service(&p)>=0&&!d.inject&&!p.voice[0].loop_mode);
+    until(&d,OUT_RATE/2u);assert(!p.track[0].underruns);
+    pv_stop(&p);d.active=0;assert(!pv_service(&p)&&p.free_count==p.sector_count);
+    puts("cached and streamed loops: crossfade, fractional seams, wrap-safe counters, note-off, one-shot and six-voice timing PASS");
+}
 int main(void){
-    preview_region();
+    preview_region();looping();
     stereo_controls();mix_levels();parser();exact(44100,6,60,65536);exact(22050,6,72,65536);
     exact(44100,1,72,131072);exact(44100,1,48,32768);
     exact(22050,1,67,49096);

@@ -20,7 +20,7 @@ static unsigned chop_style(unsigned col,int a,int b,const uint32_t marks[4],int 
     if(marks[col/32]&(1u<<(col%32)))return 6;
     return se_style(col,a,b);
 }
-static void ui_edit_wave_marks(se_edit *e,const sc_chop *chop,int cursor){
+static void ui_edit_wave_bounds(se_edit *e,const sc_chop *chop,int cursor,uint32_t start,uint32_t end){
     uint32_t marks[4]={0};
     if(chop&&chop->count&&e->valid){
         /* At most one lookup per display column, even with dense markers. */
@@ -35,7 +35,7 @@ static void ui_edit_wave_marks(se_edit *e,const sc_chop *chop,int cursor){
     }
     if(!e->valid)cursor=-1;
 
-    int a=e->valid?se_column(e,e->start):-2,b=e->valid?se_column(e,e->end):-2;
+    int a=e->valid?se_column(e,start):-2,b=e->valid?se_column(e,end):-2;
     for(unsigned c=0;c<SE_COLS;){
         if(!e->plot_dirty&&chop_style(c,a,b,marks,cursor)==chop_style(c,e->drawn_start,e->drawn_end,chop_old_cols,chop_old_cursor)){c++;continue;}
         unsigned first=c++;
@@ -66,5 +66,7 @@ static void ui_edit_wave_marks(se_edit *e,const sc_chop *chop,int cursor){
     for(unsigned i=0;i<4;i++)chop_old_cols[i]=marks[i];
     chop_old_cursor=cursor;
 }
+static void ui_edit_wave_marks(se_edit *e,const sc_chop *chop,int cursor){ui_edit_wave_bounds(e,chop,cursor,e->start,e->end);}
 static void ui_edit_wave(se_edit *e){ui_edit_wave_marks(e,0,-1);}
+static void ui_edit_loop_wave(se_edit *e){ui_edit_wave_bounds(e,0,-1,e->loop.start,e->loop.end);}
 #endif
