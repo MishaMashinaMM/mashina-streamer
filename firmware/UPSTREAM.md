@@ -17,3 +17,5 @@ No vendor libraries, synth engines, sequencer, BLE, USB device stack, installer 
 - Physical MASTER ADC driver from MASHINA revision 730eaceb81f57020c2ff81fcc1db261e4b4305d3, firmware/hal/fm1_adc.h; PB6 only. Square-law taper adapted to existing Q7 mix scale.
 
 - Button LED row/column map and GPIO drive from MASHINA/Felucca firmware/hal/fm1_input.h at 730eaceb81f57020c2ff81fcc1db261e4b4305d3; STREAMER uses short per-column pulses in its existing 1 kHz scan, not the upstream full input driver.
+
+- Staged Wi-Fi recording transport: SUM-1 (grownseed/sum-1), `src/platform/wl82/wifi/`, portable WPA2 AP, crypto, DHCP, IP and PTK derivation, dual GPL-3.0-only OR MPL-2.0; copyright Henri David (2026). No SUM-1 flash, RF initialization, BLE, mixer, RPC or OTA imported at this stage. See docs/VBAN-TRANSPORT.md.

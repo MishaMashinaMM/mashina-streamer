@@ -1,0 +1,23 @@
+# VBAN transport staging
+
+The Wi-Fi recording source is not yet enabled on FM1. The portable AP layer and VBAN receiver are staged together for native testing; the existing USB recording UI is unchanged.
+
+## Native integration
+
+- Local WPA2-PSK AP, channel 6, IPv4 192.168.4.1/24, DHCP without default gateway or DNS. Caller supplies SSID, derived PMK and hardware entropy; do not use a fixed shared password. No TCP service, routing, RPC, OTA or credential persistence.
+- `sw_start` takes a synchronous foreground radio adapter; radio owns DMA, CCMP keys and verified RX metadata. `sw_rx` receives complete 802.11 MPDUs (no RXWI, FCS, or CCMP overhead). Protected data must be verified by the hardware, not merely have its Protected bit set. No raw frame injection exposed to the user.
+- `sw_arm` is called only after checked FAT reservation. First valid authenticated unicast VBAN packet (stream name STREAMER, UDP 6980) negotiates PCM rate and mono/stereo. Pin sender MAC slot and IP/stream; the existing converter handles destination rate, gain and all recording controls. `sw_disarm` detaches the capture pointer before draining/finalizing or reusing the arena.
+- `sw_poll` services beacons, WPA2 handshake retry and VBAN gap timers. Caller drains RX before polling timeouts. No storage or UI callbacks in AP code. Call network service during USB MSC waits, not from USB/audio/panel IRQ; must not recurse into USB. Foreground main capture service still owns ring drain and verified save. Source loss stops with verified contiguous prefix, never synthetic silence.
+- AP state is 11,524 bytes on the host 32-bit ABI (includes 8-packet VBAN queue and one TX frame, excludes hardware DMA and calibration); actual pi32v2 linker placement pending. Test transport uses native simulated radio, not actual RF. MAC power save, sustained reception during MSC waits, RF coexistence, real WPA2 client behavior, stack/target memory and capture latency remain unverified.
+
+## Hardware audit: next gate
+
+SUM-1 uses `src/platform/wl82/s1_wifi_fm1.h`, `ble/ble_hw_wl82.c`, `ble/rf_share.h`, and Felucca BSP `chip/fm1_wifi.h`, `chip/fm1_ble.h`, `chip/fm1_ble_rf.h`, `chip/fm1_rf_cal.h`, captured RF/WLC tables. SUM-1 starts shared RF with BT initialization even when advertising is off. RF replay has a small no-XIP critical register-write burst explicitly linked in .ram_text; during that burst XIP reads can fail. STREAMER currently rejects *all* non-XIP executable sections in tools/check_target.py and enables an XIP-only PC guard. Do not transplant the radio start routine under the current linker and guard, remove the checks, or bypass the burst. Required next step: audit the smallest closed RAM routine, verified RAM load-image placement and startup copy, no XIP references/calls, exact PC window for the routine with existing guards and interrupt discipline, and hardware calibration ownership. No flash writer or OTA code is needed. Target cross-link and both package audits must pass before any hardware test.
+
+Wi-Fi DMA must be in ordinary RAM below 0x01C20000 (SUM-1 pins its buffers at 0x01C08000); do not use the audio pool. Explicitly audit allocation and DMA ownership, including pending timeout behavior. BSP RXWI exposes WCID and MPDU length, but the inspected API does not explicitly establish CCMP integrity/replay result semantics. The AP adapter requires authenticated RX metadata, so verify actual MAC status/filter behavior instead of assuming a set Protected bit equals authentication. A bounded polling/USB wait integration must be reviewed against USB owner and DMA timing. Do not enable REC WIFI before those requirements are met.
+
+## Provenance
+
+Read-only sources: [SUM-1](https://github.com/grownseed/sum-1), [Felucca BSP](https://github.com/hugelton/felucca-bsp). Portable files under core/wifi are from SUM-1 src/platform/wl82/wifi, dual GPL-3.0-only OR MPL-2.0, copyright Henri David 2026; selected GPL branch. `wifi_ptk.c` extracts only the PTK routine from wifi_sta.c. Local adaptations: separate translation-unit string declarations, reject inconsistent IPv4/UDP lengths and IP fragments before DHCP dispatch, reject undersized EAPOL body, omit DHCP router/DNS. No hardware drivers or SDK binaries imported in this stage. No modifications outside STREAMER.
+
+Source blob IDs for reproducible audit: wifi_ap.c 1fddd563, wifi_ap.h 9ab4ec9c, wifi_ap_dhcp.c dd6f5a2e, wifi_ap_dhcp.h 3863637c, wifi_ip.c edb3a577, wifi_ip.h fa57df49, wifi_crypto.c 7e90f8f9, wifi_crypto.h 75a43c51, wifi_sta.c 2e7017ae, wifi_sta.h 229739fb. Radio references inspected: SUM-1 s1_wifi_fm1.h a61fdb88; Felucca fm1_wifi.h 35aa283f, fm1_ble.h 64b20ebf, fm1_ble_rf.h 12872ae1, fm1_rf_cal.h 670819d3.
