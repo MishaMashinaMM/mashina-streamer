@@ -492,8 +492,163 @@ static void looping(void){
     pv_stop(&p);d.active=0;assert(!pv_service(&p)&&p.free_count==p.sector_count);
     puts("cached and streamed loops: crossfade, fractional seams, wrap-safe counters, note-off, one-shot and six-voice timing PASS");
 }
+/* Musical clock independent reference: first output sample at/after an
+   exact rational grid division, not rounded audio blocks. */
+static uint32_t grid_frame(unsigned tick,unsigned bpm){return (uint32_t)(((uint64_t)tick*PV_GRID_DEN+4u*bpm-1u)/(4u*bpm));}
+static void render_silent(pv_player *p,uint32_t count){
+    while(count){
+        unsigned n=count>128u?128u:count;int16_t out[256];int32_t mix[128];
+        pv_render(p,out,mix,n);for(unsigned i=0;i<2u*n;i++)assert(!out[i]);count-=n;
+    }
+}
+static void refill(pv_player *p){int rc;while((rc=pv_service(p))>0){}assert(!rc);}
+static void quantize(void){
+    disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];
+    setup(&d,&p,v,e,44100);
+    assert(!pv_prepare(&p,0,&v[0],&e[0],&memory,60,0));
+    assert(!pv_prepare(&p,1,&v[0],&e[1],&memory,60,0));
+    pv_arm(&p,&memory);pv_set_bpm(&p,137);pv_set_timing(&p,0,1,0);pv_set_timing(&p,1,3,0);
+    render_silent(&p,100);
+    pv_event(&p,PV_EVENT(PV_ON,0,60),0);assert(pv_pending(&p)==2);
+    pv_event(&p,PV_EVENT(PV_OFF,0,60),0);assert(pv_pending(&p)==2); /* SHOT survives release */
+    uint32_t first=grid_frame(1,137),second=grid_frame(4,137);
+    pv_output output={0};fx_state fx={0};fx_eq eq={0};
+    for(uint32_t at=100;at<second+500;){
+        refill(&p);int32_t out[256];unsigned n=128;
+        uint32_t reads=d.reads;pv_render_fx(&p,out,n,&output,&fx,&eq,PV_LIMIT_OFF,0,0,1);assert(d.reads==reads);
+        for(unsigned j=0;j<n;j++){
+            uint32_t f=at+j;int32_t x=f>=first?sample(0,f-first):0;
+            if(f>=second)x+=sample(1,f-second);
+            assert(out[2*j]==x&&out[2*j+1]==x);
+        }
+        at+=n;
+    }
+    assert(!pv_pending(&p)&&p.track[0].triggers==1&&p.track[1].triggers==1);
+    assert(!p.track[0].underruns&&!p.track[1].underruns);
+    pv_stop(&p);refill(&p);assert(p.free_count==p.sector_count);
+    /* Distinct local/TRS ownership: cancel GATE before its boundary,
+       panic external only, then clear all on track disable. */
+    assert(pv_reset_grid(&p));render_silent(&p,10);
+    pv_event_mask(&p,PV_EVENT(PV_ON,0,60),3);pv_event_mask(&p,PV_EVENT(PV_LOCAL_ON,0,60),3);
+    assert(pv_pending(&p)==3);pv_event_mask(&p,PV_EVENT(PV_LOCAL_OFF,0,60),3);assert(pv_pending(&p)==2);
+    pv_event_mask(&p,PV_EVENT(PV_PANIC,0,0),3);assert(!pv_pending(&p)&&!pv_active(&p));
+    pv_event(&p,PV_EVENT(PV_LOCAL_ON,0,60),1);assert(pv_pending(&p)==1);
+    pv_stop_track(&p,0);assert(!pv_pending(&p)&&!pv_active(&p));render_silent(&p,10000);
+    /* Same note repeats collapse into the latest pending trigger. Overflow
+       is explicit and a panic cannot replay stale pending notes later. */
+    pv_set_timing(&p,0,8,0);
+    for(unsigned local=0,n=0;n<PV_PENDING_MAX+1u;n++){
+        unsigned note=36+n%49;local=n>=49;
+        pv_event(&p,PV_EVENT(local?PV_LOCAL_ON:PV_ON,0,note),0);
+        if(!local)pv_stop_track(&p,1);
+    }
+    assert(pv_pending(&p)==PV_PENDING_MAX&&p.quant_drops);
+    pv_stop(&p);refill(&p);assert(p.free_count==p.sector_count);
+    /* Quantizing a retrigger does not cut its already-sounding voice. */
+    assert(pv_reset_grid(&p));pv_set_timing(&p,0,0,0);p.mask=1;
+    pv_event(&p,PV_EVENT(PV_ON,0,60),0);refill(&p);
+    int16_t pcmout[256];int32_t mix[128];
+    pv_render(&p,pcmout,mix,128);
+    pv_set_timing(&p,0,1,0);pv_event(&p,PV_EVENT(PV_ON,0,60),0);assert(pv_pending(&p)==1&&pv_active(&p)==2);
+    for(uint32_t at=128;at<first+128;at+=128){
+        refill(&p);pv_render(&p,pcmout,mix,128);
+        for(unsigned j=0;j<128;j++){uint32_t f=at+j;assert(pcmout[2*j]==sample(0,f<first?f:f-first));}
+    }
+    assert(pv_active(&p)==1&&!pv_pending(&p));
+    pv_stop(&p);refill(&p);
+    /* Changing tempo while a hit is queued preserves elapsed beat phase. */
+    assert(pv_reset_grid(&p));pv_set_bpm(&p,137);pv_set_timing(&p,0,3,0);
+    render_silent(&p,1000);pv_event(&p,PV_EVENT(PV_ON,0,60),0);
+    assert(!pv_reset_grid(&p));pv_set_bpm(&p,119);
+    uint32_t remain=(4u*PV_GRID_DEN-1000u*4u*137u+4u*119u-1u)/(4u*119u);
+    refill(&p);render_silent(&p,remain);assert(pv_pending(&p)==1);
+    pv_render(&p,pcmout,mix,1);assert(pcmout[0]==sample(0,0)&&!pv_pending(&p));
+    pv_stop(&p);refill(&p);
+    puts("sample-accurate grid, independent divisions, queued release, panic, overflow and quantized retrigger PASS");
+}
+static int32_t synced_pcm(mw_loop l,uint64_t phase){
+    uint32_t base=l.start+l.fade,period=l.end-base;
+    uint32_t at=base+(uint32_t)((phase>>16)%period),next=at+1u==l.end?base:at+1u;
+    int32_t x=sample(0,at),y=sample(0,next);
+    if(l.fade&&at>=l.end-l.fade)x=mw_loop_mix(x,sample(0,l.start+at-(l.end-l.fade)),at-(l.end-l.fade),l.fade);
+    if(l.fade&&next>=l.end-l.fade)y=mw_loop_mix(y,sample(0,l.start+next-(l.end-l.fade)),next-(l.end-l.fade),l.fade);
+    return x+(y-x)*(int32_t)((phase&65535u)>>1)/32768;
+}
+static void sync_case(unsigned rate,mw_loop l,unsigned limit,unsigned setting,unsigned bpm,unsigned quant){
+    disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];
+    setup(&d,&p,v,e,rate);
+    assert(!pv_prepare_loop_region(&p,&v[0],&e[0],&memory,0,limit,&l));
+    pv_arm(&p,&memory);pv_set_bpm(&p,bpm);pv_set_timing(&p,0,quant,setting);
+    pv_event(&p,PV_EVENT(PV_ON,0,60),1);
+    pv_voice *a=&p.voice[0];assert(a->sync_units==pv_division(setting));
+    uint32_t begin=0;
+    if(quant){
+        /* At downbeat, too-late long/uncached start must wait an entire
+           grid division, never emit a late partial kick or loop. */
+        render_silent(&p,1);assert(p.quant_waits==1&&pv_pending(&p)==1);
+        begin=grid_frame(pv_division(quant),bpm);refill(&p);
+        render_silent(&p,begin-1u);assert(pv_pending(&p)==1);
+    }else refill(&p);
+    uint32_t den=PV_GRID_DEN*pv_division(setting);
+    uint64_t numerator=0,period=l.end-l.start-l.fade;
+    uint64_t delta=period*65536u*4u*bpm;
+    uint32_t total=begin+44100u*3u;
+    for(uint32_t at=begin;at<total;){
+        if(at>=begin+44100u&&bpm!=113){
+            bpm=113;pv_set_bpm(&p,bpm);delta=period*65536u*4u*bpm;
+        }
+        refill(&p);int16_t out[256];int32_t mix[128];unsigned n=128;
+        uint32_t reads=d.reads;pv_render(&p,out,mix,n);assert(d.reads==reads);
+        for(unsigned j=0;j<n;j++){
+            int32_t x=synced_pcm(l,numerator/den);
+            if(out[2*j]!=x){fprintf(stderr,"SYNC frame %u pos %u phase %llu got %d expected %d U %u\n",at+j,a->pos,(unsigned long long)(numerator/den),out[2*j],x,p.track[0].underruns);assert(0);}
+            numerator+=delta;
+        }
+        at+=n;
+    }
+    assert(!pv_pending(&p)&&pv_active(&p)==1&&!p.track[0].underruns);
+    assert(a->pos==l.start+l.fade+((numerator/den)>>16)%period&&a->frac==(numerator/den&65535u));
+    pv_event(&p,PV_EVENT(PV_OFF,0,60),1);
+    if(l.tail){
+        for(unsigned i=0;i<1000&&pv_active(&p);i++){int16_t out[256];int32_t mix[128];refill(&p);pv_render(&p,out,mix,128);}
+    }
+    assert(!pv_active(&p)&&!p.track[0].underruns);refill(&p);assert(p.free_count==p.sector_count);
+}
+static void synced_loops(void){
+    sync_case(44100,(mw_loop){10,1500,200,1},1800,1,137,0);
+    sync_case(22050,(mw_loop){5000,16000,100,1},44100,3,120,3);
+    sync_case(44100,(mw_loop){100,1100,0,1},8000,1,240,0);
+    sync_case(11025,(mw_loop){10,1200,60,0},1500,3,173,0);
+    /* Impossible speed is explicitly rejected, never silently played
+       off-tempo. The same WAV still plays one-shot at its normal rate. */
+    disk bad;pv_player bp;mf_volume bv[PV_TRACKS];mf_entry be[PV_TRACKS];
+    setup(&bad,&bp,bv,be,44100);mw_loop bl={0,100,0,0};
+    assert(!pv_prepare_loop_region(&bp,&bv[0],&be[0],&memory,0,1800,&bl));
+    pv_arm(&bp,&memory);pv_set_timing(&bp,0,0,8);
+    pv_event(&bp,PV_EVENT(PV_ON,0,60),1);assert(!pv_active(&bp)&&bp.sync_rejects==1);
+    pv_event(&bp,PV_EVENT(PV_ON,0,60),0);assert(pv_active(&bp)==1&&!bp.voice[0].sync_units&&!bp.voice[0].loop_mode);
+    pv_stop(&bp);refill(&bp); /* cached loop, uncached tail */
+    /* Simulated USB reads interrupt rendering at 920 us per sector;
+       six long synced clips seek/refill concurrently before their boundary. */
+    disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];
+    setup(&d,&p,v,e,22050);
+    for(unsigned t=0;t<PV_TRACKS;t++){
+        assert(!pv_prepare(&p,t,&v[0],&e[t],&memory,60,0));
+        p.sample[t].loop=(mw_loop){8001,15991,220,1};
+    }
+    pv_arm(&p,&memory);pv_set_bpm(&p,120);
+    for(unsigned t=0;t<PV_TRACKS;t++)pv_set_timing(&p,t,3,3);
+    render_silent(&p,128);pv_event(&p,PV_EVENT(PV_ON,0,60),1);assert(pv_pending(&p)==PV_TRACKS);
+    d.active=1;until(&d,OUT_RATE);assert(!pv_pending(&p)&&pv_active(&p)==PV_TRACKS);
+    pv_set_bpm(&p,150);until(&d,OUT_RATE*2u);
+    for(unsigned t=0;t<PV_TRACKS;t++)assert(!p.track[t].underruns&&p.track[t].triggers==1);
+    pv_event(&p,PV_EVENT(PV_OFF,0,60),1);until(&d,OUT_RATE*5u);assert(!pv_active(&p));
+    for(unsigned t=0;t<PV_TRACKS;t++)assert(!p.track[t].underruns);
+    d.active=0;refill(&p);assert(p.free_count==p.sector_count);
+    puts("rational synced periods, phase-continuous BPM change, crossfades, long starts, deferred boundary and natural tails PASS");
+}
 int main(void){
-    preview_region();looping();
+    preview_region();looping();quantize();synced_loops();
     stereo_controls();mix_levels();parser();exact(44100,6,60,65536);exact(22050,6,72,65536);
     exact(44100,1,72,131072);exact(44100,1,48,32768);
     exact(22050,1,67,49096);

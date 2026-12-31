@@ -228,7 +228,9 @@ int main(void){
         if(multi)assert(!pv_prepare_multi(&player,0,&v,bank.cluster,&pm,0));
         else{assert(!pv_prepare_map(&player,0,&v,refs,&pm,0));player.track[0].notes=params;}
         assert(!pv_cache_multi(&player));pv_arm(&player,&pm);
-        pv_event(&player,PV_EVENT(PV_LOCAL_ON,0,37),1);assert(player.voice[0].source->loop.tail==1);
+        pv_set_timing(&player,0,1,3);
+        pv_event(&player,PV_EVENT(PV_LOCAL_ON,0,37),1);
+        assert(player.voice[0].source->loop.tail==1&&player.voice[0].sync_units==4u&&pv_pending(&player)==1);
         int16_t out[128];int32_t mix[64];
         for(unsigned i=0;i<16;i++){int rc;while((rc=pv_service(&player))>0){}assert(!rc);pv_render(&player,out,mix,64);}
         pv_event(&player,PV_EVENT(PV_LOCAL_OFF,0,37),1);assert(player.voice[0].loop_release);

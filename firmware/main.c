@@ -653,7 +653,7 @@ static void record_wifi_ready(void){
    active voices and queued note events under the audio IRQ mask, then
    exclude the producer before any library read or write. */
 static int sel_quiet(void){
-    return sel_usb_idle(buffering,record_active,preview,pv_active(&player),midi_wr!=midi_rd,abuf,2u*HALF_WORDS);
+    return sel_usb_idle(buffering,record_active,preview,pv_active(&player),midi_wr!=midi_rd||pv_pending(&player),abuf,2u*HALF_WORDS);
 }
 static int sel_lock(unsigned *paused){
     uint32_t ie=fm1_icfg();fm1_irq_off();
@@ -800,7 +800,7 @@ static void param_apply(unsigned track,unsigned id,unsigned value){
     uint32_t ie=fm1_icfg();fm1_irq_off();
     cc_set(id,t,&project_eq,&macros,value);
     if((id==CT_CUTOFF||id==CT_RESONANCE)&&!t->fx.type)t->fx.type=1;
-    effects.bpm=macros.bpm;
+    effects.bpm=macros.bpm;pv_set_bpm(&player,macros.bpm);
     if(track<PV_TRACKS&&render_gate==1u){
         pv_track *rt=&player.track[track];rt->fx=t->fx;
         rt->attenuation=t->attenuation;rt->pan=t->pan;rt->transpose=t->transpose;rt->delay_ms=t->delay_ms;
@@ -905,7 +905,18 @@ static const uint8_t fx_targets[9][4]={
 };
 static void effect_knobs(const int32_t k[6]){
     if(k[5]){if(ui_page_turn(&fx_page,k[5],9))dirty=1;return;}
-    if(k[4]&&fx_page!=8){active_slot=clamped(active_slot,k[4],PV_TRACKS-1);dirty=1;}
+    if(k[4]){active_slot=clamped(active_slot,k[4],PV_TRACKS-1);dirty=1;}
+    if(fx_page==8&&rec_wait!=2&&(k[1]||k[2]||k[3])){
+        st_track *t=&tracks[active_slot];
+        t->quantize=(uint8_t)clamped(t->quantize,k[1],PV_TIMING_MAX);
+        t->sync=(uint8_t)clamped(t->sync,k[2],PV_TIMING_MAX);
+        uint32_t ie=fm1_icfg();fm1_irq_off();
+        if(render_gate==1u){
+            pv_set_timing(&player,active_slot,t->quantize,t->sync);
+            if(k[3]>0)pv_reset_grid(&player);
+        }
+        fm1_icfg_set(ie);fm1_irq_on();dirty=1;
+    }
     for(unsigned i=0;i<4;i++)if(k[i]){
         unsigned id=fx_targets[fx_page][i];if(id==CT_NONE)continue;
         if(macro_target(id))return;
@@ -1527,7 +1538,7 @@ static void start_audio(unsigned audition){
     else if(audition)rc=pv_prepare(&player,0,&vol,e,&memory,60,0);
     else rc=st_prepare(&player,&vol,&memory,tracks,&failed);
     if(rc||pending_stop){prepare_failed(failed,rc);preview=0;if(audition&&mounted)request_prepare();return;}
-    pv_arm(&player,&memory);prepared_mask=audition?0:player.mask;gate_mask=0;
+    pv_arm(&player,&memory);pv_set_bpm(&player,macros.bpm);prepared_mask=audition?0:player.mask;gate_mask=0;
     for(unsigned i=0;i<PV_TRACKS;i++)if(tracks[i].mode!=ST_MAP&&tracks[i].gate)gate_mask|=1u<<i;
     master_refresh(1);
     memset(&effects,0,sizeof effects);effects.bpm=macros.bpm;
@@ -1584,9 +1595,21 @@ static void count_add(char *s,unsigned *n,uint32_t value,uint32_t max){
 static void border(unsigned x,unsigned y,unsigned w,unsigned h){
     ui_border(x,y,w,h,BLUE);
 }
+static void ui_timing_status(void){
+    if(screen!=FX||fx_page!=8||rec_wait==2)return;
+    char s[40]={0};unsigned n=0;unsigned tick=player.clock_tick;
+    str_add(s,&n,"BAR ");num_add(s,&n,1u+tick/16u);
+    str_add(s,&n,":");num_add(s,&n,1u+(tick/4u)%4u);
+    str_add(s,&n," Q:");num_add(s,&n,pv_pending(&player));
+    str_add(s,&n," W:");count_add(s,&n,player.quant_waits,999u);
+    str_add(s,&n," X:");count_add(s,&n,player.quant_drops,999u);
+    str_add(s,&n," R:");count_add(s,&n,player.sync_rejects,999u);
+    textline(201,render_gate==1u?s:"GRID PAUSED",WHITE,1);
+}
 static void ui_status(void){
     char s[40]={0};unsigned n=0;
     if(screen==SAVE&&save_done)return;
+    ui_timing_status();
     if(screen==REC){textline(226,preview?"PREVIEW PLAYING":record_status,record_active||preview?GREEN:WHITE,1);return;}
     if(screen==GLO&&glo_page==4){textline(226,perf_write_status,WHITE,1);return;}
     if(screen==SEL&&sel_status){textline(226,sel_status,sel_warning?RED:WHITE,1);return;}
@@ -1899,7 +1922,7 @@ static void ui_fx(void){
     static const char *const sync[]={"FREE","1/16","1/8T","1/8","1/8D","1/4"};
     const fx_params *f=&tracks[active_slot].fx;
     char title[40]={0};unsigned n=0;str_add(title,&n,"FX ");num_add(title,&n,fx_page+1);str_add(title,&n,"/9 | ");
-    if(fx_page!=8){str_add(title,&n,"T");num_add(title,&n,active_slot+1);str_add(title,&n,": ");}
+    str_add(title,&n,"T");num_add(title,&n,active_slot+1);str_add(title,&n,": ");
     str_add(title,&n,pages[fx_page]);textline(31,title,BLUE,1);
     if(fx_page==0){fx_value(0,"K1 DRIVE",f->drive,"%");home_cell(1,"K2 SHAPE",shapes[f->drive_shape]);fx_value(2,"K3 TONE",f->drive_tone,"%");fx_value(3,"K4 MIX",100-f->drive_dry,"%");}
     else if(fx_page==1){fx_value(0,"K1 DELAY",f->delay,"%");fx_value(1,"K2 FREE TIME",20+10*f->delay_time," MS");fx_value(2,"K3 FEEDBACK",f->delay_feedback,"%");home_cell(3,"K4 SYNC",sync[f->delay_sync]);}
@@ -1909,10 +1932,18 @@ static void ui_fx(void){
     else if(fx_page==5){fx_value(0,"K1 RESONANCE",f->resonance,"%");fx_value(1,"K2 CUTOFF",fx_hz(f->cutoff)," HZ");home_cell(2,"K3 FILTER",types[f->type]);fx_value(3,"K4 MIX",100-f->filter_dry,"%");}
     else if(fx_page==6){fx_value(0,"K1 CRUSH",16-f->crush," BIT");fx_value(1,"K2 MIX",100-f->crush_dry,"%");home_cell(2,"","");home_cell(3,"","");}
     else if(fx_page==7){fx_value(0,"K1 DOWNSAMPLE",f->down+1," X");fx_value(1,"K2 MIX",100-f->down_dry,"%");home_cell(2,"","");home_cell(3,"","");}
-    else {fx_value(0,"K1 GLOBAL BPM",macros.bpm," BPM");home_cell(1,"DELAY SYNC","GLOBAL");home_cell(2,"","");home_cell(3,"","");}
-    textline(213,fx_page==8?"SELECT: PAGE | PLAY: PANIC":"PRESET: TRACK | SELECT: PAGE",BLUE,1);
+    else {
+        static const char *const divisions[]={"OFF","1/16","1/8","1/4","1/2","1 BAR","2 BAR","4 BAR","8 BAR"};
+        const st_track *t=&tracks[active_slot];
+        fx_value(0,"K1 GLOBAL BPM",macros.bpm," BPM");
+        home_cell(1,"K2 QUANTIZE",divisions[t->quantize]);
+        home_cell(2,"K3 LOOP SYNC",divisions[t->sync]);
+        home_cell(3,"K4 RESET GRID","IDLE +");
+    }
+    textline(213,"PRESET: TRACK | SELECT: PAGE",BLUE,1);
     if(rec_wait==2)textline(201,"TURN TARGET KNOB TO LEARN",GREEN,1);
     else if(fx_page==1&&f->delay_sync){char s[40]={0};unsigned i=0;str_add(s,&i,"SYNC TIME: ");num_add(s,&i,fx_delay_ms(f,macros.bpm));str_add(s,&i," MS");textline(201,s,WHITE,1);}
+    else if(fx_page==8)ui_timing_status();
     else textline(201,"",WHITE,1);
 }
 static void rec_col(char *s,unsigned pos,unsigned width,unsigned val){
@@ -2276,7 +2307,7 @@ void fm1_cstart(void){
         cc_service();
         master_refresh(0);
         uint32_t now=fm1_ticks();perf_service(now);
-        if(mounted&&!buffering&&!pv_active(&player)&&now-media_at>=(us_devices.hub_address?500u:100u)*TICKS_MS){
+        if(mounted&&!buffering&&!pv_active(&player)&&!pv_pending(&player)&&now-media_at>=(us_devices.hub_address?500u:100u)*TICKS_MS){
             media_at=now;if(!us_media_present())disconnect("USB REMOVED");
         }
         ui_refill_state=1;

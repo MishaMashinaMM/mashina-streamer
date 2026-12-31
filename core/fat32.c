@@ -159,6 +159,21 @@ int mf_open(mf_volume *v,mf_file *f,const mf_entry *e){
     memset(f,0,sizeof *f);f->v=v;f->entry=*e;f->cluster=f->cycle_anchor=e->cluster;f->cycle_power=1;
     return 0;
 }
+int mf_seek_step(mf_file *f,uint32_t off,unsigned hops){
+    if(!f||!f->v||f->failed||off>=f->entry.size)return -1;
+    mf_volume *v=f->v;uint32_t target=off/(v->spc*512u);
+    if(target<f->cluster_index){
+        f->cluster=f->cycle_anchor=f->entry.cluster;f->cluster_index=f->cycle_len=0;f->cycle_power=1;
+    }
+    while(f->cluster_index<target&&hops--){
+        uint32_t c;
+        if(next_cached(v,f->cluster,&c,f->cache)!=1||cycle(c,&f->cycle_anchor,&f->cycle_power,&f->cycle_len)){
+            f->failed=1;return -1;
+        }
+        f->cluster=c;f->cluster_index++;
+    }
+    return f->cluster_index<target;
+}
 int mf_read_at(void *ctx,uint32_t off,uint8_t *out,uint32_t n){
     mf_file *f=ctx;mf_volume *v=f->v;
     if(f->failed||off>f->entry.size||n>f->entry.size-off)return -1;

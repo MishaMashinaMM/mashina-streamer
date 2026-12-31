@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "project.h"
 #include <string.h>
-#define SP_MAGIC "MSP6"
+#define SP_MAGIC "MSP7"
 _Static_assert(sizeof(pv_note_params)==5,"MAP parameter wire size");
 #define SP_V4_HEADER 446u
 #define SP_V3_HEADER 148u
@@ -51,8 +51,8 @@ static int project_dirs(mf_volume *v,uint32_t parent,st_catalog *c){
 static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,uint32_t size,st_catalog *active){
     uint8_t *b=w->bytes;
     if(size<SP_V1_HEADER+4||get32(b+4)!=size||crc(b,size-4)!=get32(b+size-4))return -1;
-    unsigned old=!memcmp(b,"MSP1",4),v2=!memcmp(b,"MSP2",4),v3=!memcmp(b,"MSP3",4),v4=!memcmp(b,"MSP4",4),v5=!memcmp(b,"MSP5",4),header=old?SP_V1_HEADER:v2?SP_V2_HEADER:v3?SP_V3_HEADER:v4?SP_V4_HEADER:v5?SP_V5_HEADER:SP_HEADER;
-    if((!old&&!v2&&!v3&&!v4&&!v5&&memcmp(b,SP_MAGIC,4))||size<header+4)return -1;
+    unsigned old=!memcmp(b,"MSP1",4),v2=!memcmp(b,"MSP2",4),v3=!memcmp(b,"MSP3",4),v4=!memcmp(b,"MSP4",4),v5=!memcmp(b,"MSP5",4),v6=!memcmp(b,"MSP6",4),header=old?SP_V1_HEADER:v2?SP_V2_HEADER:v3?SP_V3_HEADER:v4?SP_V4_HEADER:v5?SP_V5_HEADER:v6?SP_V6_HEADER:SP_HEADER;
+    if((!old&&!v2&&!v3&&!v4&&!v5&&!v6&&memcmp(b,SP_MAGIC,4))||size<header+4)return -1;
     unsigned count=(size-header-4)/SP_RECORD;
     if(count>SP_MAX||header+count*SP_RECORD+4!=size)return -1;
     st_catalog cat=*lib;if(project_dirs(v,parent,&cat))return -1;
@@ -69,10 +69,15 @@ static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,
             if(!v2){memcpy(&t->fx,p+10,v3?12:24);if(!fx_valid(&t->fx))return -1;}
         }
     }
-    if(header==SP_HEADER)for(unsigned i=0;i<PV_TRACKS;i++)for(unsigned n=0;n<128;n++){
+    if(header>=SP_V6_HEADER)for(unsigned i=0;i<PV_TRACKS;i++)for(unsigned n=0;n<128;n++){
         pv_note_params *p=&w->staged[i].notes[n];
         memcpy(p,b+SP_V5_HEADER+5u*(i*128u+n),5);
         if(!pv_note_valid(p))return -1;
+    }
+    if(header==SP_HEADER)for(unsigned i=0;i<PV_TRACKS;i++){
+        const uint8_t *q=b+SP_V6_HEADER+2u*i;
+        if(q[0]>PV_TIMING_MAX||q[1]>PV_TIMING_MAX)return -1;
+        w->staged[i].quantize=q[0];w->staged[i].sync=q[1];
     }
     for(unsigned i=0;i<count;i++){
         const uint8_t *r=b+header+i*SP_RECORD;
@@ -221,7 +226,8 @@ int sp_save_full(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_wo
         p[0]=t->mode;p[1]=t->channel;p[2]=t->enabled;p[3]=t->gate;p[4]=t->root;p[5]=t->note;
         if(t->attenuation>100||t->delay_ms>PV_OFFSET_MAX||t->pan< -100||t->pan>100||t->transpose< -PV_TRANSPOSE_MAX||t->transpose>PV_TRANSPOSE_MAX)return -1;
         p[6]=t->attenuation;p[7]=t->delay_ms;p[8]=(uint8_t)(t->pan+100);p[9]=(uint8_t)(t->transpose+PV_TRANSPOSE_MAX);
-        if(!fx_valid(&t->fx))return -1;
+        if(!fx_valid(&t->fx)||t->quantize>PV_TIMING_MAX||t->sync>PV_TIMING_MAX)return -1;
+        w->bytes[SP_V6_HEADER+2u*i]=t->quantize;w->bytes[SP_V6_HEADER+2u*i+1u]=t->sync;
         memcpy(p+10,&t->fx,24);
         for(unsigned n=0;n<128;n++){
             if(!pv_note_valid(&t->notes[n]))return -1;

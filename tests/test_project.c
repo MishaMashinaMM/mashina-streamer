@@ -67,6 +67,7 @@ int main(void){
     cc_bank bank,loaded_bank;cc_defaults(&bank);bank.bpm=173;bank.count=64;bank.row[0]=(cc_row){74,9,0,CT_CUTOFF,CC_ON,0,127};bank.row[1]=(cc_row){7,0,CC_GLOBAL,CT_BPM,CC_ON|CC_REVERSE,12,111};
     for(unsigned i=2;i<64;i++)bank.row[i]=(cc_row){i,15,5,CT_DELAY,CC_ON|CC_TOGGLE,0,127};
     tracks[0].notes[36]=(pv_note_params){35,250,-100,12,17};
+    tracks[0].quantize=3;tracks[0].sync=5;tracks[1].quantize=8;tracks[2].sync=7;
     tracks[1].pan=100;tracks[1].transpose=-12;
     for(unsigned i=0;i<128;i++)tracks[0].map[i]=st_reference(2,drums.cluster,&c);
     tracks[0].classic=st_reference(1,piano.cluster,&b);
@@ -90,16 +91,23 @@ int main(void){
     assert(!memcmp(loaded,tracks,sizeof tracks));
     assert(mf_find_dir(&v,active.category[4],"Old Grand Piano",&folder)==1);
     assert(mf_find_file(&v,folder.cluster,"piano037.wav",&e)==1&&e.size==b.size);
-    /* Convert the new byte manifest to the previous 32-row format and reload. */
+    /* Convert the new byte manifest to v6, then to earlier formats. */
     assert(mf_find_file(&v,project.cluster,"PUNKY01.MSP",&e)==1);
     mf_file f;assert(!mf_open(&v,&f,&e));assert(!mf_read_at(&f,0,w.bytes,e.size));
-    uint32_t oldsize=e.size-SP_HEADER+SP_V5_HEADER;
-    memmove(w.bytes+SP_V5_HEADER,w.bytes+SP_HEADER,e.size-SP_HEADER);
+    uint32_t oldsize=e.size-SP_HEADER+SP_V6_HEADER;
+    memmove(w.bytes+SP_V6_HEADER,w.bytes+SP_HEADER,e.size-SP_HEADER);
+    memcpy(w.bytes,"MSP6",4);le(w.bytes+4,oldsize,4);le(w.bytes+oldsize-4,checksum(w.bytes,oldsize-4),4);
+    assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,project.cluster,"PUNKY01.MSP",oldsize,bytes_read,w.bytes,1,&e));assert(!mf_write_end(&v));
+    assert(!sp_load_full(&v,&fresh,"PUNKY01",&w,loaded,&active,&loaded_eq,&loaded_bank));
+    assert(loaded[0].notes[36].flags==17&&!loaded[0].quantize&&!loaded[0].sync&&!loaded[1].quantize&&!loaded[2].sync);
+    assert(!mf_open(&v,&f,&e));assert(!mf_read_at(&f,0,w.bytes,e.size));
+    oldsize=e.size-SP_V6_HEADER+SP_V5_HEADER;
+    memmove(w.bytes+SP_V5_HEADER,w.bytes+SP_V6_HEADER,e.size-SP_V6_HEADER);
     memcpy(w.bytes,"MSP5",4);le(w.bytes+4,oldsize,4);
     le(w.bytes+oldsize-4,checksum(w.bytes,oldsize-4),4);
     assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,project.cluster,"PUNKY01.MSP",oldsize,bytes_read,w.bytes,1,&e));assert(!mf_write_end(&v));
     assert(!sp_load_full(&v,&fresh,"PUNKY01",&w,loaded,&active,&loaded_eq,&loaded_bank));
-    assert(!loaded[0].notes[36].flags&&!loaded[0].notes[36].attenuation);
+    assert(!loaded[0].notes[36].flags&&!loaded[0].notes[36].attenuation&&!loaded[0].quantize&&!loaded[0].sync);
     assert(!memcmp(&bank,&loaded_bank,sizeof bank));
     assert(!mf_open(&v,&f,&e));assert(!mf_read_at(&f,0,w.bytes,e.size));
     oldsize=e.size-SP_V5_HEADER+446u;memmove(w.bytes+446,w.bytes+SP_V5_HEADER,e.size-SP_V5_HEADER);
@@ -107,9 +115,14 @@ int main(void){
     le(w.bytes+oldsize-4,checksum(w.bytes,oldsize-4),4);
     assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,project.cluster,"PUNKY01.MSP",oldsize,bytes_read,w.bytes,1,&e));assert(!mf_write_end(&v));
     assert(!sp_load_full(&v,&fresh,"PUNKY01",&w,loaded,&active,&loaded_eq,&loaded_bank));
-    assert(!loaded[0].notes[36].flags&&!loaded[0].notes[36].attenuation);
+    assert(!loaded[0].notes[36].flags&&!loaded[0].notes[36].attenuation&&!loaded[0].quantize&&!loaded[0].sync);
     assert(loaded_bank.count==32&&loaded_bank.bpm==bank.bpm&&!memcmp(loaded_bank.row,bank.row,32*sizeof(cc_row)));
     for(unsigned i=32;i<64;i++)assert(!loaded_bank.row[i].flags);
+    /* Invalid timing cannot be published, even with valid source refs. */
+    tracks[0].quantize=PV_TIMING_MAX+1u;
+    assert(sp_save(&v,&cat,"BADTIME",0,&w,tracks,wr,sync_cb,0,0)<0);
+    assert(!mf_find_dir(&v,cat.category[ST_PROJECTS],"BADTIME",&e));
+    tracks[0].quantize=3;
     /* SAVE keeps original data and updates state; SAVE AS copies project assets. */
     tracks[0].channel=9;memset(&log,0,sizeof log);assert(!sp_save(&v,&cat,"PUNKY01",1,&w,tracks,wr,sync_cb,progress,&log)&&log.complete==1);
     assert(tracks[0].map[0].cluster==sample.cluster);

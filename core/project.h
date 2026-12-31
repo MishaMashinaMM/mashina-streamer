@@ -3,9 +3,10 @@
 #define STREAMER_PROJECT_H
 #include "macros.h"
 #define SP_MAX (PV_TRACKS*130u)
-/* Byte-defined MSP v6: five validated MAP parameter bytes per note. */
+/* Byte-defined MSP v7: v6 note section followed by per-track timing. */
 #define SP_V5_HEADER 670u
-#define SP_HEADER (SP_V5_HEADER+PV_TRACKS*128u*5u)
+#define SP_V6_HEADER (SP_V5_HEADER+PV_TRACKS*128u*5u)
+#define SP_HEADER (SP_V6_HEADER+PV_TRACKS*2u)
 #define SP_RECORD 54u
 #define SP_LIMIT (SP_HEADER+SP_MAX*SP_RECORD+4u)
 typedef struct {

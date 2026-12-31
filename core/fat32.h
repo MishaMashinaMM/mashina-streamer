@@ -116,4 +116,6 @@ int mf_open(mf_volume *v,mf_file *f,const mf_entry *entry);
 /* Arbitrary forward offsets without reading skipped payload; backward seeks
    restart cluster traversal. Compatible with mw_parse. */
 int mf_read_at(void *ctx,uint32_t off,uint8_t *out,uint32_t n);
+/* Foreground-only bounded FAT traversal; 0 ready, 1 more hops needed, -1 fault. */
+int mf_seek_step(mf_file *f,uint32_t off,unsigned hops);
 #endif

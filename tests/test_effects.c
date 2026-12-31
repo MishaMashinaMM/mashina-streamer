@@ -47,6 +47,20 @@ int main(void){
     heard=0;
     for(unsigned i=0;i<60;i++){memset(out,0,sizeof out);fx_track_returns(&state,0,&a_fx,120,out,0,128,128,128);for(unsigned j=0;j<256;j++)if(out[j])heard=1;}
     assert(heard);
+    /* An arbitrary sample-clock split must not advance the low-rate
+       delay/chorus/reverb state an extra group. */
+    static fx_state whole,split;
+    a_fx.delay=80;a_fx.delay_sync=4;a_fx.chorus=65;a_fx.reverb=75;
+    fx_delay_partition(&whole,1);fx_delay_partition(&split,1);
+    for(unsigned j=0;j<128;j++)input[j]=(int32_t)(j*300u)-18000;
+    for(unsigned i=0;i<64;i++){
+        memset(out,0,sizeof out);fx_track_returns(&whole,0,&a_fx,137,out,input,128,128,128);
+        unsigned n=1u+(i*7u)%127u;memset(out,0,sizeof out);
+        fx_track_returns(&split,0,&a_fx,137,out,input,n,128,128);
+        fx_track_returns(&split,0,&a_fx,137,out+2*n,input+n,128-n,128,128);
+        assert(!memcmp(&whole.wet[0],&split.wet[0],sizeof(fx_wet_state)));
+        assert(!memcmp(whole.delay,split.delay,sizeof whole.delay)&&!memcmp(whole.chorus,split.chorus,sizeof whole.chorus)&&!memcmp(whole.reverb,split.reverb,sizeof whole.reverb));
+    }
     fx_eq eq={0};
     for(unsigned j=0;j<256;j++)out[j]=10000;
     fx_equalize(&state,&eq,out,128);assert(out[255]==10000);

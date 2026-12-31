@@ -217,6 +217,13 @@ int main(void){
     reset_counts();assert(!ui_begin_view(&view,ui_view_key(FX,8)));
     text_region(6,75,108,"100",0x07e0,0,2,1);
     assert(!transfers&&!yields);
+    ui_k_option(120,45,120,"K2 QUANTIZE",0xffff);text_region(126,75,108,"OFF",0x07e0,0,2,1);
+    ui_k_option(0,120,120,"K3 LOOP SYNC",0xffff);text_region(6,150,108,"2 BAR",0x07e0,0,2,1);
+    ui_k_option(120,120,120,"K4 RESET GRID",0xffff);text_region(126,150,108,"IDLE +",0x07e0,0,2,1);
+    reset_counts();text_region(126,75,108,"1/16",0x07e0,0,2,1);assert(transfers&&min_x>=126&&max_x<=234&&min_y==75&&max_y==91);
+    reset_counts();text_region(126,75,108,"1/16",0x07e0,0,2,1);assert(!transfers);
+    textline(201,"BAR 1:1 Q:1 W:0 X:0 R:0",0xffff,1);
+    reset_counts();textline(201,"BAR 1:2 Q:0 W:0 X:0 R:0",0xffff,1);assert(transfers&&min_y==201&&max_y==209);
     reset_counts();assert(ui_begin_view(&view,ui_view_key(GLO,0)));assert(transfers==30&&yields==30);
     assert(ui_view_key(GLO,0)!=ui_view_key(GLO,1));
     /* SELECT is directional and never wraps for HOME, GLO or FX.

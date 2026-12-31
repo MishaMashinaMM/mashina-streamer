@@ -19,6 +19,12 @@
 #define PV_LIMIT_FULL 2u
 #define PV_OFFSET_MAX 250u
 #define PV_TRANSPOSE_MAX 12
+/* Musical divisions in sixteenth notes: 1,2,4,8,16,32,64,128.
+   Zero disables quantization or sync. Shared clock is 4/4. */
+#define PV_TIMING_MAX 8u
+#define PV_GRID_DEN (44100u*60u)
+#define PV_PENDING_MAX 64u
+static inline unsigned pv_division(unsigned setting){return setting&&setting<=PV_TIMING_MAX?1u<<(setting-1u):0u;}
 #define PV_ON 1u
 #define PV_OFF 2u
 #define PV_PANIC 3u
@@ -55,7 +61,7 @@ typedef struct {
     uint16_t record,count,rate;
     uint8_t attenuation; /* 0 = unity, 100 = mute */
     int8_t pan,transpose;
-    uint8_t delay_ms;
+    uint8_t delay_ms,quantize,sync;
     fx_params fx;
     volatile uint32_t underruns,min_buffered,triggers;
 } pv_track;
@@ -67,6 +73,8 @@ typedef struct {
     uint32_t offset,released;
     volatile uint32_t produced,consumed,epoch,generation,active,pos;
     uint32_t frac,step,age,delay;
+    uint32_t sync_den,sync_rem,sync_err;
+    uint8_t sync_units,sync_bpm;
     /* Loop-only ring uses wrapping byte counters, not absolute file offsets.
        The foreground fills a continuous logical PCM stream across seams. */
     uint32_t loop_prefix,loop_write_pos;
@@ -85,6 +93,7 @@ typedef struct {
     int32_t low[2];
     unsigned limiter_gain;
 } pv_output;
+typedef struct {uint8_t track,note,gate;} pv_pending_note;
 typedef struct {
     pv_sample sample[PV_TRACKS];
     pv_track track[PV_TRACKS];
@@ -96,7 +105,12 @@ typedef struct {
     unsigned free_count,sector_count;
     unsigned mask,samples,capacity,next,arena_used,multi_samples;
     uint32_t age;
-    volatile uint32_t steals,rejected,waits;
+    pv_pending_note pending[PV_PENDING_MAX];
+    volatile unsigned pending_count;
+    uint32_t clock_phase;
+    volatile uint8_t clock_tick,clock_edge,bpm;
+    uint8_t clock_bpm;
+    volatile uint32_t steals,rejected,waits,quant_drops,quant_waits,sync_rejects;
 } pv_player;
 /* Prepare singles first, then enumerate multi instruments, then cache
    multi attacks and arm. All these operations are foreground only. */
@@ -121,6 +135,11 @@ void pv_arm(pv_player *p,pv_memory *memory);
 void pv_stop(pv_player *p);
 /* Audio owner or foreground with audio IRQ excluded. */
 void pv_stop_track(pv_player *p,unsigned track);
+/* Foreground must exclude the audio IRQ for timing changes. */
+void pv_set_bpm(pv_player *p,unsigned bpm);
+void pv_set_timing(pv_player *p,unsigned track,unsigned quantize,unsigned sync);
+int pv_reset_grid(pv_player *p);
+unsigned pv_pending(const pv_player *p);
 void pv_event(pv_player *p,unsigned e,unsigned gate);
 void pv_event_mask(pv_player *p,unsigned e,unsigned gate_mask);
 int pv_service(pv_player *p);

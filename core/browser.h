@@ -19,7 +19,7 @@ typedef struct {
     pv_note_params notes[128];
     uint32_t instrument;
     uint8_t mode,channel,enabled,gate,root,note;
-    uint8_t attenuation,delay_ms;
+    uint8_t attenuation,delay_ms,quantize,sync;
     int8_t pan,transpose;
     fx_params fx;
 } st_track;
