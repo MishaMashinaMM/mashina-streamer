@@ -72,6 +72,17 @@ pv_map_ref st_reference(unsigned category,uint32_t folder,const mf_entry *e){
 }
 unsigned st_category(pv_map_ref r){return r.folder>>28;}
 int st_ref_equal(pv_map_ref a,pv_map_ref b){return a.folder==b.folder&&a.cluster==b.cluster&&a.size==b.size;}
+int st_map_range_free(const st_track *t,unsigned first,unsigned count){
+    if(!t||t->mode!=ST_MAP||!count||first>=128u||count>128u-first)return 0;
+    for(unsigned i=0;i<count;i++)if(t->map[first+i].cluster)return 0;
+    return 1;
+}
+int st_map_assign_batch(st_track *t,unsigned first,uint32_t folder,const mf_entry *files,unsigned count){
+    if(!folder||!files||!st_map_range_free(t,first,count))return 0;
+    for(unsigned i=0;i<count;i++)if(!files[i].cluster||files[i].size<46u)return 0;
+    for(unsigned i=0;i<count;i++)t->map[first+i]=st_reference(ST_SAMPLES,folder,&files[i]);
+    return 1;
+}
 void st_map_note(st_track *t,int delta){
     if(delta< -(int)t->note)t->note=0;
     else if(delta>127-(int)t->note)t->note=127;

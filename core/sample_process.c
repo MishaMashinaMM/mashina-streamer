@@ -75,31 +75,34 @@ static int output_read(void *ctx,uint32_t off,uint8_t *dst,uint32_t n){
     notify(w,SE_WRITE,w->next,total);return 0;
 }
 static unsigned lower(unsigned c){return c>='A'&&c<='Z'?c+32u:c;}
-static unsigned edit_number(const char *s){
+static unsigned edit_number(const char *s,const char prefix[5]){
     unsigned len=0;while(s[len])len++;
-    if(len<11||len>12||lower(s[0])!='e'||lower(s[1])!='d'||lower(s[2])!='i'||lower(s[3])!='t'||
+    if(len<11||len>12||lower(s[0])!=(unsigned)prefix[0]||lower(s[1])!=(unsigned)prefix[1]||lower(s[2])!=(unsigned)prefix[2]||lower(s[3])!=(unsigned)prefix[3]||
        s[len-4]!='.'||lower(s[len-3])!='w'||lower(s[len-2])!='a'||lower(s[len-1])!='v')return 0;
     unsigned n=0;
     for(unsigned i=4;i<len-4;i++){if(s[i]<'0'||s[i]>'9')return 0;n=10u*n+(unsigned)(s[i]-'0');}
     return n;
 }
-static int destination(mf_volume *v,uint32_t root,uint32_t *samples,uint32_t *dir,char name[13]){
+static int destination(mf_volume *v,uint32_t root,uint32_t *samples,uint32_t *dir,const char *folder,const char prefix[5],unsigned *next){
     mf_entry e;
     if(!v->writing||mf_find_dir(v,v->root,"STREAMER",&e)!=1||e.cluster!=root)return -1;
     if(mf_mkdir(v,root,"SAMPLES",&e))return -1;
-    *samples=e.cluster;if(mf_mkdir(v,*samples,"EDITED",&e))return -1;*dir=e.cluster;
+    *samples=e.cluster;if(mf_mkdir(v,*samples,folder,&e))return -1;*dir=e.cluster;
     unsigned max=0;
     for(unsigned dirs=0;dirs<2;dirs++){
         mf_dir d;if(mf_open_dir(v,*dir,&d))return -1;
         int rc;while((rc=dirs?mf_next_dir(&d,&e):mf_next_file(&d,&e))==1){
-            unsigned n=edit_number(e.name);if(n>max)max=n;
+            unsigned n=edit_number(e.name,prefix);if(n>max)max=n;
         }
         if(rc<0)return -1;
     }
     if(max==9999u)return -1;
-    unsigned n=max+1u,digits=n>=1000u?4u:3u;memcpy(name,"edit",4);
+    *next=max+1u;return 0;
+}
+static void make_name(char name[13],const char prefix[5],unsigned n){
+    unsigned digits=n>=1000u?4u:3u;memcpy(name,prefix,4);
     for(unsigned i=digits;i;i--){name[3u+i]=(char)('0'+n%10u);n/=10u;}
-    memcpy(name+4u+digits,".wav",5);return 0;
+    memcpy(name+4u+digits,".wav",5);
 }
 int se_save_wav(mf_volume *v,uint32_t root,uint32_t *samples,const mf_entry *source,
                 const se_edit *edit,const se_process *params,se_work *w,
@@ -123,12 +126,52 @@ int se_save_wav(mf_volume *v,uint32_t root,uint32_t *samples,const mf_entry *sou
     if(params->gain_step==SE_GAIN_NORMALIZE&&scan_peak(w))return -1;
     /* No output directory/file is created until normalization analysis succeeds. */
     if(mf_write_begin(v,write,sync))return -1;
-    char name[13];uint32_t dir;
+    char name[13];uint32_t dir;unsigned next;
     notify(w,SE_WRITE,0,w->frames);
-    int rc=destination(v,root,samples,&dir,name);
-    if(!rc)rc=mf_put(v,dir,name,44u+2u*w->frames,output_read,w,0,&e);
+    int rc=destination(v,root,samples,&dir,"EDITED","edit",&next);
+    if(!rc){make_name(name,"edit",next);rc=mf_put(v,dir,name,44u+2u*w->frames,output_read,w,0,&e);}
     if(!rc)notify(w,SE_FINALIZE,100,100);
     if(mf_write_end(v))rc=-1;
     if(rc)return -1;
     *out=e;notify(w,SE_COMPLETE,100,100);return 0;
+}
+
+typedef struct {se_progress progress;void *ctx;unsigned index,count;} slice_progress;
+static void slice_notify(void *ctx,unsigned phase,unsigned percent){
+    slice_progress *p=ctx;
+    if(p->progress&&phase==SE_WRITE)p->progress(p->ctx,SE_WRITE,(p->index*100u+percent)/p->count);
+}
+int se_save_slices(mf_volume *v,uint32_t root,uint32_t *samples,const mf_entry *source,
+                   const se_edit *edit,const sc_chop *chop,se_work *w,
+                   mf_sector_fn write,int (*sync)(void *),se_progress progress,void *ctx,
+                   uint32_t *folder,mf_entry out[SC_MAX],unsigned *completed){
+    if(!completed)return -1;
+    *completed=0;
+    if(!v||!samples||!source||!edit||!w||!out||!folder||v->writing||v->write_failed||
+       !edit->valid||!sc_valid(chop,edit->start,edit->end))return -1;
+    for(unsigned i=0;i<chop->count;i++)if(chop->edge[i+1]-chop->edge[i]>(UINT32_MAX-44u)/2u)return -1;
+    mw_wav wav;mf_entry e;
+    if(mf_find_dir(v,v->root,"STREAMER",&e)!=1||e.cluster!=root||
+       mf_open(v,&w->source,source)||mw_parse(mf_read_at,&w->source,source->size,&wav)||
+       wav.data_offset!=edit->data_offset||wav.data_bytes/2u!=edit->samples||wav.sample_rate!=edit->rate)return -1;
+    w->rate=wav.sample_rate;w->data_offset=wav.data_offset;se_defaults(&w->params);
+    w->fade_in=w->fade_out=0;w->fat.lba=UINT32_MAX;w->source.cache=&w->fat;
+    slice_progress sp={progress,ctx,0,chop->count};
+    if(mf_write_begin(v,write,sync))return -1;
+    w->progress=slice_notify;w->progress_ctx=&sp;
+    unsigned next;int rc=destination(v,root,samples,folder,"CHOPS","chop",&next);
+    if(!rc&&next+chop->count-1u>9999u)rc=-1;
+    if(progress)progress(ctx,SE_WRITE,0);
+    for(unsigned i=0;!rc&&i<chop->count;i++){
+        sp.index=i;w->first=chop->edge[i];w->frames=chop->edge[i+1]-w->first;
+        w->window=w->window_frames=w->next=w->peak=0;w->phase=w->percent=UINT32_MAX;
+        char name[13];make_name(name,"chop",next+i);
+        rc=mf_put(v,*folder,name,44u+2u*w->frames,output_read,w,0,&out[i]);
+        if(!rc){*completed=i+1; if(progress)progress(ctx,SE_WRITE,*completed*100u/chop->count);}
+    }
+    w->progress=0;w->progress_ctx=0;
+    if(!rc&&progress)progress(ctx,SE_FINALIZE,100);
+    if(mf_write_end(v))rc=-1;
+    if(!rc&&progress)progress(ctx,SE_COMPLETE,100);
+    return rc;
 }

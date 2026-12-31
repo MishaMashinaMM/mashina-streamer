@@ -18,7 +18,7 @@ jobs:
           set -e
           python3 tests/test_layout.py
           for flags in "-O2" "-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"; do
-            for t in pitch multisample project effects macros usb_perf record usb_host sample_edit sample_process; do
+            for t in pitch multisample project effects macros usb_perf record usb_host sample_edit sample_process sample_chop; do
               cc -std=c11 $flags -Wall -Wextra -Werror -Icore core/*.c tests/test_$t.c -o /tmp/streamer-$t
               /tmp/streamer-$t
             done

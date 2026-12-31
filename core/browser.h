@@ -32,6 +32,9 @@ unsigned st_category(pv_map_ref r);
 int st_ref_equal(pv_map_ref a,pv_map_ref b);
 /* Selecting a MAP note never changes the browser cursor or its assignments. */
 void st_map_note(st_track *t,int delta);
+/* Reject occupied/out-of-range notes; apply the whole batch or nothing. */
+int st_map_range_free(const st_track *t,unsigned first,unsigned count);
+int st_map_assign_batch(st_track *t,unsigned first,uint32_t folder,const mf_entry *files,unsigned count);
 enum {ST_MAP_UNASSIGNED,ST_MAP_SELECTED,ST_MAP_OTHER};
 unsigned st_map_status(const st_track *t,pv_map_ref selected);
 uint32_t st_folder(pv_map_ref r);

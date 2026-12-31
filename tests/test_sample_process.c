@@ -12,7 +12,7 @@ static uint8_t (*image)[512];
 static mf_volume v;
 static se_work work;
 static unsigned writes,corrupt_at,fail_lba=UINT32_MAX;
-static unsigned last_phase,last_percent,phase_mask,inject_corruption;
+static unsigned last_phase,last_percent,phase_mask,inject_corruption,inject_slice_corruption;
 static void le(uint8_t *p,uint32_t n,unsigned len){while(len--){*p++=(uint8_t)n;n>>=8;}}
 static uint32_t u32(const uint8_t *p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static int rd(void *ctx,uint32_t lba,uint8_t *b){(void)ctx;if(lba>=BLOCKS||lba==fail_lba)return -1;memcpy(b,image[lba],512);return 0;}
@@ -48,6 +48,7 @@ static void progress(void *ctx,unsigned phase,unsigned percent){
     else if(last_phase!=UINT32_MAX)assert(phase>last_phase);
     last_phase=phase;last_percent=percent;phase_mask|=1u<<phase;
     if(inject_corruption&&phase==SE_WRITE&&percent){corrupt_at=writes+1;inject_corruption=0;}
+    if(inject_slice_corruption&&phase==SE_WRITE&&percent>25){corrupt_at=writes+1;inject_slice_corruption=0;}
 }
 static void begin_progress(void){last_phase=UINT32_MAX;last_percent=phase_mask=0;}
 static mw_wav parse(const mf_entry *e,mf_file *f){mw_wav w;assert(!mf_open(&v,f,e)&&!mw_parse(mf_read_at,f,e->size,&w));return w;}
@@ -91,6 +92,20 @@ int main(void){
     verify(&saved,&g,edit.start,edit.end-edit.start,&p);clean();
     /* Verify every original frame, independently of the saved results. */
     se_defaults(&p);verify(&original,&g,0,g.len,&p);
+    /* Slice export is source-exact, checked and sequentially named. A
+       pre-existing CHOPS filename/dir must not be reused. */
+    sc_chop chop;sc_reset(&chop,edit.start,edit.end);assert(!sc_equal(&chop,4));
+    uint32_t chop_folder=0;unsigned completed=0;
+    begin_progress();assert(!se_save_slices(&v,root.cluster,&sc,&original,&edit,&chop,&work,wr,sync_cb,progress,0,&chop_folder,work.slices,&completed));
+    assert(completed==4&&phase_mask==14u&&last_percent==100);
+    for(unsigned i=0;i<completed;i++)verify(&work.slices[i],&g,chop.edge[i],chop.edge[i+1]-chop.edge[i],&p);
+    assert(mf_find_file(&v,chop_folder,"chop001.wav",&e)==1&&e.cluster==work.slices[0].cluster);mf_entry first_chop=e;
+    clean();assert(!mf_write_begin(&v,wr,sync_cb)&&!mf_mkdir(&v,chop_folder,"chop009.wav",&e)&&!mf_write_end(&v));
+    begin_progress();assert(!se_save_slices(&v,root.cluster,&sc,&original,&edit,&chop,&work,wr,sync_cb,progress,0,&chop_folder,work.slices,&completed));
+    assert(completed==4&&mf_find_file(&v,chop_folder,"chop010.wav",&e)==1&&e.cluster==work.slices[0].cluster);
+    assert(mf_find_file(&v,chop_folder,"chop001.wav",&e)==1&&e.cluster==first_chop.cluster);
+    verify(&e,&g,chop.edge[0],chop.edge[1]-chop.edge[0],&p);
+    verify(&original,&g,0,g.len,&p);clean();
     /* Read failure in peak pass must not open a write transaction. */
     p.gain_step=SE_GAIN_NORMALIZE;fail_lba=DATA+original.cluster-2+1;v.data_cached=UINT32_MAX;
     unsigned before=writes;begin_progress();assert(se_save_wav(&v,root.cluster,&sc,&original,&edit,&p,&work,wr,sync_cb,progress,0,&saved)<0);
@@ -112,5 +127,16 @@ int main(void){
     assert(se_save_wav(&v,root.cluster,&sc,&e,&edit,&p,&work,wr,sync_cb,progress,0,&saved)<0&&v.write_failed);
     assert(!inject_corruption&&!(phase_mask&(1u<<SE_COMPLETE))&&!v.writing);
     assert(!mf_find_file(&v,edited.cluster,"edit014.wav",&saved));
-    free(image);puts("EDIT save new WAV: multi-window reverse, trim, exact normalization, fades, saturation, silence, names, source preservation and write safety PASS");
+    free(image);corrupt_at=writes=0;setup();
+    generator slice_g={.len=4096,.rate=11025};
+    assert(!mf_write_begin(&v,wr,sync_cb)&&!mf_mkdir(&v,v.root,"STREAMER",&root)&&!mf_mkdir(&v,root.cluster,"SAMPLES",&samples));
+    assert(!mf_mkdir(&v,samples.cluster,"INPUT",&srcdir)&&!mf_put(&v,srcdir.cluster,"SOURCE.WAV",44+2*slice_g.len,generated,&slice_g,0,&original)&&!mf_write_end(&v));
+    w=parse(&original,&f);assert(!se_init(&edit,&w));sc=samples.cluster;sc_reset(&chop,0,slice_g.len);assert(!sc_equal(&chop,4));
+    inject_slice_corruption=1;begin_progress();
+    assert(se_save_slices(&v,root.cluster,&sc,&original,&edit,&chop,&work,wr,sync_cb,progress,0,&chop_folder,work.slices,&completed)<0);
+    assert(completed==1&&v.write_failed&&!v.writing&&!(phase_mask&(1u<<SE_COMPLETE)));
+    assert(mf_find_file(&v,chop_folder,"chop001.wav",&e)==1&&!mf_find_file(&v,chop_folder,"chop002.wav",&saved));
+    se_defaults(&p);verify(&e,&slice_g,0,1024,&p);verify(&original,&slice_g,0,slice_g.len,&p);
+    free(image);puts("EDIT slice export: sequential exact PCM, no overwrite, partial verified prefix and dirty guard PASS");
+    puts("EDIT save new WAV: multi-window reverse, trim, exact normalization, fades, saturation, silence, names, source preservation and write safety PASS");
 }

@@ -2,6 +2,7 @@
 #ifndef STREAM_SAMPLE_PROCESS_H
 #define STREAM_SAMPLE_PROCESS_H
 #include "sample_edit.h"
+#include "sample_chop.h"
 #include "fat32.h"
 #define SE_GAIN_NORMALIZE 41u
 #define SE_FADE_MAX_MS 2000u
@@ -21,6 +22,7 @@ typedef struct {
     uint32_t frames,first,data_offset,rate,fade_in,fade_out,peak,window,window_frames,next;
     unsigned phase,percent;
     uint8_t buffer[SE_WORK_BYTES];
+    mf_entry slices[SC_MAX]; /* exclusive export results in idle arena */
 } se_work;
 void se_defaults(se_process *p);
 /* Create a NEW file in STREAMER/SAMPLES/EDITED. Never replace the input
@@ -28,4 +30,11 @@ void se_defaults(se_process *p);
 int se_save_wav(mf_volume *v,uint32_t root,uint32_t *samples,const mf_entry *source,
                 const se_edit *edit,const se_process *params,se_work *work,
                 mf_sector_fn write,int (*sync)(void *),se_progress progress,void *ctx,mf_entry *out);
+/* Export all slices as new PCM16 WAVs, without altering source or existing
+   files. Complete files remain if a later one fails; caller only assigns
+   MIDI notes after the full batch and clean filesystem finalization. */
+int se_save_slices(mf_volume *v,uint32_t root,uint32_t *samples,const mf_entry *source,
+                   const se_edit *edit,const sc_chop *chop,se_work *work,
+                   mf_sector_fn write,int (*sync)(void *),se_progress progress,void *ctx,
+                   uint32_t *folder,mf_entry out[SC_MAX],unsigned *completed);
 #endif
