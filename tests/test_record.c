@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "record.h"
 #include "record_capture.h"
+#include "vban.h"
 #include "wav.h"
 #include "usb_perf.h"
 #include <assert.h>
@@ -372,6 +373,38 @@ int main(void){
     assert(!sr_capture_init(&streaming,&a,44100,100,1000)&&!sr_capture_configure(&streaming,0,10,0,1,5));
     assert(!sr_capture_packet(&streaming,quiet,sizeof quiet)&&!streaming.started&&!streaming.accepted);
     assert(!sr_capture_drain(&streaming,1)&&!mf_record_abort(&streaming.file)&&!fat(first)&&!mf_find_file(&v,v.root,"cancel.wav",&e));
+    /* Network PCM crosses the RAM-first handoff; a missing packet must
+       retain exactly the contiguous prefix and verify every stored batch. */
+    assert(!mf_record_open(&v,&streaming.file,v.root,"nettest.wav",44100,300000));
+    reset_verify();assert(!set_deferred(&streaming.file));
+    assert(!sr_capture_init_pcm(&streaming,44100,1,2,44100,100,300000));
+    vb_receiver net;assert(!vb_receiver_init(&net,&streaming,"STREAMER"));
+    uint8_t net_packet[VB_HEADER+512]={0};
+    memcpy(net_packet,"VBAN",4);net_packet[4]=16;net_packet[5]=255;net_packet[7]=1;
+    memcpy(net_packet+8,"STREAMER",8);
+    before=batches;
+    for(unsigned i=0;i<420;i++){
+        le(net_packet+24,i,4);
+        for(unsigned j=0;j<512;j+=2)le(net_packet+VB_HEADER+j,i,2);
+        assert(vb_receiver_push(&net,1,net_packet,sizeof net_packet,i*6)==1);
+        assert(sr_capture_drain_live(&streaming)>=0);
+    }
+    assert(batches>before&&!verify_reads&&streaming.accepted==420u*512u);
+    le(net_packet+24,421,4);
+    assert(vb_receiver_push(&net,1,net_packet,sizeof net_packet,2526)==1);
+    assert(vb_receiver_poll(&net,2626)<0&&streaming.failed==SR_FAIL_NET_GAP);
+    assert(sr_capture_can_salvage(&streaming));
+    int net_rc;while((net_rc=sr_capture_drain(&streaming,1))>0){}
+    assert(!net_rc&&!streaming.used);
+    verify_allowed=1;
+    assert(!mf_record_finish_length(&streaming.file,&e,sr_capture_keep_bytes(&streaming)));
+    assert(verify_reads==(420u*512u+44u)/MF_RECORD_BATCH_BYTES&&verify_progress==100);
+    assert(!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==420u*512u);
+    for(unsigned i=0;i<420;i++){
+        assert(!mf_read_at(&f,w.data_offset+i*512u,out,512));
+        for(unsigned j=0;j<512;j+=2)assert((unsigned)(out[j]|out[j+1]<<8)==i);
+    }
+    assert(!mf_write_end(&v));clean();assert(!mf_write_begin(&v,wr,sync_cb));
     /* Trim below the header sector, and verify discarded complete batches
        too: damage even outside the retained prefix blocks publication. */
     assert(!mf_record_open(&v,&rec,v.root,"tiny.wav",44100,1000));

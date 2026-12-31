@@ -32,16 +32,18 @@ static int16_t sample(const uint8_t *p,unsigned bytes){
     unsigned u=p[0]|(unsigned)p[1]<<8;
     return (int16_t)(u<32768u?(int)u:(int)u-65536);
 }
-int sr_capture_init(sr_capture *s,const uh_audio *a,uint32_t rate,unsigned gain,uint32_t limit){
-    if(!s||!a||!a->rate||a->rate>48000||
-       (a->channels!=1&&a->channels!=2)||(a->bytes!=2&&a->bytes!=3)||
+int sr_capture_init_pcm(sr_capture *s,uint32_t in,unsigned channels,unsigned bytes,uint32_t rate,unsigned gain,uint32_t limit){
+    if(!s||!in||in>48000||(channels!=1&&channels!=2)||(bytes!=2&&bytes!=3)||
        (rate!=11025&&rate!=22050&&rate!=44100)||gain>200||!limit||(limit&1u))return -1;
-    if(a->rate!=44100&&a->rate!=48000&&a->rate!=22050&&a->rate!=11025&&a->rate!=32000&&a->rate!=16000)return -1;
-    s->in_rate=a->rate;s->out_rate=rate;s->phase=s->accepted=s->read=s->write=s->used=s->peak=s->packets=0;
-    s->channels=a->channels;s->bytes=a->bytes;s->gain=gain;s->pos=s->failed=s->full=0;s->limit=limit;
+    if(in!=44100&&in!=48000&&in!=22050&&in!=11025&&in!=32000&&in!=16000)return -1;
+    s->in_rate=in;s->out_rate=rate;s->phase=s->accepted=s->read=s->write=s->used=s->peak=s->packets=0;
+    s->channels=channels;s->bytes=bytes;s->gain=gain;s->pos=s->failed=s->full=0;s->limit=limit;
     s->pre_bytes=s->quiet_bytes=s->last_loud=s->quiet_run=0;s->trigger_level=s->silence_level=0;s->started=1;s->auto_stopped=s->trim_end=0;
-    s->filter=select_filter(a->rate,rate);s->previous=0;memset(s->history,0,sizeof s->history);
+    s->filter=select_filter(in,rate);s->previous=0;memset(s->history,0,sizeof s->history);
     return 0;
+}
+int sr_capture_init(sr_capture *s,const uh_audio *a,uint32_t rate,unsigned gain,uint32_t limit){
+    return a?sr_capture_init_pcm(s,a->rate,a->channels,a->bytes,rate,gain,limit):-1;
 }
 static int16_t filter(sr_capture *s,int16_t v){
     if(!s->filter)return v;
@@ -97,16 +99,9 @@ static int output(sr_capture *s,int32_t x){
     else if(s->quiet_bytes&&s->quiet_run>=s->quiet_bytes){s->full=1;s->auto_stopped=1;}
     return 0;
 }
-int sr_capture_packet(sr_capture *s,const uint8_t *data,unsigned n){
-    if(!s||s->failed||!s->in_rate)return -1;
-    if(s->full)return 0;
-    unsigned stride=s->channels*s->bytes;
-    if(!data||!n||n>384||n%stride){sr_capture_fail(s,SR_FAIL_PACKET);return -1;}
-    /* Permit asynchronous clock drift of one sample/frame. First packet may
-       be short during interface startup; keep its real samples, no padding.
-       Once started, short packets fail closed. */
-    unsigned frames=n/stride;
-    if((s->packets&&frames+1u<s->in_rate/1000u)||frames>(s->in_rate+999u)/1000u+1u){sr_capture_fail(s,SR_FAIL_CADENCE);return -1;}
+/* Shared gain, filtering, exact rational conversion and trigger/trim path.
+   Each caller validates the size, ordering and transport-specific cadence. */
+static int capture_pcm(sr_capture *s,const uint8_t *data,unsigned n,unsigned stride){
     for(unsigned i=0;i<n&&!s->full;i+=stride){
         int32_t x=sample(data+i,s->bytes);
         if(s->channels==2)x=(x+sample(data+i+s->bytes,s->bytes))/2;
@@ -128,6 +123,27 @@ int sr_capture_packet(sr_capture *s,const uint8_t *data,unsigned n){
     }
     s->packets++;return 0;
 }
+int sr_capture_packet(sr_capture *s,const uint8_t *data,unsigned n){
+    if(!s||s->failed||!s->in_rate)return -1;
+    if(s->full)return 0;
+    unsigned stride=s->channels*s->bytes;
+    if(!data||!n||n>384||n%stride){sr_capture_fail(s,SR_FAIL_PACKET);return -1;}
+    /* Permit asynchronous clock drift of one sample/frame. First packet may
+       be short during interface startup; keep its real samples, no padding.
+       Once started, short packets fail closed. */
+    unsigned frames=n/stride;
+    if((s->packets&&frames+1u<s->in_rate/1000u)||frames>(s->in_rate+999u)/1000u+1u){sr_capture_fail(s,SR_FAIL_CADENCE);return -1;}
+    return capture_pcm(s,data,n,stride);
+}
+int sr_capture_network(sr_capture *s,const uint8_t *data,unsigned n){
+    if(!s||s->failed||!s->in_rate)return -1;
+    if(s->full)return 0;
+    unsigned stride=s->channels*s->bytes;
+    if(!data||!n||!stride||n%stride||n/stride>256u){
+        sr_capture_fail(s,SR_FAIL_NET_FORMAT);return -1;
+    }
+    return capture_pcm(s,data,n,stride);
+}
 const char *sr_capture_interruption(unsigned reason){
     switch(reason){
     case SR_FAIL_PACKET:return "MIC PACKET INVALID";
@@ -136,6 +152,9 @@ const char *sr_capture_interruption(unsigned reason){
     case SR_FAIL_AUDIO_CSR:return "MIC RX ERROR";
     case SR_FAIL_SOF_GAP:return "USB FRAME GAP";
     case SR_FAIL_DEADLINE:return "MIC FRAME MISSED";
+    case SR_FAIL_NET_GAP:return "WIFI PACKET LOST";
+    case SR_FAIL_NET_TIMEOUT:return "WIFI SOURCE LOST";
+    case SR_FAIL_NET_FORMAT:return "WIFI FORMAT CHANGED";
     default:return 0;
     }
 }
@@ -181,6 +200,9 @@ const char *sr_capture_failure(unsigned reason){
     case SR_FAIL_MSC:return "MSC TRANSFER FAILED - NO WAV";
     case SR_FAIL_STOP:return "MIC STOP FAILED";
     case SR_FAIL_VERIFY:return "WAV VERIFY FAILED - NO WAV";
+    case SR_FAIL_NET_GAP:return "WIFI PACKET LOST - NO WAV";
+    case SR_FAIL_NET_TIMEOUT:return "WIFI SOURCE LOST - NO WAV";
+    case SR_FAIL_NET_FORMAT:return "WIFI FORMAT CHANGED - NO WAV";
     default:return "CAPTURE FAILED - NO WAV";
     }
 }
