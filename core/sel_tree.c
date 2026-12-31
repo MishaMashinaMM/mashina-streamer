@@ -6,7 +6,30 @@ static int same(const char *a,const char *b){
     while(*a&&*b&&upper((unsigned char)*a)==upper((unsigned char)*b)){a++;b++;}
     return !*a&&!*b;
 }
-typedef struct {sb_tree *t;const st_catalog *cat;uint32_t at;const sb_row *find;unsigned found;} scan;
+#define SB_SORT 24u
+typedef struct {sb_tree *t;const st_catalog *cat;uint32_t at;const sb_row *find;unsigned found;mf_entry page[SB_SORT];} scan;
+static int cmp(const mf_entry *a,const mf_entry *b){
+    unsigned i=0;while(a->name[i]&&b->name[i]&&upper((uint8_t)a->name[i])==upper((uint8_t)b->name[i]))i++;
+    int n=(int)upper((uint8_t)a->name[i])-(int)upper((uint8_t)b->name[i]);
+    if(n)return n;
+    if(a->cluster!=b->cluster)return a->cluster<b->cluster?-1:1;
+    return a->size==b->size?0:a->size<b->size?-1:1;
+}
+/* Bounded alphabetical batches, no full-directory allocation or cap.
+   The scratch is shared across the one expanded branch. */
+static int sorted(mf_volume *v,scan *s,uint32_t parent,unsigned dirs,const mf_entry *anchor){
+    mf_dir d;mf_entry e;if(mf_open_dir(v,parent,&d))return -1;
+    unsigned count=0;int rc;
+    while((rc=dirs?mf_next_dir(&d,&e):mf_next_wav(&d,&e))==1){
+        if(anchor&&cmp(&e,anchor)<=0)continue;
+        unsigned i=0;while(i<count&&cmp(&s->page[i],&e)<0)i++;
+        if(i>=SB_SORT)continue;
+        if(count<SB_SORT)count++;
+        for(unsigned j=count-1;j>i;j--)s->page[j]=s->page[j-1];
+        s->page[i]=e;
+    }
+    return rc<0?-1:(int)count;
+}
 static int emit(scan *s,const sb_row *row){
     sb_tree *t=s->t;uint32_t i=s->at++;
     if(s->find&&!s->found){
@@ -26,28 +49,35 @@ static int walk(mf_volume *v,scan *s,uint32_t parent,unsigned depth,unsigned cat
     sb_tree *t=s->t;
     for(unsigned dirs=1;;dirs--){
         if(!dirs&&cat==ST_PROJECTS)break;
-        mf_dir d;mf_entry e;if(mf_open_dir(v,parent,&d))return -1;
-        int rc;
-        while((rc=dirs?mf_next_dir(&d,&e):mf_next_wav(&d,&e))==1){
-            sb_row row={.entry=e,.parent=parent,.depth=(uint8_t)depth,.flags=dirs?SB_DIR:0,.category=(uint8_t)cat};
-            if(dirs&&!depth){
-                for(unsigned c=ST_INSTRUMENTS;c<=ST_PROJECTS;c++)if(e.cluster==s->cat->category[c]){row.category=(uint8_t)c;row.flags|=SB_PROTECTED;}
+        mf_entry anchor={0};unsigned have=0;
+        for(;;){
+            int count=sorted(v,s,parent,dirs,have?&anchor:0);
+            if(count<0)return -1;
+            if(!count)break;
+            unsigned interrupted=0;
+            for(unsigned at=0;at<(unsigned)count;at++){
+                mf_entry e=s->page[at];anchor=e;have=1;
+                sb_row row={.entry=e,.parent=parent,.depth=(uint8_t)depth,.flags=dirs?SB_DIR:0,.category=(uint8_t)cat};
+                if(dirs&&!depth){
+                    for(unsigned c=ST_INSTRUMENTS;c<=ST_PROJECTS;c++)if(e.cluster==s->cat->category[c]){row.category=(uint8_t)c;row.flags|=SB_PROTECTED;}
+                }
+                if(dirs&&depth==1&&cat==ST_PROJECTS)row.flags|=SB_PROJECT;
+                if(dirs&&depth==1&&cat==ST_SAMPLES&&(same(e.name,"RECORDINGS")||same(e.name,"EDITED")||same(e.name,"CHOPS")))row.flags|=SB_PROTECTED;
+                if(dirs&&depth<SB_DEPTH&&t->expanded[depth]==e.cluster&&!(row.flags&SB_PROJECT)){
+                    if(e.cluster==t->root)return -1;
+                    for(unsigned j=0;j<depth;j++)if(t->expanded[j]==e.cluster)return -1;
+                    row.flags|=SB_OPEN;
+                }
+                if(emit(s,&row))return 1;
+                if(row.flags&SB_OPEN){
+                    int rc=walk(v,s,e.cluster,depth+1,row.category);
+                    if(rc)return rc;
+                    /* Recursion reused sort scratch. Continue after anchor. */
+                    interrupted=1;break;
+                }
             }
-            if(dirs&&depth==1&&cat==ST_PROJECTS)row.flags|=SB_PROJECT;
-            if(dirs&&depth==1&&cat==ST_SAMPLES&&(same(e.name,"RECORDINGS")||same(e.name,"EDITED")||same(e.name,"CHOPS")))row.flags|=SB_PROTECTED;
-            if(dirs&&depth<SB_DEPTH&&t->expanded[depth]==e.cluster&&!(row.flags&SB_PROJECT)){
-                /* Reject loops rather than walking a malformed filesystem. */
-                if(e.cluster==t->root)return -1;
-                for(unsigned j=0;j<depth;j++)if(t->expanded[j]==e.cluster)return -1;
-                row.flags|=SB_OPEN;
-            }
-            if(emit(s,&row))return 1;
-            if(row.flags&SB_OPEN){
-                rc=walk(v,s,e.cluster,depth+1,row.category);
-                if(rc)return rc;
-            }
+            if(!interrupted&&count<(int)SB_SORT)break;
         }
-        if(rc<0)return -1;
         if(!dirs)break;
     }
     return 0;
@@ -74,6 +104,7 @@ int sb_refresh(mf_volume *v,const st_catalog *cat,sb_tree *t){
 const sb_row *sb_selected(const sb_tree *t){
     return t->index>=t->top&&t->index-t->top<t->count?&t->rows[t->index-t->top]:0;
 }
+int sb_focus(mf_volume *v,const st_catalog *cat,sb_tree *t,const sb_row *r){return window(v,cat,t,r);}
 int sb_move(mf_volume *v,const st_catalog *cat,sb_tree *t,int steps){
     if(!t->count)return 0;
     if(steps<0){

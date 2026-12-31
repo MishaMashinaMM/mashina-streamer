@@ -78,7 +78,26 @@ def check(blob, raw):
     for name,(addr,size) in alloc.items():
         print(f'{name:8s} 0x{addr:08x} {size:6d} bytes')
     print(f'XIP image {len(raw)} / {XIP[1]-XIP[0]} bytes; free {XIP[1]-XIP[0]-len(raw)}')
-    print(f"Ordinary RAM free {RAM[1]-sum(alloc['.bss'])} bytes; pool free {POOL[1]-sum(alloc['.pool'])} bytes")
+    ordinary_end = max(addr+size for name,(addr,size) in alloc.items() if name in ('.ram_text','.data','.bss'))
+    print(f"Ordinary RAM free {RAM[1]-ordinary_end} bytes; pool free {POOL[1]-sum(alloc['.pool'])} bytes")
+    # The linker deliberately assigns the whole remaining pool to CHOP;
+    # distinguish elastic marker capacity from fixed runtime allocations.
+    syms = {}
+    for _,kind,_,_,off,size,link,_,_,entsize in sections:
+        if kind != 2 or entsize != 16 or link >= len(sections):
+            continue
+        strings = sections[link]
+        table = blob[strings[4]:strings[4]+strings[5]]
+        for at in range(off,off+size,entsize):
+            nm,value,_,_,_,_ = struct.unpack_from('<IIIBBH',blob,at)
+            name = table[nm:].split(b'\0',1)[0]
+            if name in (b'_chop_start',b'_chop_end'):
+                syms[name] = value
+    if syms:
+        start,stop = syms.get(b'_chop_start',0),syms.get(b'_chop_end',0)
+        need(start%4==0 and stop==POOL[1] and start>=POOL[0]+256*1024 and stop-start>=8,
+             'marker workspace outside audited pool')
+        print(f"CHOP workspace {stop-start} bytes; physical capacity {(stop-start)//4-1} slices")
 
 if __name__ == '__main__':
     check(pathlib.Path(sys.argv[1]).read_bytes(),pathlib.Path(sys.argv[2]).read_bytes())

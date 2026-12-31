@@ -42,11 +42,25 @@ int mf_find_dir(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
 int mf_next_file(mf_dir *d,mf_entry *entry);
 int mf_find_file(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
 typedef int (*mf_source_fn)(void *,uint32_t,uint8_t *,uint32_t);
-enum {MF_WRITE_DIRTY=-2}; /* pre-existing dirty/hard-error flag: no writes attempted */
+enum {MF_WRITE_DIRTY=-2,MF_NO_SPACE=-3}; /* pre-existing dirty/hard-error flag: no writes attempted */
 int mf_write_begin(mf_volume *v,mf_sector_fn write,int (*sync)(void *));
 int mf_write_end(mf_volume *v);
 int mf_mkdir(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
 int mf_put(mf_volume *v,uint32_t parent,const char *name,uint32_t size,mf_source_fn source,void *ctx,int replace,mf_entry *entry);
+/* Strict library mutation helpers. Unsupported/invalid names or damaged
+   chains fail closed; callers enforce STREAMER path and project policies.
+   Every mutating call requires an existing checked FAT write transaction. */
+int mf_mut_next(mf_dir *,mf_entry *,unsigned *dir);
+int mf_mut_find(mf_volume *,uint32_t,const char *,mf_entry *,unsigned *dir);
+int mf_mut_parent(mf_volume *,uint32_t,uint32_t *);
+int mf_mut_validate(mf_volume *,uint32_t,const mf_entry *,unsigned dir);
+int mf_mut_remove(mf_volume *,uint32_t,const mf_entry *,unsigned dir);
+int mf_mut_rename(mf_volume *,uint32_t,const mf_entry *,unsigned dir,const char *,mf_entry *);
+typedef void (*mf_copy_progress_fn)(void *,uint32_t);
+int mf_mut_copy(mf_volume *,uint32_t,const mf_entry *,uint32_t,const char *,int replace,mf_entry *,mf_copy_progress_fn,void *);
+int mf_mut_legal(const char *);
+int mf_mut_name_clusters(mf_volume *,uint32_t,unsigned,uint32_t *);
+int mf_mut_has_free(mf_volume *,uint32_t);
 /* Foreground exclusive direct-to-disk PCM16 writer: caller brackets with
    mf_write_begin/end and supplies a bounded recording capacity. */
 #define MF_RECORD_BATCH_SECTORS 4u

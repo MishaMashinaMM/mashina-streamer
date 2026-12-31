@@ -93,11 +93,14 @@ static uint8_t short_checksum(const uint8_t *e){
     for(unsigned i=0;i<11;i++)sum=(uint8_t)((sum>>1)|(sum<<7))+e[i];
     return sum;
 }
-static int next_entry(mf_dir *d,mf_entry *entry,unsigned want_dir){
+typedef struct {uint32_t c,i;} dir_pos;
+typedef struct {dir_pos sf,lf[2];unsigned n,attr;} mf_locator;
+static int legal_name(const char *);
+static int next_entry_ex(mf_dir *d,mf_entry *entry,unsigned want_dir,mf_locator *loc){
     mf_volume *v=d->v;
     /* Every call consumes complete LFN/SFN groups. Never trust orphaned or
        invalid LFN slots; use the short alias in that case. */
-    char lfn[23]={0};unsigned pending=0,valid=0,chksum=0;
+    char lfn[23]={0};unsigned pending=0,valid=0,chksum=0,seen=0,nlf=0;dir_pos lf[2];
     static const uint8_t positions[13]={1,3,5,7,9,14,16,18,20,22,24,28,30};
     while(!d->done){
         if(d->index==16*v->spc){
@@ -110,10 +113,11 @@ static int next_entry(mf_dir *d,mf_entry *entry,unsigned want_dir){
         if(sector(v,data_lba(v,d->cluster)+i/16,0)){d->done=1;return -1;}
         const uint8_t *e=v->data+(i%16)*32;
         if(!e[0]){d->done=1;return 0;}
-        if(e[0]==0xe5){valid=0;continue;}
+        if(e[0]==0xe5){valid=seen=0;continue;}
         if(e[11]==0x0f){
             unsigned ord=e[0]&0x1f;
-            if(e[0]&0x40){memset(lfn,0,sizeof lfn);valid=ord>=1&&ord<=2;pending=ord;chksum=e[13];}
+            if(e[0]&0x40){memset(lfn,0,sizeof lfn);valid=ord>=1&&ord<=2;pending=ord;chksum=e[13];nlf=0;}
+            seen=1;
             if(!valid||ord!=pending||!ord||(e[0]&0xa0)||e[12]||le16(e+26)||e[13]!=chksum){valid=0;continue;}
             for(unsigned k=0;k<13;k++){
                 unsigned at=(ord-1u)*13u+k;uint16_t c=le16(e+positions[k]);
@@ -121,22 +125,28 @@ static int next_entry(mf_dir *d,mf_entry *entry,unsigned want_dir){
                 if(at>=sizeof lfn-1u||c<32||c>126||c=='/'||c==92){valid=0;break;}
                 lfn[at]=(char)c;
             }
+            if(nlf<2)lf[nlf++]=(dir_pos){d->cluster,i};
             pending--;continue;
         }
         int use_lfn=valid&&!pending&&chksum==short_checksum(e)&&lfn[0];
-        valid=0;
-        if(e[0]=='.'||(e[11]&0x08)||!!(e[11]&0x10)!=(want_dir==1))continue;
+        unsigned had_lfn=seen;valid=seen=0;
+        if(e[0]=='.'||(e[11]&0x08))continue;
+        if(want_dir!=3&&!!(e[11]&0x10)!=(want_dir==1))continue;
+        if(want_dir==3&&had_lfn&&!use_lfn)return -1; /* never mutate an unsupported alias */
         if(want_dir==0&&(e[11]&0x06||memcmp(e+8,"WAV",3)))continue;
         uint32_t c=((uint32_t)le16(e+20)<<16|le16(e+26))&0x0fffffff,size=le32(e+28);
-        if(want_dir!=2&&(!cluster_ok(v,c)||(want_dir==0&&size<44)))continue;
+        if(want_dir==3){if((e[11]&16)?(!cluster_ok(v,c)||size):((size||c)&&!cluster_ok(v,c)))return -1;}
+        else if(want_dir!=2&&(!cluster_ok(v,c)||(want_dir==0&&size<44)))continue;
+        if(loc){loc->sf=(dir_pos){d->cluster,i};loc->n=use_lfn?nlf:0;loc->attr=e[11];for(unsigned j=0;j<loc->n;j++)loc->lf[j]=lf[j];}
         memset(entry,0,sizeof *entry);entry->cluster=c;entry->size=size;
-        if(use_lfn){memcpy(entry->name,lfn,sizeof lfn);return 1;}
+        if(use_lfn){memcpy(entry->name,lfn,sizeof lfn);return want_dir==3&&!legal_name(entry->name)?-1:1;}
         unsigned j=0;for(unsigned k=0;k<8&&e[k]!=' ';k++)entry->name[j++]=(char)e[k];
-        if(want_dir!=1&&e[8]!=' '){entry->name[j++]='.';for(unsigned k=8;k<11&&e[k]!=' ';k++)entry->name[j++]=(char)e[k];}
-        return 1;
+        if(e[8]!=' '){entry->name[j++]='.';for(unsigned k=8;k<11&&e[k]!=' ';k++)entry->name[j++]=(char)e[k];}
+        return want_dir==3&&!legal_name(entry->name)?-1:1;
     }
     return 0;
 }
+static int next_entry(mf_dir *d,mf_entry *e,unsigned want_dir){return next_entry_ex(d,e,want_dir,0);}
 int mf_next_wav(mf_dir *d,mf_entry *entry){return next_entry(d,entry,0);}
 int mf_next_dir(mf_dir *d,mf_entry *entry){return next_entry(d,entry,1);}
 int mf_find_dir(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry){
@@ -260,12 +270,11 @@ static int free_chain(mf_volume *v,uint32_t c){
     }
     return write_bad(v);
 }
-typedef struct {uint32_t c,i;} dir_pos;
 static int pos_next(mf_volume *v,dir_pos *p,int grow){
     if(++p->i<16*v->spc)return 1;
     uint32_t n;int rc=next(v,p->c,&n);
     if(rc==0&&grow){
-        if(allocate(v,&n))return -1;
+        if(allocate(v,&n))return v->write_failed?-1:MF_NO_SPACE;
         if(zero_cluster(v,n)||fat_set(v,p->c,n))return write_bad(v);
         rc=1;
     }
@@ -335,10 +344,11 @@ static int append_entry(mf_volume *v,uint32_t parent,const char *name,unsigned a
     for(;;){
         if(slot_read(v,p,e))return -1;
         if(!e[0])break;
-        if(++steps/(16*v->spc)>=v->max_cluster||pos_next(v,&p,1)!=1)return write_bad(v);
+        if(++steps/(16*v->spc)>=v->max_cluster)return write_bad(v);
+        int rc=pos_next(v,&p,1);if(rc!=1)return rc==MF_NO_SPACE?rc:write_bad(v);
     }
     dir_pos slots[4];slots[0]=p;
-    for(unsigned j=1;j<=lfn+1;j++){if(pos_next(v,&p,1)!=1)return write_bad(v);slots[j]=p;}
+    for(unsigned j=1;j<=lfn+1;j++){int rc=pos_next(v,&p,1);if(rc!=1)return rc==MF_NO_SPACE?rc:write_bad(v);slots[j]=p;}
     memset(e,0,32);for(unsigned j=lfn+1;j>0;j--)if(slot_write(v,slots[j],e))return -1;
     static const uint8_t offsets[13]={1,3,5,7,9,14,16,18,20,22,24,28,30};
     unsigned len=0;while(name[len])len++;
@@ -354,12 +364,15 @@ int mf_mkdir(mf_volume *v,uint32_t parent,const char *name,mf_entry *out){
     if(!v->writing||!legal_name(name)||!cluster_ok(v,parent))return -1;
     int rc=mf_find_dir(v,parent,name,out);if(rc)return rc==1?0:-1;
     if(mf_find_file(v,parent,name,out)!=0)return -1;
-    uint32_t c;if(allocate(v,&c))return -1;
+    uint32_t c;if(allocate(v,&c))return v->write_failed?-1:MF_NO_SPACE;
     if(zero_cluster(v,c))return -1;
     uint8_t b[512]={0};
     entry_make(b,(const uint8_t *)".          ",16,c,0);
     entry_make(b+32,(const uint8_t *)"..         ",16,parent==v->root?0:parent,0);
-    if(write_block(v,data_lba(v,c),b)||flush(v)||append_entry(v,parent,name,16,c,0))return write_bad(v);
+    if(write_block(v,data_lba(v,c),b)||flush(v))return write_bad(v);
+    int publish=append_entry(v,parent,name,16,c,0);
+    if(publish==MF_NO_SPACE){if(free_chain(v,c))return -1;return MF_NO_SPACE;}
+    if(publish)return write_bad(v);
     return mf_find_dir(v,parent,name,out)==1?0:write_bad(v);
 }
 int mf_put(mf_volume *v,uint32_t parent,const char *name,uint32_t size,mf_source_fn source,void *ctx,int replace,mf_entry *out){
@@ -368,9 +381,9 @@ int mf_put(mf_volume *v,uint32_t parent,const char *name,uint32_t size,mf_source
     mf_entry old;int rc;unsigned found=0;dir_pos oldpos={0,0};
     while((rc=mf_next_file(&d,&old))==1)if(same_name(name,old.name)){found=1;oldpos=(dir_pos){d.cluster,d.index-1};break;}
     if(rc<0||(found&&!replace)||mf_find_dir(v,parent,name,out)!=0)return -1;
-    uint32_t head=0,tail=0,off=0;uint8_t b[512];
+    uint32_t head=0,tail=0,off=0;uint8_t b[512];int failure=-1;
     while(off<size){
-        uint32_t c;if(allocate(v,&c))goto fail;
+        uint32_t c;if(allocate(v,&c)){failure=v->write_failed?-1:MF_NO_SPACE;goto fail;}
         if(!head)head=c;else if(fat_set(v,tail,c))return -1;
         tail=c;
         for(uint32_t i=0;i<v->spc&&off<size;i++){
@@ -385,12 +398,153 @@ int mf_put(mf_volume *v,uint32_t parent,const char *name,uint32_t size,mf_source
         uint8_t e[32];if(slot_read(v,oldpos,e))return -1;
         put16(e+20,head>>16);put16(e+26,head);put32(e+28,size);
         if(slot_write(v,oldpos,e)||flush(v))return -1;
-        if(free_chain(v,old.cluster))return -1;
-    }else if(append_entry(v,parent,name,32,head,size))return write_bad(v);
+        if(old.cluster&&free_chain(v,old.cluster))return -1;
+    }else{
+        int publish=append_entry(v,parent,name,32,head,size);
+        if(publish==MF_NO_SPACE){failure=publish;goto fail;}
+        if(publish)return write_bad(v);
+    }
     return mf_find_file(v,parent,name,out)==1?0:write_bad(v);
 fail:
     if(head&&!v->write_failed&&free_chain(v,head))return -1;
+    return failure;
+}
+
+/* Strict, exact-identity operations for the SEL file manager. */
+int mf_mut_legal(const char *name){return name&&legal_name(name);}
+int mf_mut_next(mf_dir *d,mf_entry *e,unsigned *dir){
+    mf_locator l;int rc=next_entry_ex(d,e,3,&l);if(rc==1)*dir=!!(l.attr&16);return rc;
+}
+static int mut_locate(mf_volume *v,uint32_t parent,const char *name,mf_entry *out,mf_locator *l){
+    mf_dir d;if(mf_open_dir(v,parent,&d))return -1;
+    int rc;while((rc=next_entry_ex(&d,out,3,l))==1)if(same_name(name,out->name))return 1;
+    return rc;
+}
+int mf_mut_find(mf_volume *v,uint32_t parent,const char *name,mf_entry *out,unsigned *dir){
+    mf_locator l;int rc=mut_locate(v,parent,name,out,&l);if(rc==1)*dir=!!(l.attr&16);return rc;
+}
+static int identity(mf_volume *v,uint32_t parent,const mf_entry *e,unsigned dir,mf_locator *l){
+    mf_entry found;
+    return mut_locate(v,parent,e->name,&found,l)==1&&found.cluster==e->cluster&&found.size==e->size&&!!(l->attr&16)==!!dir?0:-1;
+}
+int mf_mut_parent(mf_volume *v,uint32_t c,uint32_t *parent){
+    if(!cluster_ok(v,c)||c==v->root)return -1;
+    if(sector(v,data_lba(v,c),0))return -1;
+    const uint8_t *p=v->data,*q=p+32;
+    uint32_t self=((uint32_t)le16(p+20)<<16|le16(p+26))&0x0fffffffu;
+    uint32_t par=((uint32_t)le16(q+20)<<16|le16(q+26))&0x0fffffffu;
+    if(memcmp(p,".          ",11)||memcmp(q,"..         ",11)||!(p[11]&16)||!(q[11]&16)||self!=c)return -1;
+    if(!par)par=v->root;
+    if(!cluster_ok(v,par)||par==c)return -1;
+    *parent=par;return 0;
+}
+/* Validate the whole owned chain, including mirrored FAT entries, before
+   unlinking any directory reference. A clean flag is not a full fsck. */
+static int mut_chain(mf_volume *v,uint32_t c,uint32_t size,unsigned dir){
+    if(!c)return !dir&&!size?0:-1;
+    uint32_t bytes=v->spc*512u,expected=size/bytes+!!(size%bytes),anchor=c,power=1,len=0;
+    if(!dir&&!expected)return -1;
+    for(uint32_t n=1;n<=v->max_cluster;n++){
+        if(!cluster_ok(v,c))return -1;
+        uint32_t nextc;int rc=next(v,c,&nextc);if(rc<0)return -1;
+        if(v->mirrored&&v->copies==2){
+            uint32_t lba=v->fat_base+v->fat_sectors+c/128;
+            if(sector(v,lba,1)||(le32(v->fat+(c%128)*4)&0x0fffffffu)!=nextc)return -1;
+        }
+        if(!rc)return dir||n==expected?0:-1;
+        if((!dir&&n>=expected)||cycle(nextc,&anchor,&power,&len))return -1;
+        c=nextc;
+    }
     return -1;
+}
+/* Worst-case LFN/SFN publication slots needed for a metadata rename
+   batch. Existing unused directory tail counts toward the requirement.
+   No FAT allocation occurs during this preflight. */
+int mf_mut_name_clusters(mf_volume *v,uint32_t parent,unsigned slots,uint32_t *need){
+    *need=0;if(!slots)return 0;
+    if(mut_chain(v,parent,0,1))return -1;
+    /* Include the end marker following the last new entry. */
+    slots++;dir_pos p={parent,0};uint32_t steps=0;unsigned empty=0;uint8_t e[32];
+    for(;;){
+        if(sector(v,data_lba(v,p.c)+p.i/16,0))return -1;
+        e[0]=v->data[(p.i%16)*32];
+        if(!e[0])empty=1;
+        if(empty&&!--slots)return 0;
+        if(++steps/(16*v->spc)>=v->max_cluster)return -1;
+        int rc=pos_next(v,&p,0);if(rc<0)return -1;
+        if(!rc){*need=slots/(16u*v->spc)+!!(slots%(16u*v->spc));return 0;}
+    }
+}
+int mf_mut_has_free(mf_volume *v,uint32_t need){
+    if(!need)return 1;
+    /* Read and compare whole mirrored sectors, not one USB read per FAT entry. */
+    uint8_t b[512];
+    for(uint32_t c=2;c<=v->max_cluster;){
+        if(sector(v,v->fat_lba+c/128u,1))return -1;
+        memcpy(b,v->fat,512);
+        if(v->mirrored&&v->copies==2&&(sector(v,v->fat_base+v->fat_sectors+c/128u,1)||memcmp(b,v->fat,512)))return -1;
+        unsigned end=128u-c%128u;
+        for(unsigned i=0;i<end&&c<=v->max_cluster;i++,c++)if(!(le32(b+4u*(c%128u))&0x0fffffffu)&&!--need)return 1;
+    }
+    return 0;
+}
+int mf_mut_validate(mf_volume *v,uint32_t parent,const mf_entry *e,unsigned dir){
+    mf_locator l;if(identity(v,parent,e,dir,&l)||mut_chain(v,e->cluster,e->size,dir))return -1;
+    if(dir){uint32_t p;if(mf_mut_parent(v,e->cluster,&p)||p!=parent)return -1;}
+    return 0;
+}
+static int unlink_slots(mf_volume *v,const mf_locator *l){
+    uint8_t e[32];
+    /* First remove the published SFN, then its validated LFN slots. */
+    if(slot_read(v,l->sf,e))return -1;
+    e[0]=0xe5;if(slot_write(v,l->sf,e)||flush(v))return -1;
+    for(unsigned i=0;i<l->n;i++){
+        if(slot_read(v,l->lf[i],e))return -1;
+        e[0]=0xe5;if(slot_write(v,l->lf[i],e))return -1;
+    }
+    return flush(v);
+}
+int mf_mut_remove(mf_volume *v,uint32_t parent,const mf_entry *e,unsigned dir){
+    mf_locator l;if(!v->writing||v->write_failed||identity(v,parent,e,dir,&l)||mf_mut_validate(v,parent,e,dir))return -1;
+    if(dir){mf_dir d;mf_entry child;unsigned kind;if(mf_open_dir(v,e->cluster,&d)||mf_mut_next(&d,&child,&kind)!=0)return -1;}
+    if(unlink_slots(v,&l)||(e->cluster&&free_chain(v,e->cluster))||flush(v))return write_bad(v);
+    return 0;
+}
+int mf_mut_rename(mf_volume *v,uint32_t parent,const mf_entry *e,unsigned dir,const char *name,mf_entry *out){
+    mf_locator old;if(!v->writing||v->write_failed||!legal_name(name)||identity(v,parent,e,dir,&old)||mf_mut_validate(v,parent,e,dir))return -1;
+    if(same_name(name,e->name)){*out=*e;return 0;}
+    mf_entry conflict;unsigned kind;if(mf_mut_find(v,parent,name,&conflict,&kind)!=0)return -1;
+    /* Only the name changes; the old chain is never freed. The dirty flag
+       remains set if publication/unlink is interrupted (PC repair needed). */
+    int publish=append_entry(v,parent,name,old.attr,e->cluster,e->size);
+    if(publish==MF_NO_SPACE)return publish;
+    if(publish||unlink_slots(v,&old))return write_bad(v);
+    if(mf_mut_find(v,parent,name,out,&kind)!=1||kind!=dir||out->cluster!=e->cluster||out->size!=e->size)return write_bad(v);
+    return 0;
+}
+typedef struct {mf_file file;mf_copy_progress_fn progress;void *ctx;} mut_copy_source;
+static int mut_copy_read(void *ctx,uint32_t off,uint8_t *buf,uint32_t n){
+    mut_copy_source *s=ctx;int rc=mf_read_at(&s->file,off,buf,n);
+    if(!rc&&s->progress)s->progress(s->ctx,off+n);
+    return rc;
+}
+int mf_mut_copy(mf_volume *v,uint32_t parent,const mf_entry *e,uint32_t dest,const char *name,int replace,mf_entry *out,mf_copy_progress_fn progress,void *ctx){
+    if(!v->writing||v->write_failed||!legal_name(name)||mf_mut_validate(v,parent,e,0))return -1;
+    mf_entry old;unsigned dir;int found=mf_mut_find(v,dest,name,&old,&dir);
+    if(found<0||(found&&(dir||!replace||(old.cluster==e->cluster&&old.cluster)||mf_mut_validate(v,dest,&old,0))))return -1;
+    if(parent==dest&&same_name(name,e->name))return -1;
+    if(!e->size){
+        /* Preserve legitimate empty files too. */
+        if(found){
+            mf_locator l;uint8_t raw[32];
+            if(identity(v,dest,&old,0,&l)||slot_read(v,l.sf,raw))return -1;
+            put16(raw+20,0);put16(raw+26,0);put32(raw+28,0);
+            if(slot_write(v,l.sf,raw)||flush(v)||(old.cluster&&free_chain(v,old.cluster)))return write_bad(v);
+        }else{int publish=append_entry(v,dest,name,32,0,0);if(publish)return publish==MF_NO_SPACE?publish:write_bad(v);}
+        return mf_mut_find(v,dest,name,out,&dir)==1&&!dir?0:write_bad(v);
+    }
+    mut_copy_source src={.progress=progress,.ctx=ctx};if(mf_open(v,&src.file,e))return -1;
+    return mf_put(v,dest,name,e->size,mut_copy_read,&src,replace,out);
 }
 
 /* Exclusive recording extent: reserve a contiguous run before capture so

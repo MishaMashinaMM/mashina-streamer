@@ -14,6 +14,7 @@ typedef struct {
 } sb_tree;
 int sb_open(mf_volume *,const st_catalog *,sb_tree *);
 int sb_refresh(mf_volume *,const st_catalog *,sb_tree *);
+int sb_focus(mf_volume *,const st_catalog *,sb_tree *,const sb_row *);
 int sb_move(mf_volume *,const st_catalog *,sb_tree *,int);
 int sb_expand(mf_volume *,const st_catalog *,sb_tree *,int);
 const sb_row *sb_selected(const sb_tree *);
