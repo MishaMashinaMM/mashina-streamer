@@ -1801,12 +1801,15 @@ static void ui_draw(void){
 static void fm1_fault(const fm1_crash_t *c){
     (void)c;fm1_audio_stop();fm1_usb_host_off();fm1_enter_uboot();
 }
-extern uint32_t _bss_start[],_bss_end[],_pool_start[],_pool_end[],_data_load[],_data_start[],_data_end[];
+extern uint32_t _bss_start[],_bss_end[],_pool_start[],_pool_end[],_data_load[],_data_start[],_data_end[],_ram_text_load[];
 void fm1_cstart(void){
     fm1_core1_stop();
     for(uint32_t *d=_bss_start;d<_bss_end;d++)*d=0;
     for(uint32_t *d=_pool_start;d<_pool_end;d++)*d=0;
     for(uint32_t *s=_data_load,*d=_data_start;d<_data_end;d++,s++)*d=*s;
+    const uint32_t *rs=_ram_text_load;
+    for(uint32_t *d=(uint32_t *)_ram_text_start;d<(uint32_t *)_ram_text_end;d++)*d=*rs++;
+    __asm__ volatile("csync" ::: "memory");
     fm1_time_init();fm1_wdt_arm(0x0D);
     if(boot_pending==BOOT_PENDING){boot_pending=0;fm1_enter_uboot();}
     boot_pending=BOOT_PENDING;
