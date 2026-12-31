@@ -39,6 +39,8 @@ static void ui_stream_yield(void);
 #define PREV KEY_PREV
 #define NEXT KEY_NEXT
 #define BOTH (PREV|NEXT)
+#define KEY_OCT_UP (1u<<12)
+#define KEY_ASSIGN (1u<<13)
 #define WHITE 0xffffu
 #define BLUE 0x5e9fu
 #define GREEN 0x07e0u
@@ -85,7 +87,12 @@ static volatile uint32_t midi_wr,midi_rd,midi_drops,cc_drops,midi_last_note;
 static uint32_t midi_seen_drops;
 static volatile unsigned gate_mask;
 static uint32_t last_half=2;
-static unsigned mounted,active_slot,playing,buffering,screen,category,preview;
+static unsigned mounted,playing,buffering,screen,category,preview;
+static volatile unsigned active_slot;
+static volatile int keyboard_octave;
+static volatile uint32_t keyboard_epoch;
+static kb_state keyboard;
+static kb_hold octave_hold;
 static unsigned auto_pending,prepared_mask;
 static uint32_t auto_at;
 static volatile unsigned panel_raw,panel_page_led=LED_BIT(LED_HOME);
@@ -135,7 +142,7 @@ static void master_refresh(unsigned immediate){
     gain=stream_master_sample(&master,fm1_adc_read(FM1_ADC_MASTER),immediate);
 }
 static void close_gate(void){
-    render_gate=0;
+    render_gate=0;keyboard_epoch++;
     __asm__ volatile("" ::: "memory");
     pv_stop(&player);
 }
@@ -171,6 +178,12 @@ static void resume_performance(unsigned suspended){
     __asm__ volatile("" ::: "memory");render_gate=1;
     fm1_icfg_set(ie);fm1_irq_on();
 }
+/* TIMER5 is the sole producer for both physical and external note events. */
+static void midi_enqueue(unsigned e){
+    uint32_t w=midi_wr;
+    if(w-midi_rd>=MIDI_QUEUE)midi_drops++;
+    else{midi_events[w&(MIDI_QUEUE-1u)]=(uint16_t)e;__asm__ volatile("" ::: "memory");midi_wr=w+1u;}
+}
 static void midi_poll(void){
     uint32_t n=fm1_uart1_rx_take();
     if(n>MIDI_RING){
@@ -188,12 +201,7 @@ static void midi_poll(void){
         }
         if(e&&render_gate==1u){
             if((e>>11)==PV_ON)midi_last_note=e;
-            uint32_t w=midi_wr;
-            if(w-midi_rd>=MIDI_QUEUE)midi_drops++;
-            else{
-                midi_events[w&(MIDI_QUEUE-1u)]=(uint16_t)e;
-                __asm__ volatile("" ::: "memory");midi_wr=w+1u;
-            }
+            midi_enqueue(e);
         }
     }
 }
@@ -242,8 +250,10 @@ extern void isr_timer5(void);
 void fm1_panel_irq(void){
     fm1_timer5_ack();midi_poll();
     /* Full input scan during performance: keep audio IRQ higher priority. */
-    unsigned enc,k[6];
-    panel_raw=keys_scan(&enc,k,1,panel_page_led|(render_gate==2u?LED_BIT(LED_PLAY):0));
+    unsigned enc,k[6];uint32_t notes;
+    unsigned gate=render_gate;
+    panel_raw=keys_scan(&enc,k,1,panel_page_led|(gate==2u?LED_BIT(LED_PLAY):0),gate==1u?keyboard.stable:0,&notes);
+    kb_tick(&keyboard,notes,gate==1u,active_slot,keyboard_octave,keyboard_epoch,midi_enqueue);
     for(unsigned i=0;i<7;i++){
         int32_t n=knob_steps[i]+stream_encoder_sample(&knob_encoder[i],i==5?enc:i==6?k[5]:k[i]);
         knob_steps[i]=n>127?127:n< -127?-127:n;
@@ -259,7 +269,19 @@ static void key_service(void){
             else if(preview&&(playing||buffering)&&!pending_stop){pending_stop=1;close_gate();}
             else if(!buffering)play_events=1;
         }
+        /* ENV short OCT+ shifts pitch, long OCT+ commits selection once.
+           Defer all actions to foreground; key_service also runs within USB IO. */
+        if(!buffering&&!record_active&&screen==ENV&&tracks[active_slot].mode!=ST_MULTI&&(press&NEXT)){
+            octave_hold=(kb_hold){now,1};press&=~NEXT;
+        }
         if(!buffering)button_events|=press&~PLAY;
+    }
+    if(octave_hold.pending){
+        unsigned action=kb_hold_step(&octave_hold,now,stable&NEXT,
+            screen==ENV&&tracks[active_slot].mode!=ST_MULTI&&!buffering&&!record_active,
+            (300u+100u*hold_setting)*TICKS_MS);
+        if(action==KB_HOLD_ASSIGN)button_events|=KEY_ASSIGN;
+        else if(action==KB_HOLD_UP)button_events|=KEY_OCT_UP;
     }
     if(hold_armed){
         if(!(raw&PLAY)||screen!=HOME||calibration!=1)hold_armed=0;
@@ -476,7 +498,7 @@ static void save_assignment(void){
     if(t->mode==ST_MULTI)t->instrument=folder?folder->cluster:0;
     else *current_ref()=browser_reference();
 }
-/* OCT+ deliberately applies the current selection, including OFF. K1 alone
+/* Holding OCT+ deliberately applies the current selection, including OFF. K1 alone
    never assigns a file, clears a mapping, or causes a cache rebuild. */
 static void map_assign_selected(void){
     if(!mounted||buffering)return;
@@ -513,6 +535,7 @@ static int edit_open(void){
 static int enter_screen(unsigned s){
     if(s==EDIT&&screen==EDIT)return 0;
     unsigned old_screen=screen,return_sel=screen==EDIT&&editor.valid;
+    octave_hold.pending=0;
     play_events=0;perf_write_confirm=0; /* Do not apply a pending PLAY to a different page. */
     if(preview)request_prepare();
     unsigned from_rec=0;
@@ -1175,7 +1198,7 @@ static void ui_browser(void){
         text_region(6,103+j*13,228,s,j==files.selected&&j<files.count?WHITE:BLUE,j==files.selected&&j<files.count?BG:0,1,0);
     }
     textline(207,screen==SEL?"PLAY: PREVIEW | EDIT: TRIM":"PLAY: PREVIEW | PRESET: TYPE",WHITE,1);
-    textline(216,screen==ENV&&t->mode!=ST_MULTI?"OCT+: ASSIGN | ENV: RECALL":"",BLUE,1);
+    textline(216,screen==ENV&&t->mode!=ST_MULTI?"HOLD OCT+: ASSIGN | ENV: RECALL":"OCT-/+: KEYBOARD OCTAVE",BLUE,1);
 }
 static void ui_save(void){
     char s[40]={0};unsigned n=0;
@@ -1450,7 +1473,10 @@ static void ui_glo(void){
         else ui_track_row(i,t->mode,t->channel,t->enabled,t->gate,
                           i==active_slot,WHITE,BLUE,BG);
     }
-    textline(213,rec_wait==2?"TURN TARGET KNOB TO LEARN":"PLAY: PANIC | PRESET: TRK | SELECT: PAGE",BLUE,1);
+    char s[40]={0};unsigned n=0;int oct=keyboard_octave;
+    str_add(s,&n,"T");num_add(s,&n,active_slot+1);str_add(s,&n," OCT:");str_add(s,&n,oct<0?"-":"+");num_add(s,&n,(unsigned)(oct<0?-oct:oct));
+    str_add(s,&n," | NOTES ");num_add(s,&n,kb_note(oct,0));str_add(s,&n,"-");num_add(s,&n,kb_note(oct,KB_COUNT-1));str_add(s,&n," | PRESET");
+    textline(213,rec_wait==2?"TURN TARGET KNOB TO LEARN":s,BLUE,1);
 }
 static void edit_time(char s[40],uint32_t frames,uint32_t rate){
     unsigned n=0;s[0]=0;
@@ -1577,7 +1603,8 @@ void fm1_cstart(void){
     fm1_irq_init();fm1_mailbox_clear();
     fm1_guard_enable(FM1_GUARD_STACK|FM1_GUARD_WRITE|FM1_GUARD_BUS|FM1_GUARD_PC);
     fm1_usb_host_off();lcd_init();key_init();
-    unsigned enc,k[6];panel_raw=keys_scan(&enc,k,1,panel_page_led);
+    unsigned enc,k[6];uint32_t boot_notes;panel_raw=keys_scan(&enc,k,1,panel_page_led,0,&boot_notes);
+    keyboard.blocked=boot_notes;
     if((panel_raw&BOTH)==BOTH){boot_pending=0;fm1_enter_uboot();}
     fm1_adc_init();
     (void)fm1_adc_read(FM1_ADC_MASTER);
@@ -1604,7 +1631,13 @@ void fm1_cstart(void){
             else if(b&KEY_REC){if(screen==REC)record_action();else if(enter_screen(REC))disconnect("USB ERROR");}
             else if(b&KEY_LFO){if(screen==LFO&&rec_wait){rec_wait=0;dirty=1;}else if(enter_screen(LFO))disconnect("DIRECTORY ERROR");}
             else if(screen==LFO&&(b&(PREV|NEXT)))rec_buttons(b);
-            else if(screen==ENV&&tracks[active_slot].mode!=ST_MULTI&&(b&NEXT))map_assign_selected();
+            else if(screen==ENV&&tracks[active_slot].mode!=ST_MULTI&&(b&KEY_ASSIGN))map_assign_selected();
+            else if((b&(PREV|NEXT|KEY_OCT_UP))&&screen!=LFO){
+                int old=keyboard_octave;
+                int delta=(!!(b&(NEXT|KEY_OCT_UP)))-(!!(b&PREV));
+                keyboard_octave=kb_octave(old,delta);
+                if(old!=keyboard_octave)dirty=1;
+            }
 
         }
         if(record_active)continue;

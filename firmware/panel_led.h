@@ -1,15 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Button coordinates from MASHINA/Felucca fm1_input.h/panel.c
  * Copyright (C) 2026 Leo Kuroshita, Hügelton Instruments.
- * Only the fourteen panel buttons; never illuminate the piano keys.
+ * Buttons and physical note-key LEDs share the same bounded slices.
  */
 #ifndef STREAMER_PANEL_LED_H
 #define STREAMER_PANEL_LED_H
 #include <stdint.h>
+#include "keyboard.h"
 enum {LED_OCT_DOWN=0,LED_OCT_UP=1,LED_FX=2,LED_SEL=3,LED_ENV=4,LED_LFO=5,LED_EDIT=6,LED_GLO=7,LED_HOME=8,LED_SAVE=9,LED_PLAY=12,LED_REC=13};
 #define LED_BIT(id) (1u<<(id))
 /* PA5/PA6/PA8 key rows map to LED outputs PA9/PA10/PH9 respectively.
-   The PA7 row contains only piano keys. */
+   PA7 and the remaining PA6/PA8 positions are piano keys. */
 static inline unsigned panel_led_rows(unsigned col,unsigned buttons){
     static const int8_t pa5[11]={5,11,4,10,3,9,2,8,-1,-1,-1};
     static const int8_t pa6[11]={-1,-1,-1,-1,-1,-1,-1,13,7,6,12};
@@ -24,8 +25,9 @@ static inline unsigned panel_led_rows(unsigned col,unsigned buttons){
    is unchanged. Never hold a row on over an unbounded high-priority IRQ. */
 #define PANEL_LED_SLICE_US 6u
 typedef void (*panel_led_emit_fn)(unsigned rows,unsigned us);
-static inline void panel_led_emit(unsigned col,unsigned active,unsigned dim_us,panel_led_emit_fn emit){
-    unsigned dim=panel_led_rows(col,0x3fffu),bright=panel_led_rows(col,active);
+static inline void panel_led_emit(unsigned col,unsigned active,unsigned dim_us,uint32_t notes,panel_led_emit_fn emit){
+    unsigned dim=panel_led_rows(col,0x3fffu)|kb_col_leds(col,KB_MASK);
+    unsigned bright=panel_led_rows(col,active)|kb_col_leds(col,notes);
     if(!dim)return;
     if(dim_us>PANEL_LED_SLICE_US)dim_us=PANEL_LED_SLICE_US;
     if(dim_us)emit(dim,dim_us);

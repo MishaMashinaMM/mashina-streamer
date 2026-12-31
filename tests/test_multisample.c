@@ -281,6 +281,24 @@ int main(void){
     pv_event_mask(&player,PV_EVENT(PV_OFF,0,36),6u);assert(pv_active(&player)==1&&pv_track_active(&player,0)==1);
     pv_event_mask(&player,PV_EVENT(PV_ON,0,42),6u);assert(pv_track_active(&player,0)==2);
     pv_stop(&player);assert(!pv_service(&player));pool_check();
+    /* Local keyboard targets the selected lane, not its shared MIDI channel.
+       Original-note release obeys per-mode gate; same pitched TRS voices
+       remain independent even when both sources overlap. */
+    before=reads;
+    pv_event_mask(&player,PV_EVENT(PV_LOCAL_ON,0,36),6u);
+    assert(reads==before&&pv_track_active(&player,0)==1&&!pv_track_active(&player,1)&&!pv_track_active(&player,2));
+    pv_event_mask(&player,PV_EVENT(PV_LOCAL_OFF,0,36),6u);assert(pv_active(&player)==1); /* MAP one-shot */
+    pv_event_mask(&player,PV_EVENT(PV_LOCAL_ON,1,60),6u);
+    pv_event_mask(&player,PV_EVENT(PV_LOCAL_ON,2,36),6u);
+    assert(pv_active(&player)==3&&pv_track_active(&player,1)==1&&pv_track_active(&player,2)==1);
+    pv_event_mask(&player,PV_EVENT(PV_ON,0,36),6u);assert(pv_active(&player)==6);
+    pv_event_mask(&player,PV_EVENT(PV_LOCAL_OFF,2,36),6u);
+    assert(pv_track_active(&player,2)==1&&pv_active(&player)==5);
+    pv_event_mask(&player,PV_EVENT(PV_OFF,0,36),6u);assert(pv_active(&player)==3);
+    pv_event_mask(&player,PV_EVENT(PV_LOCAL_OFF,1,60),6u);assert(pv_active(&player)==2);
+    pv_event_mask(&player,PV_EVENT(PV_PANIC,0,0),6u);assert(pv_active(&player)==1); /* external only */
+    pv_stop(&player);assert(!pv_service(&player));pool_check();
+    puts("Selected-track keyboard: MAP/CLASSIC/MULTI, one-shot/gate, simultaneous TRS isolation PASS");
     /* Pad controller bytes -> running-status MIDI parser -> independent
        track channel routing -> prepared source -> actual stereo bus. */
     t[0].channel=9;t[1].channel=0;t[2].channel=9;

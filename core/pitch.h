@@ -22,6 +22,9 @@
 #define PV_ON 1u
 #define PV_OFF 2u
 #define PV_PANIC 3u
+/* Local keyboard addresses a track rather than a MIDI channel. */
+#define PV_LOCAL_ON 4u
+#define PV_LOCAL_OFF 5u
 #define PV_EVENT(type,ch,note) (((type)<<11)|((ch)<<7)|(note))
 #define PV_MULTI_STREAM_PAGES 32u
 #define PV_MULTI_LIMIT ((PV_PAGES-PV_MULTI_STREAM_PAGES)*PV_PAGE)
@@ -54,7 +57,7 @@ typedef struct {
     uint32_t offset,released;
     volatile uint32_t produced,consumed,epoch,generation,active,pos;
     uint32_t frac,step,age,delay;
-    volatile unsigned track,note;
+    volatile unsigned track,note; /* note identity: bit 7 = local keyboard */
 } pv_voice;
 typedef struct {
     int32_t low[2];

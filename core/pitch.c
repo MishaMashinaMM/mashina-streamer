@@ -184,7 +184,8 @@ uint32_t pv_track_rate(const pv_player *p,unsigned t){
     if(t>=PV_TRACKS||!(p->mask&(1u<<t)))return 0;
     return p->track[t].rate;
 }
-static void note_on(pv_player *p,unsigned t,unsigned note){
+static void note_on(pv_player *p,unsigned t,unsigned note,unsigned local){
+    unsigned identity=note|(local?128u:0u);
     pv_track *tr=&p->track[t];const pv_sample *s;
     int diff=0;
     if(tr->instrument){
@@ -210,7 +211,7 @@ static void note_on(pv_player *p,unsigned t,unsigned note){
     for(unsigned i=0;i<p->capacity;i++){
         pv_voice *a=&p->voice[i];
         if(a->active){
-            if(a->track==t&&a->note==note){pick=i;break;}
+            if(a->track==t&&a->note==identity){pick=i;break;}
             uint32_t age=p->age-a->age;
             if(old==p->capacity||age>oldest){old=i;oldest=age;}
         }else if(idle==p->capacity)idle=i;
@@ -221,7 +222,7 @@ static void note_on(pv_player *p,unsigned t,unsigned note){
         else return;
     }
     pv_voice *a=&p->voice[pick];
-    stop(a);a->track=t;a->note=note;a->source=s;a->pos=0;a->frac=0;
+    stop(a);a->track=t;a->note=identity;a->source=s;a->pos=0;a->frac=0;
     a->step=(ratios[diff+24]<<up)>>(down+(s->rate==11025?2u:s->rate==22050?1u:0u));
     a->delay=((uint32_t)tr->delay_ms*44100u+500u)/1000u;
     /* Dense banks may have insufficient attack time for a full USB read.
@@ -233,11 +234,17 @@ static void note_on(pv_player *p,unsigned t,unsigned note){
 }
 void pv_event_mask(pv_player *p,unsigned e,unsigned gate_mask){
     unsigned type=e>>11,ch=(e>>7)&15u,note=e&127u;
-    if(type==PV_ON){for(unsigned t=0;t<PV_TRACKS;t++)if((p->mask&(1u<<t))&&p->track[t].channel==ch)note_on(p,t,note);}
-    else if(type==PV_PANIC||type==PV_OFF){
+    if(type==PV_ON){for(unsigned t=0;t<PV_TRACKS;t++)if((p->mask&(1u<<t))&&p->track[t].channel==ch)note_on(p,t,note,0);}
+    else if(type==PV_LOCAL_ON){if(ch<PV_TRACKS&&(p->mask&(1u<<ch)))note_on(p,ch,note,1);}
+    else if(type==PV_LOCAL_OFF){
+        if(ch<PV_TRACKS&&(gate_mask&(1u<<ch)))for(unsigned i=0;i<p->capacity;i++){
+            pv_voice *a=&p->voice[i];
+            if(a->active&&a->track==ch&&a->note==(note|128u))stop(a);
+        }
+    }else if(type==PV_PANIC||type==PV_OFF){
         for(unsigned i=0;i<p->capacity;i++){
             pv_voice *a=&p->voice[i];
-            if(a->active&&p->track[a->track].channel==ch&&(type==PV_PANIC||((gate_mask&(1u<<a->track))&&a->note==note)))stop(a);
+            if(a->active&&a->note<128u&&p->track[a->track].channel==ch&&(type==PV_PANIC||((gate_mask&(1u<<a->track))&&a->note==note)))stop(a);
         }
     }
 }

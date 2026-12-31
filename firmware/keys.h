@@ -23,7 +23,7 @@
 static volatile unsigned led_dim_us=3;
 static void pa_level(unsigned pin,int high){if(high)PA(0)|=1u<<pin;else PA(0)&=~(1u<<pin);}
 static void key_init(void){
-    const uint32_t outs=(1u<<1)|(1u<<3)|(1u<<4)|(1u<<9)|(1u<<10),in=(1u<<0)|(1u<<5)|(1u<<6)|(1u<<8);
+    const uint32_t outs=(1u<<1)|(1u<<3)|(1u<<4)|(1u<<9)|(1u<<10),in=(1u<<0)|(1u<<5)|(1u<<6)|(1u<<7)|(1u<<8);
     PA(0)&=~outs;PA(8)&=~outs;PA(8)|=in;PA(12)|=in;PA(16)|=in;PA(20)&=~in;
     PH(0)&=~((1u<<6)|(1u<<9));PH(8)&=~((1u<<6)|(1u<<9));
     /* Verified MASHINA LED output configuration, never change input rows. */
@@ -50,19 +50,19 @@ static void led_slice(unsigned rows,unsigned us){
     FM1_ICFG(FM1_IRQ_ALNK0)=saved;
     __asm__ volatile("csync" ::: "memory");
 }
-static void led_pulse(unsigned col,unsigned active){
-    panel_led_emit(col,active,led_dim_us,led_slice);
+static void led_pulse(unsigned col,unsigned active,uint32_t notes){
+    panel_led_emit(col,active,led_dim_us,notes,led_slice);
 }
-static unsigned keys_scan(unsigned *enc,unsigned k[6],unsigned scan_knobs,unsigned active){
+static unsigned keys_scan(unsigned *enc,unsigned k[6],unsigned scan_knobs,unsigned active,uint32_t active_notes,uint32_t *raw_notes){
     unsigned a[11]={0},b[2]={0};
     /* Three shared PLAY/SELECT/PRESETS columns, followed by the full panel scan. */
-    shift(0xf7feu);fm1_delay_us(10);a[0]=~PA(4);b[0]=~PB(4);led_pulse(0,active);
-    shift(0xeffdu);fm1_delay_us(10);a[1]=~PA(4);b[1]=~PB(4);led_pulse(1,active);
-    shift(0xfbffu);fm1_delay_us(10);a[10]=~PA(4);led_pulse(10,active);
+    shift(0xf7feu);fm1_delay_us(10);a[0]=~PA(4);b[0]=~PB(4);led_pulse(0,active,active_notes);
+    shift(0xeffdu);fm1_delay_us(10);a[1]=~PA(4);b[1]=~PB(4);led_pulse(1,active,active_notes);
+    shift(0xfbffu);fm1_delay_us(10);a[10]=~PA(4);led_pulse(10,active,active_notes);
     *enc=((a[0]&1u)<<1)|(a[1]&1u);
     unsigned keys=(a[10]&(1u<<6)?KEY_PLAY:0)|(a[0]&(1u<<8)?KEY_PREV:0)|(a[1]&(1u<<8)?KEY_NEXT:0);
     if(scan_knobs){
-        for(unsigned c=2;c<=9;c++){shift((uint16_t)(0xffffu^(1u<<c)));fm1_delay_us(10);a[c]=~PA(4);led_pulse(c,active);}
+        for(unsigned c=2;c<=9;c++){shift((uint16_t)(0xffffu^(1u<<c)));fm1_delay_us(10);a[c]=~PA(4);led_pulse(c,active,active_notes);}
         /* K1 PA5 cols 8/9; K2 PA0 8/9; K3 PA0 6/7; K4 PA0 4/5; PRESETS PB7 0/1. */
         k[0]=((a[8]>>4)&2u)|((a[9]>>5)&1u);k[1]=((a[8]&1u)<<1)|(a[9]&1u);
         k[2]=((a[6]&1u)<<1)|(a[7]&1u);k[3]=((a[4]&1u)<<1)|(a[5]&1u);
@@ -79,8 +79,10 @@ static unsigned keys_scan(unsigned *enc,unsigned k[6],unsigned scan_knobs,unsign
         if(a[7]&(1u<<6))keys|=KEY_REC;
     }else{
         /* Light-only columns: no input settle/read or encoder work while armed.
-           Blank between every latch; note LEDs remain off. */
-        for(unsigned c=2;c<=9;c++){shift((uint16_t)(0xffffu^(1u<<c)));led_pulse(c,active);}
+           Blank between every latch; shared bounded LED rows. */
+        for(unsigned c=2;c<=9;c++){shift((uint16_t)(0xffffu^(1u<<c)));led_pulse(c,active,active_notes);}
     }
+    *raw_notes=0;
+    if(scan_knobs)for(unsigned c=0;c<11;c++)*raw_notes|=kb_col_keys(c,a[c]);
     led_lines(0);shift(0xffffu);return keys;
 }
