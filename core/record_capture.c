@@ -34,7 +34,7 @@ static int16_t sample(const uint8_t *p,unsigned bytes){
 }
 int sr_capture_init_pcm(sr_capture *s,uint32_t in,unsigned channels,unsigned bytes,uint32_t rate,unsigned gain,uint32_t limit){
     if(!s||!in||in>48000||(channels!=1&&channels!=2)||(bytes!=2&&bytes!=3)||
-       (rate!=11025&&rate!=22050&&rate!=44100)||gain>200||!limit||(limit&1u))return -1;
+       (rate!=11025&&rate!=22050&&rate!=44100)||gain>200||!limit||limit>MF_RECORD_MAX_PCM||(limit&1u))return -1;
     if(in!=44100&&in!=48000&&in!=22050&&in!=11025&&in!=32000&&in!=16000)return -1;
     s->in_rate=in;s->out_rate=rate;s->phase=s->accepted=s->read=s->write=s->used=s->peak=s->packets=0;
     s->channels=channels;s->bytes=bytes;s->gain=gain;s->pos=s->failed=s->full=0;s->limit=limit;
@@ -177,7 +177,8 @@ int sr_capture_drain(sr_capture *s,unsigned final){
     if(!s->used||(!final&&s->used<bytes))return 0;
     unsigned n=s->used;if(n>bytes)n=bytes;
     if(n>SR_RING_BYTES-s->read)n=SR_RING_BYTES-s->read;
-    if(mf_record_append(&s->file,s->ring+s->read,n)){sr_capture_fail(s,SR_FAIL_WRITE);return -1;}
+    int rc=mf_record_append(&s->file,s->ring+s->read,n);
+    if(rc){if(rc==-2)s->failed=SR_FAIL_STORAGE_FULL;else sr_capture_fail(s,SR_FAIL_WRITE);return -1;}
     s->read+=n;if(s->read==SR_RING_BYTES)s->read=0;s->used-=n;return 1;
 }
 
@@ -187,6 +188,8 @@ const char *sr_capture_failure(unsigned reason){
     case SR_FAIL_CADENCE:return "MIC PACKET RATE - NO WAV";
     case SR_FAIL_RING:return "RECORD BUFFER FULL - NO WAV";
     case SR_FAIL_WRITE:return "RECORD WRITE FAILED";
+    case SR_FAIL_STORAGE_FULL:return "USB FULL/FRAG - DISCARDED";
+    case SR_FAIL_FILE_LIMIT:return "FAT32 LIMIT - DISCARDED";
     case SR_FAIL_ALT:return "MIC ALT FAILED - NO WAV";
     case SR_FAIL_SET_RATE:return "MIC SET RATE - NO WAV";
     case SR_FAIL_GET_RATE:return "MIC GET RATE - NO WAV";

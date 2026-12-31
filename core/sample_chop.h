@@ -17,5 +17,6 @@ int sc_equal(sc_chop *c,unsigned count);
 /* Exact sequential peak detection over 5 ms windows. Silence onset requires
    quiet >=40 ms; transient onset requires rising 2x envelope, spaced >=40 ms.
    Threshold is linear PCM magnitude; preserve original audio and boundaries. */
+int sc_detect_gap(sc_chop *,const se_edit *,mw_read_at_fn,void *,unsigned,unsigned,unsigned);
 int sc_detect(sc_chop *c,const se_edit *edit,mw_read_at_fn read,void *ctx,unsigned mode,unsigned threshold);
 #endif

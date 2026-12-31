@@ -447,6 +447,72 @@ int mf_record_open(mf_volume *v,mf_record *r,uint32_t parent,const char *name,ui
     int rc=record_reserve(v,r,max_pcm);if(rc)return rc;
     r->parent=parent;r->rate=rate;memcpy(r->name,name,name_len+1u);return 0;
 }
+/* Grow in bounded, batch-aligned extents. Search begins after the last
+   allocation; never reserve allocated clusters or modify other chains. */
+static int record_grow(mf_record *r,uint32_t need){
+    mf_volume *v=r->v;
+    if(r->run_count==r->run_cap)return -2;
+    uint32_t unit=v->spc>=MF_RECORD_BATCH_SECTORS?1u:MF_RECORD_BATCH_SECTORS/v->spc;
+    uint32_t goal=(2u*1024u*1024u)/(v->spc*512u);
+    if(goal<unit)goal=unit;
+    uint32_t run=0,first=0,c=v->alloc_hint;
+    for(uint32_t i=0;i<v->max_cluster-1u;i++){
+        if(sector(v,v->fat_lba+c/128u,1))return write_bad(v);
+        if(!(le32(v->fat+4u*(c%128u))&0x0fffffffu)){
+            if(!run)first=c;
+            run++;
+            if(run>=goal)break;
+        }else{
+            if(run>=unit)break;
+            run=0;
+        }
+        if(c==v->max_cluster){if(run>=unit)break;run=0;c=2;}else c++;
+    }
+    run-=run%unit;
+    if(!run)return -2;
+    if(record_extent(v,first,run,1))return -1;
+    if(r->tail&&fat_set(v,r->tail,first))return -1;
+    if(!r->first)r->first=first;
+    r->runs[r->run_count++]=(mf_record_run){first,run};
+    r->tail=first+run-1u;r->reserved+=run;
+    v->alloc_hint=r->tail==v->max_cluster?2:r->tail+1u;
+    if(flush(v))return -1;
+    return r->reserved>=need?0:1;
+}
+int mf_record_open_stream(mf_volume *v,mf_record *r,uint32_t parent,const char *name,uint32_t rate,mf_record_run *runs,unsigned cap){
+    if(!v||!r||!name||!runs||!cap||!v->writing||v->write_failed||!cluster_ok(v,parent)||!legal_name(name)||
+       (rate!=11025&&rate!=22050&&rate!=44100)||!record_unique(v,parent,name))return -1;
+    unsigned len=0;while(name[len])len++;if(len>=sizeof r->name)return -1;
+    /* Ensure directory terminator and worst-case LFN slots before capture,
+       so final publication never needs to allocate when the volume is full. */
+    dir_pos p={parent,0};uint8_t e[32];
+    for(uint32_t i=0;;i++){
+        if(slot_read(v,p,e))return write_bad(v);
+        if(!e[0])break;
+        if(i/(16u*v->spc)>=v->max_cluster||pos_next(v,&p,0)!=1)return write_bad(v);
+    }
+    /* A newly extended directory may be needed. Check free space explicitly
+       before pos_next's allocating path. */
+    for(unsigned i=0;i<3;i++){
+        if(p.i+1u==16u*v->spc){
+            uint32_t n;int rc=next(v,p.c,&n);
+            if(rc<0)return write_bad(v);
+            if(!rc){if(allocate(v,&n))return v->write_failed?-1:-2;
+                if(zero_cluster(v,n)||fat_set(v,p.c,n))return -1;}
+            p.c=n;p.i=0;
+        }else p.i++;
+    }
+    memset(r,0,sizeof *r);r->v=v;r->parent=parent;r->rate=rate;r->limit=MF_RECORD_MAX_PCM;r->size=44u;r->streaming=1;r->runs=runs;r->run_cap=cap;
+    memcpy(r->name,name,len+1u);
+    int rc=record_grow(r,1);
+    if(rc){if(!r->first)r->v=0;return rc;}
+    return 0;
+}
+int mf_record_set_stream(mf_record *r,mf_record_write_fn write,mf_record_read_fn readback,mf_verify_progress_fn progress){
+    if(!r||!r->streaming||!r->v||r->size!=44u||r->batch||!write||!readback)return -1;
+    r->batch=write;r->readback=readback;r->verify_progress=progress;r->stream_crc=~0u;
+    return 0;
+}
 int mf_record_open_scratch(mf_volume *v,mf_record *r,uint32_t bytes){
     if(!v||!r||!v->writing||v->write_failed||!bytes||bytes>MF_SCRATCH_MAX_BYTES||bytes%MF_RECORD_BATCH_BYTES)return -1;
     return record_reserve(v,r,bytes-44u);
@@ -464,35 +530,73 @@ int mf_record_set_deferred(mf_record *r,mf_record_write_fn write,mf_record_read_
 }
 /* IEEE CRC32, nibble table keeps code/ROM small and avoids bit-at-a-time
    work in the recording path. Include the entire physical batch. */
-static uint32_t record_crc32(const uint8_t *p){
+static uint32_t record_crc_update(uint32_t crc,const uint8_t *p){
     static const uint32_t table[16]={0,0x1db71064u,0x3b6e20c8u,0x26d930acu,
         0x76dc4190u,0x6b6b51f4u,0x4db26158u,0x5005713cu,
         0xedb88320u,0xf00f9344u,0xd6d6a3e8u,0xcb61b38cu,
         0x9b64c2b0u,0x86d3d2d4u,0xa00ae278u,0xbdbdf21cu};
-    uint32_t crc=~0u;
     for(unsigned i=0;i<MF_RECORD_BATCH_BYTES;i++){
         crc^=p[i];crc=(crc>>4)^table[crc&15u];crc=(crc>>4)^table[crc&15u];
     }
-    return ~crc;
+    return crc;
+}
+static uint32_t record_crc32(const uint8_t *p){return ~record_crc_update(~0u,p);}
+/* Translate only through our exclusive allocation descriptors. No FAT
+   reads in the live batch path, and no following untrusted FAT links. */
+static int record_sector_lba(mf_record *r,uint32_t off,uint32_t *lba){
+    mf_volume *v=r->v;
+    if(off>=r->reserved*v->spc)return write_bad(v);
+    if(!r->streaming){*lba=data_lba(v,r->first)+off;return 0;}
+    uint32_t idx=off/v->spc;
+    if(idx<r->map_base){r->map_index=0;r->map_base=0;}
+    while(r->map_index<r->run_count){
+        mf_record_run *run=&r->runs[r->map_index];
+        if(idx-r->map_base<run->count){*lba=data_lba(v,run->first+idx-r->map_base)+off%v->spc;return 0;}
+        r->map_base+=run->count;r->map_index++;
+    }
+    return write_bad(v);
+}
+/* Confirm the allocated FAT links independently before publishing or
+   releasing. A corrupt chain cannot cause a write to any unrelated file. */
+static int record_validate_runs(mf_record *r){
+    mf_volume *v=r->v;uint32_t sum=0;
+    for(unsigned j=0;j<r->run_count;j++){
+        mf_record_run *run=&r->runs[j];
+        for(uint32_t off=0;off<run->count;){
+            uint32_t c=run->first+off,n=128u-c%128u;if(n>run->count-off)n=run->count-off;
+            uint32_t lba=v->fat_lba+c/128u;uint8_t primary[512];
+            if(sector(v,lba,1))return write_bad(v);
+            memcpy(primary,v->fat,512);
+            if(v->mirrored&&v->copies==2&&(sector(v,v->fat_base+v->fat_sectors+c/128u,1)||memcmp(primary,v->fat,512)))return write_bad(v);
+            for(uint32_t i=0;i<n;i++){
+                uint32_t expected=off+i+1u<run->count?c+i+1u:j+1u<r->run_count?r->runs[j+1u].first:0x0fffffffu;
+                if((le32(primary+4u*((c+i)%128u))&0x0fffffffu)!=expected)return write_bad(v);
+            }
+            off+=n;
+        }
+        sum+=run->count;
+    }
+    return sum==r->reserved?0:write_bad(v);
 }
 static int record_batch_lba(mf_record *r,uint32_t off,uint32_t *lba){
     mf_volume *v=r->v;const unsigned count=MF_RECORD_BATCH_SECTORS;
-    uint32_t base=data_lba(v,r->first),extent=r->reserved*v->spc;
+    uint32_t extent=r->reserved*v->spc,base,last;
     if(!v->writing||v->write_failed||off>=extent||count>extent-off||
-       base<v->data_lba||base>=v->limit||off>=v->limit-base||count>v->limit-base-off)return write_bad(v);
-    *lba=base+off;return 0;
+       record_sector_lba(r,off,&base)||record_sector_lba(r,off+count-1u,&last)||
+       last!=base+count-1u||base<v->data_lba||base>=v->limit||count>v->limit-base)return write_bad(v);
+    *lba=base;return 0;
 }
 static int record_batch_write(mf_record *r,uint32_t off){
     mf_volume *v=r->v;uint32_t lba,crc=0;
     if(record_batch_lba(r,off,&lba))return -1;
     if(r->readback){
-        if(r->checksum_count>=r->checksum_cap||off/MF_RECORD_BATCH_SECTORS!=r->checksum_count||
+        if((!r->streaming&&r->checksum_count>=r->checksum_cap)||off/MF_RECORD_BATCH_SECTORS!=r->checksum_count||
            off%MF_RECORD_BATCH_SECTORS)return write_bad(v);
-        crc=record_crc32(r->sector);
+        crc=r->streaming?record_crc_update(r->stream_crc,r->sector):record_crc32(r->sector);
     }
     v->data_cached=v->fat_cached=MF_NONE;
     if(r->batch(v->ctx,lba,r->sector,MF_RECORD_BATCH_SECTORS))return write_bad(v);
-    if(r->readback)r->checksums[r->checksum_count++]=crc;
+    if(r->readback){if(r->streaming)r->stream_crc=crc;else r->checksums[r->checksum_count]=crc;r->checksum_count++;}
     return 0;
 }
 /* Capture is stopped by the caller before this runs. Verify only complete
@@ -500,7 +604,8 @@ static int record_batch_write(mf_record *r,uint32_t off){
    Preserve the verified first sector for the later WAV header update. */
 static int record_verify(mf_record *r,uint8_t first_sector[512]){
     mf_volume *v=r->v;uint32_t count=r->size/MF_RECORD_BATCH_BYTES;
-    if(count!=r->checksum_count||count>r->checksum_cap)goto fail;
+    if(count!=r->checksum_count||(!r->streaming&&count>r->checksum_cap))goto fail;
+    uint32_t crc=~0u;
     if(r->verify_progress)r->verify_progress(v->ctx,0);
     if(flush(v))goto fail;
     unsigned last=0;
@@ -508,12 +613,14 @@ static int record_verify(mf_record *r,uint8_t first_sector[512]){
         uint32_t lba;
         if(record_batch_lba(r,i*MF_RECORD_BATCH_SECTORS,&lba))goto fail;
         v->data_cached=v->fat_cached=MF_NONE;
-        if(r->readback(v->ctx,lba,r->sector,MF_RECORD_BATCH_SECTORS)||
-           record_crc32(r->sector)!=r->checksums[i])goto fail;
+        if(r->readback(v->ctx,lba,r->sector,MF_RECORD_BATCH_SECTORS))goto fail;
+        if(r->streaming)crc=record_crc_update(crc,r->sector);
+        else if(record_crc32(r->sector)!=r->checksums[i])goto fail;
         if(!i&&first_sector)memcpy(first_sector,r->sector,512);
         unsigned pc=(i+1u)*100u/count;
         if(pc!=last){last=pc;if(r->verify_progress)r->verify_progress(v->ctx,pc);}
     }
+    if(r->streaming&&crc!=r->stream_crc)goto fail;
     if(!count&&r->verify_progress)r->verify_progress(v->ctx,100);
     return 0;
 fail:
@@ -522,6 +629,11 @@ fail:
 int mf_record_append(mf_record *r,const uint8_t *pcm,uint32_t n){
     if(!r||!r->v||!r->v->writing||r->v->write_failed||(!r->parent&&!r->readback)||(!pcm&&n)||(n&1u)||n>r->limit-(r->size-44u))return -1;
     uint32_t bytes=r->batch?MF_RECORD_BATCH_BYTES:512u;
+    if(r->streaming){
+        if(!r->batch||!r->readback)return -1;
+        uint32_t size=r->size+n,cs=r->v->spc*512u,need=size/cs+!!(size%cs);
+        while(need>r->reserved){int rc=record_grow(r,need);if(rc<0)return rc;}
+    }
     while(n){
         uint32_t at=r->size%bytes,k=bytes-at;if(k>n)k=n;
         memcpy(r->sector+at,pcm,k);r->size+=k;pcm+=k;n-=k;
@@ -532,11 +644,30 @@ int mf_record_append(mf_record *r,const uint8_t *pcm,uint32_t n){
     }
     return 0;
 }
+/* Release or truncate our known reservations after verifying every link.
+   Only recorded extents can ever be modified, even on malformed FAT media. */
+static int record_trim_runs(mf_record *r,uint32_t keep){
+    mf_volume *v=r->v;
+    if(keep>r->reserved||record_validate_runs(r))return -1;
+    for(unsigned i=0;i<r->run_count;i++){
+        mf_record_run run=r->runs[i];
+        uint32_t retained=keep<run.count?keep:run.count;keep-=retained;
+        if(retained==run.count){
+            if(!keep&&i+1u<r->run_count&&fat_set(v,run.first+retained-1u,0x0fffffffu))return -1;
+            continue;
+        }
+        if(i+1u<r->run_count&&fat_set(v,run.first+run.count-1u,0x0fffffffu))return -1;
+        if(retained&&fat_set(v,run.first+retained-1u,0x0fffffffu))return -1;
+        if(record_extent(v,run.first+retained,run.count-retained,0))return -1;
+    }
+    v->alloc_hint=2;return 0;
+}
 static int record_release(mf_record *r){
     if(!r||!r->v)return -1;
-    mf_volume *v=r->v;r->v=0;
+    mf_volume *v=r->v;
     if(v->write_failed||!v->writing)return -1;
-    return record_extent(v,r->first,r->reserved,0)||flush(v)?-1:0;
+    int rc=r->streaming?record_trim_runs(r,0):record_extent(v,r->first,r->reserved,0);r->v=0;
+    return rc||flush(v)?-1:0;
 }
 int mf_record_abort(mf_record *r){
     if(!r||!r->v)return -1;
@@ -558,14 +689,16 @@ int mf_record_finish_length(mf_record *r,mf_entry *out,uint32_t keep_pcm){
     if(!r||!r->v||!out||!r->parent)return -1;
     mf_volume *v=r->v;
     if(!v->writing||v->write_failed||r->size<=44u||!keep_pcm||(keep_pcm&1u)||keep_pcm>r->size-44u||!record_unique(v,r->parent,r->name))return -1;
+    if(r->streaming&&record_validate_runs(r))return -1;
     uint32_t bytes=r->batch?MF_RECORD_BATCH_BYTES:512u;
     uint32_t lba=data_lba(v,r->first),at=r->size%bytes;
     if(at){
         uint32_t padded=(at+511u)&~511u,start=(r->size-at)/512u;
         memset(r->sector+at,0,padded-at);
         if(r->size<512u)recording_header(r->sector,keep_pcm+44u,r->rate);
-        for(uint32_t i=0;i<padded;i+=512u)
-            if(write_block(v,lba+start+i/512u,r->sector+i))return -1;
+        for(uint32_t i=0;i<padded;i+=512u){
+            uint32_t tail_lba;if(record_sector_lba(r,start+i/512u,&tail_lba)||write_block(v,tail_lba,r->sector+i))return -1;
+        }
     }
     uint8_t first_sector[512];
     if(r->readback){
@@ -586,7 +719,7 @@ int mf_record_finish_length(mf_record *r,mf_entry *out,uint32_t keep_pcm){
     r->size=keep_pcm+44u;
     uint32_t cs=v->spc*512u,used=r->size/cs+!!(r->size%cs);
     if(used<r->reserved){
-        if(fat_set(v,r->first+used-1u,0x0fffffffu)||
+        if(r->streaming){if(record_trim_runs(r,used))return -1;}else if(fat_set(v,r->first+used-1u,0x0fffffffu)||
            record_extent(v,r->first+used,r->reserved-used,0))return -1;
         r->reserved=used;
     }

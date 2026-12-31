@@ -32,11 +32,11 @@ int sc_equal(sc_chop *c,unsigned count){
     c->count=count;for(unsigned i=0;i<=count;i++)c->edge[i]=a+n/count*i+(n%count)*i/count;
     return 0;
 }
-int sc_detect(sc_chop *c,const se_edit *e,mw_read_at_fn read,void *ctx,unsigned mode,unsigned threshold){
+int sc_detect_gap(sc_chop *c,const se_edit *e,mw_read_at_fn read,void *ctx,unsigned mode,unsigned threshold,unsigned ms){
     if(!c||!e||!e->valid||!read||e->start>=e->end||e->end>e->samples||
-       (mode!=SC_SILENCE&&mode!=SC_TRANSIENT)||!threshold||threshold>32768u)return -1;
+       (mode!=SC_SILENCE&&mode!=SC_TRANSIENT)||!threshold||threshold>32768u||ms<5||ms>2000)return -1;
     sc_chop result;sc_reset(&result,e->start,e->end);
-    uint8_t buf[512];uint32_t window=e->rate/200u,min_gap=e->rate/25u;
+    uint8_t buf[512];uint32_t window=e->rate/200u,min_gap=e->rate*ms/1000u;
     if(!window||window>256||!min_gap)return -1;
     uint32_t quiet=min_gap,last=e->start,env=0;unsigned heard=0;
     for(uint32_t at=e->start;at<e->end;){
@@ -62,3 +62,5 @@ int sc_detect(sc_chop *c,const se_edit *e,mw_read_at_fn read,void *ctx,unsigned 
     if(!heard)return 0;
     *c=result;return 1;
 }
+
+int sc_detect(sc_chop *c,const se_edit *e,mw_read_at_fn read,void *ctx,unsigned mode,unsigned threshold){return sc_detect_gap(c,e,read,ctx,mode,threshold,40);}

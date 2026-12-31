@@ -106,8 +106,8 @@ static stream_master master;
 static uint32_t master_at;
 static volatile int32_t knob_steps[7];
 static unsigned dirty=1,pending_stop,play_events,button_events;
-static unsigned record_active,record_rate=2,record_gain=100,record_seconds,record_max,record_meter,record_meter_init;
-static unsigned record_page,record_threshold,record_auto,record_pre,record_trim,record_silence=5,record_duration=120,record_waiting;
+static unsigned record_active,record_rate=2,record_gain=100,record_seconds,record_meter,record_meter_init;
+static unsigned record_page,record_threshold,record_auto,record_pre,record_trim,record_silence=5,record_waiting,record_multi,record_bank=1,record_note=36,record_step=1,record_last_bank;
 static mf_entry record_last;
 static uint32_t record_last_folder,record_at;
 static const char *record_status="READY";
@@ -126,7 +126,7 @@ static uint32_t scan_at,screen_at,media_at;
 static unsigned save_op,save_char,save_confirm,save_done;
 static unsigned edit_page,edit_confirm,edit_saved_valid;
 static sc_chop chop;
-static unsigned chop_method,chop_equal_index=1,chop_threshold=8,chop_marker,chop_slice,chop_base=36,chop_target;
+static unsigned chop_method,chop_equal_index=1,chop_threshold=8,chop_marker,chop_slice,chop_base=36,chop_target,chop_multi,chop_gap=40;
 static uint32_t chop_cursor;
 static volatile unsigned lazy_armed,lazy_wr;
 static unsigned lazy_rd;
@@ -324,11 +324,15 @@ static int read_sector(void *ctx,uint32_t lba,uint8_t *dst){
 }
 static int write_sector(void *ctx,uint32_t lba,uint8_t *src){(void)ctx;return us_write(lba,src)||sie_fault?-1:0;}
 static int sync_usb(void *ctx){(void)ctx;return us_sync()||sie_fault?-1:0;}
+static int wifi_load_identity(void){
+    return mounted?sr_wifi_identity(&vol,catalog.root,wifi_random,write_sector,sync_usb,wifi_mac,wifi_pass):-1;
+}
 static void reset_tracks(void){
     memset(tracks,0,sizeof tracks);
     for(unsigned i=0;i<PV_TRACKS;i++){tracks[i].root=60;tracks[i].note=36;tracks[i].enabled=1;tracks[i].gate=1;fx_defaults(&tracks[i].fx);}
 }
 static void disconnect(const char *why){
+    wifi_stop();wifi_identity_ready=0;
     close_gate();playing=buffering=pending_stop=mounted=preview=auto_pending=prepared_mask=0;player.mask=0;
     perf_ready=perf_live=perf_write_ready=perf_write_confirm=0;perf_write_status="READY";perf_live_stats=(up_stats){0};perf_live_result=(up_result){0};
     record_last=(mf_entry){0};record_last_folder=0;
@@ -451,13 +455,15 @@ static int open_category(unsigned c){
 static int record_select_last(void){
     if(!mounted||!record_last.cluster)return 0;
     unsigned paused=suspend_performance();mf_entry folder,file;
-    int rc=mf_find_dir(&vol,catalog.category[ST_SAMPLES],"RECORDINGS",&folder);
+    char bank[8];sr_bank_name(bank,record_last_bank);
+    unsigned cat=record_last_bank?ST_INSTRUMENTS:ST_SAMPLES;
+    int rc=mf_find_dir(&vol,catalog.category[cat],record_last_bank?bank:"RECORDINGS",&folder);
     if(rc==1&&folder.cluster==record_last_folder){
         rc=mf_find_file(&vol,folder.cluster,record_last.name,&file);
         if(rc==1&&(file.cluster!=record_last.cluster||file.size!=record_last.size))rc=0;
     }else if(rc==1)rc=0;
     if(rc==1){
-        if(open_category(ST_SAMPLES))rc=-1;
+        if(open_category(cat))rc=-1;
         else if((rc=st_list_find(&vol,&folders,folder.cluster,0))==1){
             if(open_files())rc=-1;
             else rc=st_list_find(&vol,&files,file.cluster,file.size);
@@ -591,7 +597,7 @@ static int chop_generate(void){
         const mf_entry *entry=st_selected(&files);mf_file f;
         unsigned paused=suspend_performance();buffering=1;
         edit_status="DETECTING SLICES";probe_status(edit_status);
-        int rc=!entry||mf_open(&vol,&f,entry)?-1:sc_detect(&chop,&editor,mf_read_at,&f,chop_method,sr_level(chop_threshold));
+        int rc=!entry||mf_open(&vol,&f,entry)?-1:sc_detect_gap(&chop,&editor,mf_read_at,&f,chop_method,sr_level(chop_threshold),chop_gap);
         buffering=0;
         if(rc<0&&(vol.errors||sie_fault))return -1;
         edit_status=rc<0?"DETECTION FAILED":rc==0?"NO SOUND DETECTED":chop.count==SC_MAX?"SLICE LIMIT 32":"DETECTED SLICES READY";
@@ -601,11 +607,12 @@ static int chop_generate(void){
     chop_bounds();return 0;
 }
 static void record_wifi_ready(void){
+    if(!mounted){record_status="CONNECT USB STICK";dirty=1;return;}
     request_prepare();auto_pending=0;buffering=1;
     record_status="STARTING WIFI";ui_draw();
     int rc=wifi_start();
     request_prepare();
-    record_status=rc?"WIFI UNAVAILABLE":!mounted?"CONNECT USB STICK":"WIFI READY";
+    record_status=rc?(vol.write_failed?"USB ERROR - CHECK STICK":wifi_fault?"WIFI UNAVAILABLE":"WIFI.KEY ERROR - CHECK USB"):"WIFI READY";
     dirty=1;
 }
 static int enter_screen(unsigned s){
@@ -616,7 +623,7 @@ static int enter_screen(unsigned s){
     if(preview)request_prepare();
     unsigned from_rec=0;
     if(old_screen==REC&&record_last.cluster&&(s==EDIT||s==ENV)){
-        if(s==ENV&&tracks[active_slot].mode==ST_MULTI){record_status="SELECT MAP/CLASSIC TRACK";dirty=1;return 0;}
+        if(s==ENV&&tracks[active_slot].mode==ST_MULTI&&!record_last_bank){record_status="SELECT MAP/CLASSIC TRACK";dirty=1;return 0;}
         int rc=record_select_last();if(rc<0)return -1;from_rec=rc==1;
     }
     if(old_screen==REC&&s!=REC)wifi_stop();
@@ -625,7 +632,7 @@ static int enter_screen(unsigned s){
     panel_page_led=LED_BIT(s==HOME?LED_HOME:s==SEL?LED_SEL:s==ENV?LED_ENV:s==GLO?LED_GLO:s==FX?LED_FX:s==LFO?LED_LFO:s==REC?LED_REC:s==EDIT?LED_EDIT:LED_SAVE);dirty=1;
     if(s==EDIT){
         edit_page=edit_confirm=edit_saved_valid=0;se_defaults(&edit_params);
-        chop_method=SC_MANUAL;chop_target=0;sc_reset(&chop,0,0);lazy_rd=lazy_wr=0;
+        chop_method=SC_MANUAL;chop_target=chop_multi=0;sc_reset(&chop,0,0);lazy_rd=lazy_wr=0;
         edit_status="READY";editor.plot_dirty=1;
         if(old_screen!=SEL&&old_screen!=ENV&&!from_rec){status=edit_status="SELECT WAV IN SEL";return 0;}
         int rc=edit_open();if(!editor.valid)edit_status=status;else chop_reset();return rc;
@@ -634,7 +641,7 @@ static int enter_screen(unsigned s){
     if(s==LFO||s==HOME||s==FX||(s==GLO&&rec_wait==2&&!mounted))return 0;
     if(!mounted)mount_usb();
     if(s==REC){
-        record_seconds=record_max=record_meter=0;memset(&record_diag,0,sizeof record_diag);
+        record_seconds=record_meter=0;memset(&record_diag,0,sizeof record_diag);
         record_status=!mounted?"CONNECT USB STICK":!us_devices.audio.ep?"CONNECT USB AUDIO":"READY";
         if(mounted&&(record_source||us_devices.audio.ep)){
             unsigned paused=suspend_performance();mf_entry e;
@@ -899,7 +906,8 @@ static int knob_service(void){
                 if(k[6]>0){if(chop_generate())return -1;}
             }else if(chop_method==SC_EQUAL)chop_equal_index=clamped(chop_equal_index,k[1],3);
             else if(chop_method==SC_SILENCE||chop_method==SC_TRANSIENT)chop_threshold=clamped(chop_threshold-1,k[1],SR_LEVEL_STEPS-1)+1;
-            if(k[2])se_zoom(&editor,k[2]);
+            if(chop_method==SC_SILENCE||chop_method==SC_TRANSIENT)chop_gap=5u*(clamped(chop_gap/5u-1u,k[2],399)+1u);
+            else if(k[2])se_zoom(&editor,k[2]);
             if(k[3])se_scroll(&editor,k[3]);
             if(k[1]||k[2]||k[3]||k[4]||k[6]){
                 if(preview)request_prepare();
@@ -909,8 +917,9 @@ static int knob_service(void){
             return 0;
         }
         if(edit_page==3){
-            if(k[0]||k[1]||k[2]){
+            if(k[0]||k[1]||k[2]||k[3]){
                 if(preview)request_prepare();
+                if(k[3]){chop_multi=clamped(chop_multi,k[3],1);chop_target=0;}
                 chop_base=clamped(chop_base,k[0],128u-chop.count);
                 chop_target=clamped(chop_target,k[1],PV_TRACKS);
                 chop_slice=clamped(chop_slice,k[2],chop.count-1);
@@ -941,7 +950,14 @@ static int knob_service(void){
         return 0;
     }
     if(screen==REC){
-        if(k[5]){if(ui_page_turn(&record_page,k[5],3))dirty=1;return 0;}
+        if(k[5]){if(ui_page_turn(&record_page,k[5],4))dirty=1;return 0;}
+        if(record_page==3){
+            record_multi=clamped(record_multi,k[0],1);
+            record_bank=clamped(record_bank-1,k[1],998)+1;
+            record_note=clamped(record_note,k[2],127);
+            record_step=clamped(record_step-1,k[3],11)+1;
+            dirty=1;return 0;
+        }
         if(record_page==2){
             unsigned source=clamped(record_source,k[0],1);
             if(source!=record_source){
@@ -956,7 +972,6 @@ static int knob_service(void){
             record_pre=clamped(record_pre,k[0],25);
             record_trim=clamped(record_trim,k[1],3);
             record_silence=clamped(record_silence-1,k[2],SR_LEVEL_STEPS-1)+1;
-            record_duration=clamped(record_duration-1,k[3],SR_MAX_SECONDS-1)+1;
         }else{
             record_rate=clamped(record_rate,k[0],2);
             record_gain=clamped(record_gain,5*k[1],200);
@@ -1129,9 +1144,10 @@ static void record_end(unsigned want_save){
     if(record_source){sw_disarm(&wifi_ap_state);buffering=1;}else stopped=us_capture_stop();
     if(stopped)sr_capture_fail(r,SR_FAIL_STOP);
     record_seconds=r->accepted/(2u*record_rates[record_rate]);
+    if(r->full&&!r->auto_stopped)sr_capture_fail(r,SR_FAIL_FILE_LIMIT);
     unsigned interrupted=was_active&&!stopped&&!sie_fault&&sr_capture_can_salvage(r);
     if(stopped||sie_fault||vol.write_failed)want_save=0;
-    else if(r->failed)want_save=interrupted;
+    else if(r->failed)want_save=interrupted&&!record_multi;
     uint32_t keep=sr_capture_keep_bytes(r);
     if(want_save&&keep){
         record_status=interrupted?"SAVING VALID AUDIO":"FINALIZING WAV";ui_draw();
@@ -1148,7 +1164,8 @@ static void record_end(unsigned want_save){
         if(sie_fault){vol.write_failed=1;vol.writing=0;}
         else if(mf_write_end(&vol))saved=0;
     }
-    if(saved){record_last=e;record_last_folder=r->file.parent;record_seconds=keep/(2u*record_rates[record_rate]);}
+    if(saved){record_last=e;record_last_folder=r->file.parent;record_last_bank=record_multi?record_bank:0;record_seconds=keep/(2u*record_rates[record_rate]);
+        if(record_multi&&!interrupted&&record_note+record_step<=127u)record_note+=record_step;}
     /* Preserve root cause and input format independently of playback arena. */
     record_diag.packets=r->packets;record_diag.bulk_us=link->bulk_max_us;record_diag.rx=link->last_rx;record_diag.csr=link->last_csr;
     record_diag.stall_us=link->fail_bulk_us;record_diag.stall_offset=link->fail_bulk_offset;record_diag.stall_csr=link->fail_bulk_csr;
@@ -1168,7 +1185,7 @@ static void record_end(unsigned want_save){
         us_rec=0;disconnect("USB ERROR - CHECK STICK ON PC");record_status=record_diag.reason==SR_FAIL_VERIFY?"VERIFY FAILED - CHECK STICK":"USB ERROR - CHECK STICK";
     }else{
         request_prepare();
-        record_status=saved?(interrupted?"INTERRUPTED - WAV SAVED":r->auto_stopped?"SAVED - SILENCE":r->full?"SAVED - TIME LIMIT":"RECORDING SAVED"):
+        record_status=saved?(interrupted?"INTERRUPTED - WAV SAVED":r->auto_stopped?"SAVED - SILENCE":"RECORDING SAVED"):
             r->failed?sr_capture_failure(r->failed):!r->started?"CANCELLED - NO SOUND":!keep?"NO SOUND - NO WAV":"RECORDING NOT SAVED";
     }
     dirty=1;
@@ -1176,6 +1193,7 @@ static void record_end(unsigned want_save){
 static void record_action(void){
     if(record_active){record_end(1);return;}
     if(!mounted){mount_usb();if(!mounted){record_status="CONNECT USB STICK";dirty=1;return;}}
+    if(record_source&&!wifi_ap_state.active&&!wifi_fault){record_wifi_ready();return;}
     if(!record_source&&!us_devices.audio.ep){record_status="CONNECT USB AUDIO VIA HUB";dirty=1;return;}
     if(record_source&&(!wifi_ap_state.active||wifi_fault||!wifi_clients)){record_status=wifi_fault?"WIFI UNAVAILABLE":"CONNECT PHONE TO WIFI";dirty=1;return;}
     if(vol.write_failed||sie_fault){record_status="USB ERROR - CHECK STICK";dirty=1;return;}
@@ -1185,30 +1203,26 @@ static void record_action(void){
     perf_live=0;buffering=1;rec_wait=0;
     us_record_link *link=&arena.recording;memset(link,0,sizeof *link);
     sr_capture *r=&link->pcm;
-    record_seconds=record_meter=record_max=0;memset(&record_diag,0,sizeof record_diag);record_status="RESERVING USB SPACE";ui_draw();
+    record_seconds=record_meter=0;memset(&record_diag,0,sizeof record_diag);record_status="RESERVING USB SPACE";ui_draw();
     uint32_t samples=0,dir=0,rate=record_rates[record_rate];
     int rc=mf_write_begin(&vol,write_sector,sync_usb);
     const char *reserve_error=rc==MF_WRITE_DIRTY?"USB DIRTY - REPAIR ON PC":"USB WRITE INIT FAILED";
-    if(!rc){rc=sr_destination(&vol,catalog.root,&samples,&dir,record_name);reserve_error="RECORD FOLDER / NAME ERROR";}
-    if(samples)catalog.category[ST_SAMPLES]=samples;
     if(!rc){
-        unsigned seconds=record_duration;
-        do{
-            rc=mf_record_open(&vol,&r->file,dir,record_name,rate,seconds*2u*rate);
-            if(rc!=-2)break;
-            seconds/=2;fm1_wdt_feed();
-        }while(seconds>=1);
-        if(!rc)record_max=seconds;
-        else reserve_error=rc==-2?"NO CONTIGUOUS SPACE":"RECORD RESERVE FAILED";
+        if(record_multi){rc=sr_instrument_destination(&vol,catalog.root,&samples,&dir,record_name,record_bank,record_note);reserve_error=rc==-2?"NOTE ALREADY EXISTS":"INSTRUMENT FOLDER ERROR";}
+        else{rc=sr_destination(&vol,catalog.root,&samples,&dir,record_name);reserve_error="RECORD FOLDER / NAME ERROR";}
+    }
+    if(samples)catalog.category[record_multi?ST_INSTRUMENTS:ST_SAMPLES]=samples;
+    if(!rc){
+        rc=mf_record_open_stream(&vol,&r->file,dir,record_name,rate,link->runs,MF_RECORD_RUN_CAP);
+        reserve_error=rc==-2?"USB FULL/FRAG - NO WAV":"RECORD RESERVE FAILED";
     }
     if(!rc){
-        rc=mf_record_set_deferred(&r->file,us_record_blocks,us_record_readback,
-                                  link->checksums,SR_MAX_CHECKSUMS,record_verify_progress);
+        rc=mf_record_set_stream(&r->file,us_record_blocks,us_record_readback,record_verify_progress);
         reserve_error="RECORD VERIFY SETUP ERROR";
     }
     if(!rc){
-        if(record_source){rc=sw_arm(&wifi_ap_state,r,rate,record_gain,record_max*2u*rate,record_threshold,record_pre*10,record_auto*100,record_trim,record_silence);reserve_error="VBAN ARM FAILED";}
-        else {rc=sr_capture_init(r,&us_devices.audio,rate,record_gain,record_max*2u*rate);reserve_error="MIC FORMAT NOT SUPPORTED";
+        if(record_source){rc=sw_arm(&wifi_ap_state,r,rate,record_gain,MF_RECORD_MAX_PCM,record_threshold,record_pre*10,record_auto*100,record_trim,record_silence);reserve_error="VBAN ARM FAILED";}
+        else {rc=sr_capture_init(r,&us_devices.audio,rate,record_gain,MF_RECORD_MAX_PCM);reserve_error="MIC FORMAT NOT SUPPORTED";
             if(!rc)rc=sr_capture_configure(r,record_threshold,record_pre*10,record_auto*100,record_trim,record_silence);}
     }
     if(rc){
@@ -1424,7 +1438,7 @@ static void ui_home(void){
     }
     if(about){
         textline(31,"HOME | ABOUT",BLUE,1);textline(62,"MASHINA STREAMER",WHITE,2);
-        textline(96,"V0.10.0 | USB STREAMING SAMPLER",WHITE,1);
+        textline(96,"V0.11.0 | USB STREAMING SAMPLER",WHITE,1);
         textline(115,"6 TRACKS / PCM16 MONO WAV",WHITE,1);
         textline(145,"SELECT: BACK",BLUE,1);return;
     }
@@ -1480,10 +1494,21 @@ static void record_db(unsigned k,const char *label,unsigned index){
 }
 static void ui_record_screen(void){
     static const char *const rates[]={"11.025K","22.05K","44.1K"};
+    if(record_page==3){
+        textline(31,"REC 4/4 | MULTISAMPLE",BLUE,1);
+        record_cell(0,"K1 DESTINATION",record_multi?"INSTRUMENT":"RECORDINGS");
+        if(record_multi){
+            char bank[8];sr_bank_name(bank,record_bank);record_cell(1,"K2 BANK",bank);
+            record_value(2,"K3 NEXT NOTE",record_note,"");record_value(3,"K4 NOTE STEP",record_step,"");
+        }else{record_cell(1,"K2 BANK","--");record_cell(2,"K3 NEXT NOTE","--");record_cell(3,"K4 NOTE STEP","--");}
+        textline(151,"RECORD EACH NOTE | SAVED: ADVANCE",BLUE,1);
+        textline(164,"EXISTING NOTES NEVER REPLACED",WHITE,1);
+        textline(213,"REC: START | SELECT: PAGE",BLUE,1);return;
+    }
     if(record_page==2){
-        textline(31,"REC 3/3 | SOURCE",BLUE,1);
+        textline(31,"REC 3/4 | SOURCE",BLUE,1);
         record_cell(0,"K1 SOURCE",record_source?"WIFI":"USB");
-        if(record_source&&wifi_initialized){
+        if(record_source&&wifi_identity_ready){
             char label[40]={0};unsigned n=0;
             str_add(label,&n,"SSID: ");str_add(label,&n,wifi_ssid);textline(96,label,WHITE,1);
             n=0;label[0]=0;str_add(label,&n,"PASS: ");str_add(label,&n,wifi_pass);textline(112,label,WHITE,1);
@@ -1491,14 +1516,14 @@ static void ui_record_screen(void){
             textline(146,"VBAN: STREAMER | PCM16",WHITE,1);
             n=0;label[0]=0;str_add(label,&n,"CONNECTED: ");num_add(label,&n,wifi_clients);textline(162,label,GREEN,1);
         }else{
-            textline(96,record_source?"STARTING WIFI":"USB AUDIO VIA HUB",WHITE,1);
+            textline(96,record_source?"WIFI IDENTITY ON USB":"USB AUDIO VIA HUB",WHITE,1);
             textline(112,"",WHITE,1);textline(130,"",WHITE,1);textline(146,"",WHITE,1);textline(162,"",WHITE,1);
         }
         textline(213,"REC: START | SELECT: PAGE",BLUE,1);return;
     }
-    char fmt[40]={0};unsigned f=0;str_add(fmt,&f,record_page?"REC 2/3 | SETTINGS":record_source?"REC 1/3 | WIFI / MONO":"REC 1/3 | USB AUDIO / MONO");
+    char fmt[40]={0};unsigned f=0;str_add(fmt,&f,record_page?"REC 2/4 | SETTINGS":record_source?"REC 1/4 | WIFI / MONO":"REC 1/4 | USB AUDIO / MONO");
     if(record_diag.reason&&record_diag.rate){
-        fmt[0]=0;f=0;str_add(fmt,&f,record_page?"REC 2/3 | ":"REC 1/3 | ");num_add(fmt,&f,record_diag.rate);
+        fmt[0]=0;f=0;str_add(fmt,&f,record_page?"REC 2/4 | ":"REC 1/4 | ");num_add(fmt,&f,record_diag.rate);
         str_add(fmt,&f," ");num_add(fmt,&f,record_diag.channels);str_add(fmt,&f,"CH ");num_add(fmt,&f,record_diag.bits);str_add(fmt,&f,"BIT");
     }
     textline(31,fmt,BLUE,1);
@@ -1507,7 +1532,7 @@ static void ui_record_screen(void){
         if(record_pre)record_value(0,"K1 PRE-REC",record_pre*10," MS");else record_cell(0,"K1 PRE-REC","OFF");
         record_cell(1,"K2 AUTO TRIM",trims[record_trim]);
         record_db(2,"K3 SILENCE",record_silence);
-        record_value(3,"K4 MAX TIME",record_duration," S");
+        record_cell(3,"RECORD LIMIT","USB/FAT32");
     }else{
         record_cell(0,"K1 RATE",rates[record_rate]);record_value(1,"K2 GAIN",record_gain,"%");
         record_db(2,"K3 THRESHOLD",record_threshold);
@@ -1539,7 +1564,7 @@ static void ui_record_screen(void){
     if(record_diag.bulk_us){str_add(s,&n,record_source?"WRITE MAX: ":"BULK MAX: ");num_add(s,&n,record_diag.bulk_us);str_add(s,&n," US");}
     else if(record_diag.buffered&&record_diag.saved)str_add(s,&n,"BUFFERED SAVE");
     textline(175,s,BLUE,1);
-    s[0]=0;n=0;if(record_max){str_add(s,&n,"MAX ");num_add(s,&n,record_max);str_add(s,&n," S");}
+    s[0]=0;n=0;str_add(s,&n,"USB/FAT32");
     text_region(6,186,84,s,BLUE,0,1,0);
     record_time_field();
     s[0]=0;n=0;
@@ -1717,7 +1742,8 @@ static void ui_edit(void){
             }else if(chop_method==SC_EQUAL){num_add(s,&n,counts[chop_equal_index]);ui_edit_cell(1,"K2 SLICES",s);}
             else if(chop_method==SC_LAZY)ui_edit_cell(1,"KEYS","MARK");
             else{str_add(s,&n,"-");num_add(s,&n,63-3*chop_threshold);str_add(s,&n," DB");ui_edit_cell(1,"K2 LEVEL",s);}
-            edit_time(s,editor.span,editor.rate);ui_edit_cell(2,"K3 VIEW WIDTH",s);
+            if(chop_method==SC_SILENCE||chop_method==SC_TRANSIENT){n=0;s[0]=0;num_add(s,&n,chop_gap);str_add(s,&n," MS");ui_edit_cell(2,"K3 MIN GAP",s);}
+            else{edit_time(s,editor.span,editor.rate);ui_edit_cell(2,"K3 VIEW WIDTH",s);}
             edit_time(s,editor.view,editor.rate);ui_edit_cell(3,"K4 SCROLL",s);
             n=0;s[0]=0;num_add(s,&n,chop.count);str_add(s,&n," SLICES | ");
             str_add(s,&n,chop_method==SC_MANUAL?"PRESET: MARK | ALGO: +/-":chop_method==SC_LAZY?"EDIT: RESET | KEYS: MARK":"EDIT: DETECT/GENERATE");
@@ -1725,11 +1751,11 @@ static void ui_edit(void){
             textline(216,chop_method==SC_LAZY?"PLAY: LAZY CHOP | SAVE: EXPORT":"PLAY: SOURCE | EDIT: APPLY | SAVE",WHITE,1);
         }else if(edit_page==3){
             n=0;s[0]=0;num_add(s,&n,chop_base);ui_edit_cell(0,"K1 FIRST NOTE",s);
-            n=0;s[0]=0;if(chop_target){str_add(s,&n,"T");num_add(s,&n,chop_target);str_add(s,&n,tracks[chop_target-1].mode==ST_MAP?" MAP":" NOT MAP");}else str_add(s,&n,"OFF");
+            n=0;s[0]=0;if(chop_target){str_add(s,&n,"T");num_add(s,&n,chop_target);str_add(s,&n,tracks[chop_target-1].mode==(chop_multi?ST_MULTI:ST_MAP)?(chop_multi?" MULTI":" MAP"):" WRONG MODE");}else str_add(s,&n,"OFF");
             ui_edit_cell(1,"K2 ASSIGN",s);
             n=0;s[0]=0;num_add(s,&n,chop_slice+1);str_add(s,&n," / ");num_add(s,&n,chop.count);ui_edit_cell(2,"K3 AUDITION",s);
-            n=0;s[0]=0;num_add(s,&n,chop.count);str_add(s,&n," WAVS");ui_edit_cell(3,"EXPORT",s);
-            textline(207,"SAMPLES/CHOPS | NEW WAVS ONLY",BLUE,1);
+            ui_edit_cell(3,"K4 EXPORT",chop_multi?"INSTRUMENT":"CHOPS");
+            textline(207,chop_multi?"INSTRUMENTS/TAKE | TRIMMED NOTES":"SAMPLES/CHOPS | NEW WAVS ONLY",BLUE,1);
             textline(216,"PLAY: SLICE | SAVE: EXPORT",WHITE,1);
         }else if(edit_page==1){
             n=0;s[0]=0;
@@ -1779,8 +1805,8 @@ static void edit_save_action(void){
         if(!sc_valid(&chop,editor.start,editor.end)||chop_base+chop.count>128u){edit_status="INVALID SLICES";dirty=1;return;}
         if(chop_target){
             st_track *t=&tracks[chop_target-1];
-            if(t->mode!=ST_MAP){edit_status="TARGET MUST BE MAP";dirty=1;return;}
-            if(!st_map_range_free(t,chop_base,chop.count)){edit_status="NOTE RANGE OCCUPIED";dirty=1;return;}
+            if(t->mode!=(chop_multi?ST_MULTI:ST_MAP)){edit_status=chop_multi?"TARGET MUST BE MULTI":"TARGET MUST BE MAP";dirty=1;return;}
+            if(!chop_multi&&!st_map_range_free(t,chop_base,chop.count)){edit_status="NOTE RANGE OCCUPIED";dirty=1;return;}
         }
     }
     if(!edit_confirm){edit_confirm=1;dirty=1;return;}
@@ -1790,13 +1816,15 @@ static void edit_save_action(void){
     status=edit_status=edit_page==3?"EXPORTING SLICES":"SAVING NEW WAV";probe_status(edit_status);
     ui_text_invalidate(EDIT_Y,EDIT_H);
     for(unsigned y=EDIT_Y;y<EDIT_Y+EDIT_H;y+=8){lcd_fill(EDIT_X,y,224,8,0);lcd_sync();}
-    mf_entry result;uint32_t samples=catalog.category[ST_SAMPLES];
+    mf_entry result;uint32_t samples=catalog.category[chop_multi&&edit_page==3?ST_INSTRUMENTS:ST_SAMPLES];
     unsigned completed=0;uint32_t chop_folder=0;int rc;
-    if(edit_page==3)rc=se_save_slices(&vol,catalog.root,&samples,st_selected(&files),&editor,&chop,&arena.edit_work,
+    if(edit_page==3&&chop_multi)rc=se_save_multisamples(&vol,catalog.root,&samples,st_selected(&files),&editor,&chop,&arena.edit_work,
+                       write_sector,sync_usb,edit_progress,0,&chop_folder,arena.edit_work.slices,&completed,chop_base,sr_level(chop_threshold));
+    else if(edit_page==3)rc=se_save_slices(&vol,catalog.root,&samples,st_selected(&files),&editor,&chop,&arena.edit_work,
                        write_sector,sync_usb,edit_progress,0,&chop_folder,arena.edit_work.slices,&completed);
     else rc=se_save_wav(&vol,catalog.root,&samples,st_selected(&files),&editor,&edit_params,&arena.edit_work,
                        write_sector,sync_usb,edit_progress,0,&result);
-    if(samples)catalog.category[ST_SAMPLES]=samples;
+    if(samples)catalog.category[chop_multi&&edit_page==3?ST_INSTRUMENTS:ST_SAMPLES]=samples;
     ui_text_invalidate(EDIT_Y,EDIT_H);editor.plot_dirty=1;buffering=0;
     uint32_t ie=fm1_icfg();fm1_irq_off();
     for(unsigned i=0;i<7;i++)knob_steps[i]=0;
@@ -1806,7 +1834,8 @@ static void edit_save_action(void){
         unsigned n=0;edit_result[0]=0;str_add(edit_result,&n,"SAVED ");num_add(edit_result,&n,completed);str_add(edit_result,&n," WAVS");
         if(!rc&&chop_target){
             st_track *t=&tracks[chop_target-1];
-            if(st_map_assign_batch(t,chop_base,chop_folder,arena.edit_work.slices,completed)){
+            if(chop_multi){t->instrument=chop_folder;str_add(edit_result,&n," + MULTI T");num_add(edit_result,&n,chop_target);}
+            else if(st_map_assign_batch(t,chop_base,chop_folder,arena.edit_work.slices,completed)){
                 str_add(edit_result,&n," + MAP T");num_add(edit_result,&n,chop_target);
             }else str_add(edit_result,&n," - NO MAP");
         }else if(rc)str_add(edit_result,&n," - NO MAP");

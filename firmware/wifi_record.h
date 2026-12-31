@@ -12,7 +12,8 @@ static sw_ap wifi_ap_state __attribute__((section(".pool"),aligned(4)));
 static uint32_t wifi_rx_dma[1024] __attribute__((aligned(4)));
 static uint32_t wifi_tx_dma[392] __attribute__((aligned(4)));
 static uint32_t wifi_bb[377] __attribute__((aligned(4)));
-static unsigned record_source,wifi_initialized,wifi_fault,wifi_clients;
+static unsigned record_source,wifi_initialized,wifi_identity_ready,wifi_fault,wifi_clients;
+static int wifi_load_identity(void);
 static uint8_t wifi_mac[6],wifi_pmk[32];
 static char wifi_ssid[14]="STREAMER-0000",wifi_pass[17];
 static uint32_t wifi_time_tick,wifi_time_rem;
@@ -70,15 +71,16 @@ static int wifi_start(void){
         fm1_wdt_feed();fm1_ble_crumb_boot();fm1_rf_cal_on=1;fm1_ble_rf_init(x106,x107,x108,x187);fm1_wdt_feed();
         if(!fm1_ble_rf_stat.ran||fm1_ble_rf_stat.bad_op||!fm1_ble_rf_stat.burst){wifi_fault=1;return -1;}
         fm1_ble_bb_init((uint32_t)(uintptr_t)wifi_bb,sizeof wifi_bb);
-        wifi_random(wifi_mac,6);wifi_mac[0]=(wifi_mac[0]&0xfcu)|2u;
+        wifi_initialized=1;wifi_time_tick=fm1_ticks();
+    }
+    if(!wifi_identity_ready){
+        if(wifi_load_identity())return -1;
         static const char hex[]="0123456789ABCDEF";
         for(unsigned i=0;i<4;i++)wifi_ssid[9+i]=hex[(wifi_mac[4+i/2]>>(4*(1-i%2)))&15];
-        uint8_t rnd[16];wifi_random(rnd,16);
-        for(unsigned i=0;i<16;i++)wifi_pass[i]=hex[rnd[i]&15];
         struct wc_pmk_job job;
         wc_pmk_begin(&job,wifi_pass,(const uint8_t *)wifi_ssid,13);
         while(!wc_pmk_step(&job,16,wifi_pmk))fm1_wdt_feed();
-        wifi_initialized=1;wifi_time_tick=fm1_ticks();
+        wifi_identity_ready=1;
     }
     wifi_time_tick=fm1_ticks();
     fm1_wifi_up(fm1_wlc_hi,fm1_wlc_c,FM1_WLC_N);fm1_wifi_fallback_sdk();

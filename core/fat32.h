@@ -59,6 +59,8 @@ typedef mf_record_write_fn mf_checked_blocks_fn;
    READ must do an independent physical read of the entire batch. */
 typedef int (*mf_record_read_fn)(void *,uint32_t,uint8_t *,unsigned);
 typedef void (*mf_verify_progress_fn)(void *,unsigned);
+typedef struct {uint32_t first,count;} mf_record_run;
+#define MF_RECORD_RUN_CAP 2049u /* enough for all FAT32 bytes in full 2 MiB runs */
 typedef struct {
     mf_volume *v;
     mf_record_write_fn batch;
@@ -66,7 +68,10 @@ typedef struct {
     mf_verify_progress_fn verify_progress;
     uint32_t *checksums;
     uint32_t checksum_cap,checksum_count;
-    unsigned verify_failed;
+    unsigned verify_failed,streaming;
+    uint32_t tail,map_index,map_base,stream_crc;
+    mf_record_run *runs;
+    unsigned run_count,run_cap;
     uint32_t parent,first,reserved,limit,rate,size;
     char name[13];
     uint8_t sector[MF_RECORD_BATCH_BYTES];
@@ -75,6 +80,11 @@ int mf_record_open(mf_volume *v,mf_record *r,uint32_t parent,const char *name,ui
 /* Explicit USB performance test: unpublished contiguous free extent only.
    Bytes must be whole batches, <=2 MiB; never convertible to a named WAV. */
 #define MF_SCRATCH_MAX_BYTES (2u*1024u*1024u)
+/* Unlimited-duration recorder, bounded only by FAT32 and allocatable storage.
+   -2 means clean out-of-space, not a transport error. */
+#define MF_RECORD_MAX_PCM ((UINT32_MAX-44u)&~1u)
+int mf_record_open_stream(mf_volume *,mf_record *,uint32_t,const char *,uint32_t,mf_record_run *,unsigned);
+int mf_record_set_stream(mf_record *,mf_record_write_fn,mf_record_read_fn,mf_verify_progress_fn);
 int mf_record_open_scratch(mf_volume *v,mf_record *r,uint32_t bytes);
 int mf_record_discard_verified(mf_record *r);
 int mf_record_set_batch(mf_record *r,mf_checked_blocks_fn fn);

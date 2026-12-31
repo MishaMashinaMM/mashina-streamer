@@ -276,7 +276,7 @@ int main(void){
     reset_counts();assert(ui_record_meter_step(&meter,0,0x07e0,0xf800,0x2124));
     assert(!meter&&transfers==1&&area==12*8);
     reset_counts();ui_record_time(1,0x07e0);
-    assert(transfers==2&&yields==2&&area==12*16&&min_x==144&&max_x==156&&min_y==186&&max_y==202);
+    assert(transfers==2&&yields==2&&area==12*16&&min_x==210&&max_x==222&&min_y==186&&max_y==202);
     /* Full two-page REC layout fits the retained cache; after filling all
        fields, a single knob edit must not evict unrelated text fields. */
     textline(5,"MASHINA STREAMER",0x5e9f,2);textline(31,"REC 1/2",0x5e9f,1);
@@ -287,7 +287,7 @@ int main(void){
     }
     textline(130,"INPUT LEVEL",0x5e9f,1);ui_border(5,142,230,14,0x5e9f);
     textline(156,"",0x5e9f,1);textline(164,"FILE: REC001.WAV",0xffff,1);
-    textline(175,"",0x5e9f,1);text_region(6,186,84,"MAX 120 S",0x5e9f,0,1,0);
+    textline(175,"",0x5e9f,1);text_region(6,186,84,"USB/FAT32",0x5e9f,0,1,0);
     textline(202,"",0x5e9f,1);textline(213,"REC: START/STOP",0x5e9f,1);textline(226,"READY",0xffff,1);
     assert(!ui_evict);reset_counts();text_region(6,63,108,"ON",0x07e0,0,2,1);
     assert(transfers&&min_x>=6&&max_x<=114&&min_y==63&&max_y==79);

@@ -27,9 +27,10 @@ static void setup(void){
     assert(!mf_mount(&v,rd,0,0,BLOCKS));
 }
 static void clean(void){assert(!v.writing&&!v.write_failed&&!memcmp(image[FAT],image[FAT+FATSZ],FATSZ*512));assert(u32(image[FAT]+4)&0x08000000u);}
-typedef struct {uint32_t len,rate;unsigned silence,extreme;} generator;
+typedef struct {uint32_t len,rate;unsigned silence,extreme,pulses;} generator;
 static int32_t value(const generator *g,uint32_t i){
     if(g->silence)return 0;
+    if(g->pulses)return i%1024u>=256u&&i%1024u<768u?10000:0;
     if(g->extreme)return i&1?32767:-32768;
     return (int32_t)(i%20001u)-10000;
 }
@@ -106,6 +107,17 @@ int main(void){
     assert(mf_find_file(&v,chop_folder,"chop001.wav",&e)==1&&e.cluster==first_chop.cluster);
     verify(&e,&g,chop.edge[0],chop.edge[1]-chop.edge[0],&p);
     verify(&original,&g,0,g.len,&p);clean();
+    generator notes={.len=4096,.rate=11025,.pulses=1};mf_entry take;
+    assert(!mf_write_begin(&v,wr,sync_cb)&&!mf_put(&v,srcdir.cluster,"NOTES.WAV",44+2*notes.len,generated,&notes,0,&take)&&!mf_write_end(&v));
+    se_edit ne;w=parse(&take,&f);assert(!se_init(&ne,&w));
+    sc_chop nc;sc_reset(&nc,0,notes.len);assert(!sc_equal(&nc,4));
+    uint32_t inst=0,first_inst=0,folder=0;
+    begin_progress();assert(!se_save_multisamples(&v,root.cluster,&inst,&take,&ne,&nc,&work,wr,sync_cb,progress,0,&folder,work.slices,&completed,36,1000));
+    assert(completed==4&&folder&&mf_find_file(&v,folder,"note036.wav",&e)==1);
+    first_inst=folder;
+    for(unsigned i=0;i<4;i++)verify(&work.slices[i],&notes,1024*i+201,622,&p);
+    begin_progress();assert(!se_save_multisamples(&v,root.cluster,&inst,&take,&ne,&nc,&work,wr,sync_cb,progress,0,&folder,work.slices,&completed,36,1000));
+    assert(folder!=first_inst&&mf_find_file(&v,first_inst,"note036.wav",&e)==1);clean();
     /* Read failure in peak pass must not open a write transaction. */
     p.gain_step=SE_GAIN_NORMALIZE;fail_lba=DATA+original.cluster-2+1;v.data_cached=UINT32_MAX;
     unsigned before=writes;begin_progress();assert(se_save_wav(&v,root.cluster,&sc,&original,&edit,&p,&work,wr,sync_cb,progress,0,&saved)<0);

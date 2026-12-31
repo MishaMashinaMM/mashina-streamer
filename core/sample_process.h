@@ -37,4 +37,9 @@ int se_save_slices(mf_volume *v,uint32_t root,uint32_t *samples,const mf_entry *
                    const se_edit *edit,const sc_chop *chop,se_work *work,
                    mf_sector_fn write,int (*sync)(void *),se_progress progress,void *ctx,
                    uint32_t *folder,mf_entry out[SC_MAX],unsigned *completed);
+/* Export trimmed notes into a new numbered INSTRUMENTS/TAKE folder. */
+int se_save_multisamples(mf_volume *,uint32_t,uint32_t *,const mf_entry *,
+                   const se_edit *,const sc_chop *,se_work *,
+                   mf_sector_fn,int (*)(void *),se_progress,void *,
+                   uint32_t *,mf_entry [SC_MAX],unsigned *,unsigned,unsigned);
 #endif

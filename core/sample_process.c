@@ -141,12 +141,13 @@ static void slice_notify(void *ctx,unsigned phase,unsigned percent){
     slice_progress *p=ctx;
     if(p->progress&&phase==SE_WRITE)p->progress(p->ctx,SE_WRITE,(p->index*100u+percent)/p->count);
 }
-int se_save_slices(mf_volume *v,uint32_t root,uint32_t *samples,const mf_entry *source,
+static int save_slices(mf_volume *v,uint32_t root,uint32_t *samples,const mf_entry *source,
                    const se_edit *edit,const sc_chop *chop,se_work *w,
                    mf_sector_fn write,int (*sync)(void *),se_progress progress,void *ctx,
-                   uint32_t *folder,mf_entry out[SC_MAX],unsigned *completed){
+                   uint32_t *folder,mf_entry out[SC_MAX],unsigned *completed,unsigned multi,unsigned base,unsigned threshold){
     if(!completed)return -1;
     *completed=0;
+    if(multi&&(base>=128||!chop||chop->count>128-base||!threshold||threshold>32768))return -1;
     if(!v||!samples||!source||!edit||!w||!out||!folder||v->writing||v->write_failed||
        !edit->valid||!sc_valid(chop,edit->start,edit->end))return -1;
     for(unsigned i=0;i<chop->count;i++)if(chop->edge[i+1]-chop->edge[i]>(UINT32_MAX-44u)/2u)return -1;
@@ -159,13 +160,49 @@ int se_save_slices(mf_volume *v,uint32_t root,uint32_t *samples,const mf_entry *
     slice_progress sp={progress,ctx,0,chop->count};
     if(mf_write_begin(v,write,sync))return -1;
     w->progress=slice_notify;w->progress_ctx=&sp;
-    unsigned next;int rc=destination(v,root,samples,folder,"CHOPS","chop",&next);
-    if(!rc&&next+chop->count-1u>9999u)rc=-1;
+    unsigned next=0;int rc=0;
+    if(multi){
+        /* One new instrument per export, never append into an existing kit. */
+        mf_entry d;
+        if(mf_mkdir(v,root,"INSTRUMENTS",&d))rc=-1;
+        else{
+            *samples=d.cluster; /* category output for caller */
+            for(next=1;next<=9999u;next++){
+                char name[13];make_name(name,"take",next);name[next>=1000u?8:7]=0;
+                int a=mf_find_dir(v,*samples,name,&d),b=mf_find_file(v,*samples,name,&d);
+                if(a<0||b<0){rc=-1;break;}
+                if(!a&&!b){if(mf_mkdir(v,*samples,name,&d))rc=-1;else *folder=d.cluster;break;}
+            }
+            if(next>9999u)rc=-1;
+        }
+    }else{
+        rc=destination(v,root,samples,folder,"CHOPS","chop",&next);
+        if(!rc&&next+chop->count-1u>9999u)rc=-1;
+    }
     if(progress)progress(ctx,SE_WRITE,0);
     for(unsigned i=0;!rc&&i<chop->count;i++){
         sp.index=i;w->first=chop->edge[i];w->frames=chop->edge[i+1]-w->first;
         w->window=w->window_frames=w->next=w->peak=0;w->phase=w->percent=UINT32_MAX;
-        char name[13];make_name(name,"chop",next+i);
+        char name[13];
+        if(multi){
+            /* Scan each slice for first/last above-threshold PCM sample.
+               Keep 5 ms of attack/tail padding, never cross its boundaries. */
+            uint32_t first=w->frames,last=0;
+            for(uint32_t at=0;at<w->frames;){
+                uint32_t n=smaller(w->frames-at,SE_WORK_BYTES/2);
+                if(mf_read_at(&w->source,w->data_offset+2u*(w->first+at),w->buffer,2u*n)){rc=-1;break;}
+                for(uint32_t j=0;j<n;j++){
+                    int32_t x=sample(w->buffer+2*j);
+                    if((unsigned)(x<0?-x:x)>=threshold){if(first==w->frames)first=at+j;last=at+j+1u;}
+                }
+                at+=n;
+            }
+            if(rc||!last){rc=-1;break;}
+            uint32_t pad=w->rate/200u;
+            first=first>pad?first-pad:0;last+=smaller(pad,w->frames-last);
+            w->first+=first;w->frames=last-first;
+            make_name(name,"note",base+i);
+        }else make_name(name,"chop",next+i);
         rc=mf_put(v,*folder,name,44u+2u*w->frames,output_read,w,0,&out[i]);
         if(!rc){*completed=i+1; if(progress)progress(ctx,SE_WRITE,*completed*100u/chop->count);}
     }
@@ -174,4 +211,17 @@ int se_save_slices(mf_volume *v,uint32_t root,uint32_t *samples,const mf_entry *
     if(mf_write_end(v))rc=-1;
     if(!rc&&progress)progress(ctx,SE_COMPLETE,100);
     return rc;
+}
+
+int se_save_slices(mf_volume *v,uint32_t root,uint32_t *samples,const mf_entry *source,
+                   const se_edit *edit,const sc_chop *chop,se_work *w,
+                   mf_sector_fn write,int (*sync)(void *),se_progress progress,void *ctx,
+                   uint32_t *folder,mf_entry out[SC_MAX],unsigned *completed){
+    return save_slices(v,root,samples,source,edit,chop,w,write,sync,progress,ctx,folder,out,completed,0,0,0);
+}
+int se_save_multisamples(mf_volume *v,uint32_t root,uint32_t *inst,const mf_entry *source,
+                   const se_edit *edit,const sc_chop *chop,se_work *w,
+                   mf_sector_fn write,int (*sync)(void *),se_progress progress,void *ctx,
+                   uint32_t *folder,mf_entry out[SC_MAX],unsigned *completed,unsigned base,unsigned threshold){
+    return save_slices(v,root,inst,source,edit,chop,w,write,sync,progress,ctx,folder,out,completed,1,base,threshold);
 }

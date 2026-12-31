@@ -27,6 +27,8 @@ int main(void){
     sc_reset(&c,e.start,e.end);assert(sc_detect(&c,&e,signal,0,SC_SILENCE,500)==1);
     assert(c.count==3&&c.edge[0]==1000&&c.edge[1]==3000&&c.edge[2]==6000&&c.edge[3]==8000);
     assert(sc_detect(&c,&e,signal,0,SC_TRANSIENT,500)==1&&c.count==3);
+    assert(sc_detect_gap(&c,&e,signal,0,SC_SILENCE,500,250)==1&&c.count==1);
+    assert(sc_detect_gap(&c,&e,signal,0,SC_SILENCE,500,40)==1&&c.count==3);
     sc_chop previous=c;assert(sc_detect(&c,&e,signal,0,SC_SILENCE,20000)==0&&!memcmp(&c,&previous,sizeof c));
     fail=3;reads=0;assert(sc_detect(&c,&e,signal,0,SC_SILENCE,500)<0&&!memcmp(&c,&previous,sizeof c));
     st_track t={.mode=ST_MAP};mf_entry files[3]={{.cluster=10,.size=100},{.cluster=11,.size=200},{.cluster=12,.size=300}};
