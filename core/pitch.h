@@ -69,9 +69,15 @@ typedef struct {
     uint32_t frac,step,age,delay;
     /* Loop-only ring uses wrapping byte counters, not absolute file offsets.
        The foreground fills a continuous logical PCM stream across seams. */
-    uint32_t loop_prefix,loop_read,loop_write_pos;
-    mf_file loop_bookmark,loop_head;
-    uint8_t loop_mode,loop_streaming,loop_bookmarked;
+    uint32_t loop_prefix,loop_write_pos;
+    volatile uint32_t loop_read;
+    mf_file loop_bookmark,loop_head,loop_exit_file;
+    volatile uint32_t loop_cut;
+    volatile uint8_t loop_release,loop_tail,loop_done;
+    volatile uint8_t loop_exiting;
+    uint8_t loop_exit_bookmarked;
+    uint8_t loop_mode,loop_bookmarked;
+    volatile uint8_t loop_streaming;
     uint8_t note_flags; /* latched on trigger */
     volatile unsigned track,note; /* note identity: bit 7 = local keyboard */
 } pv_voice;

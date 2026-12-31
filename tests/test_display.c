@@ -265,6 +265,10 @@ int main(void){
     ui_edit_loop_wave(&editor);reset_counts();ui_edit_loop_wave(&editor);assert(!transfers);
     editor.loop.end+=50;reset_counts();ui_edit_loop_wave(&editor);
     assert(area==4u*EDIT_H&&max_x-min_x==4);
+    ui_edit_cell(3,"K4 LOOP/TAIL","TAIL OFF");
+    reset_counts();ui_edit_cell(3,"K4 LOOP/TAIL","TAIL ON");
+    assert(transfers&&min_x>=126&&max_x<=234&&min_y==194&&max_y==202);
+    reset_counts();ui_edit_cell(3,"K4 LOOP/TAIL","TAIL ON");ui_edit_loop_wave(&editor);assert(!transfers);
     unsigned editpage=0;assert(!ui_page_turn(&editpage,-1,5));
     for(unsigned i=1;i<5;i++)assert(ui_page_turn(&editpage,1,5)&&editpage==i);
     assert(!ui_page_turn(&editpage,1,5));assert(ui_page_turn(&editpage,-1,5)&&editpage==3);

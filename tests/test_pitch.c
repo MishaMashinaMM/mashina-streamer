@@ -14,11 +14,17 @@ typedef struct {
     uint32_t step,steps[PV_TRACKS];
     unsigned expected_count,loop_check;
     mw_loop loop;
+    uint32_t tail_at,tail_src,tail_limit;
+    unsigned tail_check;
 } disk;
 static void le(uint8_t *p,uint32_t v,unsigned n){while(n--){*p++=(uint8_t)v;v>>=8;}}
 static int16_t sample(unsigned lane,uint32_t i){return (int16_t)(7000+lane*1900+i%4093u);}
 static int32_t loop_expected(disk *d,unsigned lane,uint32_t at){
     mw_loop l=d->loop;
+    if(d->tail_check&&at>=d->tail_at){
+        uint32_t source=d->tail_src+at-d->tail_at;
+        return source<d->tail_limit?sample(lane,source):0;
+    }
     if(at>=l.end)at=l.start+l.fade+(at-l.end)%(l.end-l.start-l.fade);
     int32_t x=sample(lane,at);
     if(l.fade&&at>=l.end-l.fade){
@@ -34,7 +40,7 @@ static int16_t expected(disk *d,unsigned lane,uint64_t pos){
     uint32_t at=(uint32_t)(pos>>16),frac=(uint32_t)pos&65535u;
     if(d->loop_check){
         int32_t x=loop_expected(d,lane,at);
-        if(frac)x+=(loop_expected(d,lane,at+1u)-x)*(int32_t)(frac>>1)/32768;
+        if(frac&&(!d->tail_check||at+1u<d->tail_at+d->tail_limit-d->tail_src))x+=(loop_expected(d,lane,at+1u)-x)*(int32_t)(frac>>1)/32768;
         return (int16_t)x;
     }
     if(at>=d->samples[lane])return 0;
@@ -73,7 +79,10 @@ static int read_sector(void *ctx,uint32_t lba,uint8_t *out){
     disk *d=ctx;
     uint32_t us=(++d->reads%173==0&&d->stalls)?18000:920;
     if(d->active&&d->fail_after&&d->reads>=d->fail_after)return -1;
-    if(d->active&&d->inject&&lba>DATA){d->inject=0;pv_event(d->p,PV_EVENT(PV_ON,0,60),0);}
+    if(d->active&&d->inject&&lba>DATA){
+        unsigned inject=d->inject;d->inject=0;
+        pv_event(d->p,PV_EVENT(inject==2?PV_OFF:PV_ON,0,60),0);
+    }
     d->ticks+=us;advance(d,us); /* ISR may consume all rings mid-refill */
     memset(out,0,512);
     if(lba==0){
@@ -384,17 +393,89 @@ static void loop_case(unsigned rate,unsigned note,uint32_t step,mw_loop l,unsign
     until(&d,OUT_RATE/2u);assert(!p.track[0].underruns);
     pv_stop(&p);d.active=0;assert(!pv_service(&p)&&p.free_count==p.sector_count);
 }
+static void tail_case(unsigned rate,unsigned note,uint32_t step,mw_loop l,unsigned cached,unsigned wraps,unsigned release_at){
+    disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];
+    setup(&d,&p,v,e,rate);d.loop=l;
+    uint32_t limit=cached?1800u:d.samples[0];
+    assert(!pv_prepare_loop_region(&p,&v[0],&e[0],&memory,0,limit,&l));
+    pv_arm(&p,&memory);pv_event(&p,PV_EVENT(PV_ON,0,note),1);
+    pv_voice *a=&p.voice[0];assert(a->loop_mode==(cached?2u:1u));
+    d.active=d.check=d.loop_check=1;d.expected_count=1;d.step=step;
+    uint32_t held_reads=d.reads;
+    until(&d,release_at);
+    if(l.end<=a->source->cached)assert(d.reads==held_reads);
+    if(wraps){
+        assert(a->loop_streaming);
+        uint32_t shift=(0u-a->produced)&~(PV_BLOCKS*PV_SECTOR-1u);
+        a->produced+=shift;a->consumed+=shift;a->released+=shift;a->loop_read+=shift;
+        until(&d,d.frames+1000);
+    }
+    uint32_t absolute=(uint32_t)(d.position>>16),pos=a->pos;
+    uint32_t blend=l.end-l.fade,base=l.start+l.fade,period=l.end-base;
+    uint32_t distance=pos<=blend?blend-pos:l.end-pos+blend-base;
+    if(!cached){
+        uint32_t guard=(a->step*265u+65535u)>>16;
+        while(distance<guard)distance+=period;
+    }
+    d.tail_check=1;d.tail_at=absolute+distance;d.tail_src=blend;d.tail_limit=limit;
+    uint32_t reads=d.reads;
+    pv_event(&p,PV_EVENT(PV_OFF,0,note),0);assert(a->active&&a->loop_release&&d.reads==reads);
+    pv_event(&p,PV_EVENT(PV_OFF,0,note),1); /* duplicate release is harmless */
+    uint32_t end=d.frames+(uint32_t)(((uint64_t)(distance+limit-blend+2u)<<16)/step)+512u;
+    until(&d,end);assert(!pv_active(&p)&&!p.track[0].underruns);
+    d.active=0;assert(!pv_service(&p)&&p.free_count==p.sector_count);
+    if(cached)assert(d.reads==reads);
+}
+static void tail_simultaneous(void){
+    disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];
+    setup(&d,&p,v,e,22050);d.loop=(mw_loop){1234,9001,220,1};
+    for(unsigned t=0;t<PV_TRACKS;t++){assert(!pv_prepare(&p,t,&v[0],&e[t],&memory,60,0));p.sample[t].loop=d.loop;}
+    pv_arm(&p,&memory);pv_event(&p,PV_EVENT(PV_ON,0,60),1);
+    d.active=d.check=d.loop_check=1;d.expected_count=PV_TRACKS;d.step=32768;
+    until(&d,44100);
+    uint32_t absolute=(uint32_t)(d.position>>16),pos=p.voice[0].pos;
+    uint32_t blend=d.loop.end-d.loop.fade,base=d.loop.start+d.loop.fade,period=d.loop.end-base;
+    uint32_t distance=pos<=blend?blend-pos:d.loop.end-pos+blend-base;
+    while(distance<(32768u*(265u+90u*(PV_TRACKS-1u))+65535u)/65536u)distance+=period;
+    d.tail_check=1;d.tail_at=absolute+distance;d.tail_src=blend;d.tail_limit=d.samples[0];
+    pv_event(&p,PV_EVENT(PV_OFF,0,60),1);
+    until(&d,d.frames+2u*(distance+d.samples[0]-blend)+512u);
+    assert(!pv_active(&p));for(unsigned t=0;t<PV_TRACKS;t++)assert(!p.track[t].underruns);
+    d.active=0;assert(!pv_service(&p)&&p.free_count==p.sector_count);
+    /* A release during a foreground read must not play the old queued seam.
+       A second trigger and both track/global panic hard-stop pending tails. */
+    setup(&d,&p,v,e,44100);mw_loop l={3000,9000,100,1};
+    assert(!pv_prepare_loop_region(&p,&v[0],&e[0],&memory,0,d.samples[0],&l));
+    pv_arm(&p,&memory);pv_event(&p,PV_EVENT(PV_ON,0,60),1);
+    d.active=1;d.inject=2;assert(pv_service(&p)>=0&&!d.inject&&p.voice[0].loop_release);
+    until(&d,OUT_RATE*3u);assert(!pv_active(&p)&&!p.track[0].underruns);
+    pv_event(&p,PV_EVENT(PV_ON,0,60),1);pv_event(&p,PV_EVENT(PV_OFF,0,60),1);
+    pv_event(&p,PV_EVENT(PV_ON,0,60),1);assert(!p.voice[0].loop_release&&pv_active(&p)==1);
+    pv_event(&p,PV_EVENT(PV_OFF,0,60),1);pv_event(&p,PV_EVENT(PV_PANIC,0,0),1);assert(!pv_active(&p));
+    pv_event(&p,PV_EVENT(PV_LOCAL_ON,0,60),1);pv_event(&p,PV_EVENT(PV_LOCAL_OFF,0,60),0);
+    assert(p.voice[0].loop_release);pv_stop_track(&p,0);assert(!pv_active(&p));
+    d.active=0;assert(!pv_service(&p)&&p.free_count==p.sector_count);
+}
 static void looping(void){
-    loop_case(44100,60,65536,(mw_loop){100,800,90},1);
-    loop_case(22050,67,49096,(mw_loop){31,600,0},1);
-    loop_case(44100,60,65536,(mw_loop){8001,15991,1600},0);
-    loop_case(44100,60,65536,(mw_loop){3049,3055,2},0);
-    loop_case(22050,67,49096,(mw_loop){511,13003,1000},0);
-    loop_case(11025,72,32768,(mw_loop){2013,4104,0},0);
+    tail_case(44100,60,65536,(mw_loop){100,800,90,1},1,0,500);
+    tail_case(22050,67,49096,(mw_loop){31,600,50,1},1,0,770);
+    tail_case(44100,60,65536,(mw_loop){100,800,90,1},0,0,4000);
+    tail_case(44100,60,65536,(mw_loop){8001,15991,1600,1},0,0,12000);
+    tail_case(22050,67,49096,(mw_loop){511,13003,1000,1},0,1,50000);
+    tail_case(11025,72,32768,(mw_loop){2013,4104,0,1},0,0,12000);
+    tail_case(44100,60,65536,(mw_loop){3049,3055,2,1},0,0,10000);
+    tail_simultaneous();
+    puts("optional tail: cached and streamed raw exits, interpolation, short loops and ring wrap PASS");
+    loop_case(44100,60,65536,(mw_loop){100,800,90,0},1);
+    loop_case(22050,67,49096,(mw_loop){31,600,0,0},1);
+    loop_case(44100,60,65536,(mw_loop){8001,15991,1600,0},0);
+    loop_case(44100,60,65536,(mw_loop){3049,3055,2,0},0);
+    loop_case(22050,67,49096,(mw_loop){511,13003,1000,0},0);
+    loop_case(11025,72,32768,(mw_loop){2013,4104,0,0},0);
     /* Six independent loops at 22.05 kHz, simultaneous seams. The simulated
        disk advances the audio ISR during every sector fetch. */
     disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];
-    setup(&d,&p,v,e,22050);d.loop=(mw_loop){1234,9001,220};
+    setup(&d,&p,v,e,22050);d.loop=(mw_loop){1234,9001,220,0};
     for(unsigned t=0;t<PV_TRACKS;t++){assert(!pv_prepare(&p,t,&v[0],&e[t],&memory,60,0));p.sample[t].loop=d.loop;}
     pv_arm(&p,&memory);pv_event(&p,PV_EVENT(PV_ON,0,60),1);
     d.active=d.check=d.loop_check=1;d.expected_count=PV_TRACKS;d.step=32768;
@@ -404,7 +485,7 @@ static void looping(void){
     /* A same-note retrigger during USB read replaces the loop generation;
        the late block is inaccessible and the finite trigger starts clean. */
     setup(&d,&p,v,e,44100);
-    mw_loop l={3000,9000,100};assert(!pv_prepare_loop_region(&p,&v[0],&e[0],&memory,0,d.samples[0],&l));
+    mw_loop l={3000,9000,100,0};assert(!pv_prepare_loop_region(&p,&v[0],&e[0],&memory,0,d.samples[0],&l));
     pv_arm(&p,&memory);pv_event(&p,PV_EVENT(PV_ON,0,60),1);
     d.active=d.inject=1;assert(pv_service(&p)>=0&&!d.inject&&!p.voice[0].loop_mode);
     until(&d,OUT_RATE/2u);assert(!p.track[0].underruns);

@@ -67,7 +67,7 @@ int pv_prepare_loop_region(pv_player *p,mf_volume *v,const mf_entry *e,pv_memory
     if(!loop||!mw_loop_valid(loop,end)||loop->start<start||pv_prepare_region(p,v,e,memory,start,end))return -1;
     pv_sample *s=&p->sample[0];
     if(loop->fade>s->rate*MW_FADE_MAX_MS/1000u)return -1;
-    s->loop=(mw_loop){loop->start-start,loop->end-start,loop->fade};return 0;
+    s->loop=(mw_loop){loop->start-start,loop->end-start,loop->fade,loop->tail};return 0;
 }
 int pv_prepare_loop_file(pv_player *p,mf_volume *v,const mf_entry *e,pv_memory *memory){
     mf_file f;mw_wav w;
@@ -245,8 +245,9 @@ static void note_on(pv_player *p,unsigned t,unsigned note,unsigned local,unsigne
     a->step=(ratios[diff+24]<<up)>>(down+(s->rate==11025?2u:s->rate==22050?1u:0u));
     a->note_flags=(uint8_t)flags;
     a->loop_mode=0;a->loop_streaming=0;a->loop_read=0;
+    a->loop_release=a->loop_tail=a->loop_done=a->loop_exiting=0;
     if((np?(flags&PV_NOTE_GATE):gate)&&mw_loop_valid(&s->loop,s->samples)){
-        a->loop_mode=s->loop.end<=s->cached?2u:1u;
+        a->loop_mode=(s->loop.end<=s->cached&&(!s->loop.tail||s->samples<=s->cached))?2u:1u;
         a->loop_prefix=s->cached<s->loop.end-s->loop.fade?s->cached:s->loop.end-s->loop.fade;
         a->loop_streaming=!a->loop_prefix;
     }
@@ -258,6 +259,30 @@ static void note_on(pv_player *p,unsigned t,unsigned note,unsigned local,unsigne
     if(wait)p->waits++;
     a->age=++p->age;tr->triggers++;BARRIER();a->active=wait?2u:1u;
 }
+/* Choose the current iteration's unblended exit, or the next clean one
+   if overlap has already started. Streamed voices need enough source
+   frames for a foreground refill; very short loops may need extra turns. */
+static void note_release(pv_player *p,pv_voice *a){
+    const pv_sample *s=a->source;
+    if(!a->loop_mode||!s->loop.tail||a->delay||a->active==2u){stop(a);return;}
+    if(a->loop_release)return;
+    const mw_loop *l=&s->loop;
+    uint32_t blend=l->end-l->fade,base=l->start+l->fade,period=l->end-base;
+    uint32_t pos=a->pos,distance=pos<=blend?blend-pos:l->end-pos+blend-base;
+    if(a->loop_mode==1u){
+        /* Allow ~6 ms plus ~2 ms per competing active voice for
+           foreground service, scaled to this voice's pitch. */
+        unsigned frames=265u+90u*(pv_active(p)-1u);
+        uint32_t guard=(a->step*frames+65535u)>>16;
+        if(distance<guard){
+            uint32_t extra=((guard-distance+period-1u)/period)*period;
+            if(extra<=UINT32_MAX/2u-distance)distance+=extra;
+        }
+    }
+    uint32_t logical=a->loop_streaming?a->loop_read:2u*(pos-a->loop_prefix);
+    a->loop_cut=logical+2u*distance;
+    BARRIER();a->loop_release=1;
+}
 void pv_event_mask(pv_player *p,unsigned e,unsigned gate_mask){
     unsigned type=e>>11,ch=(e>>7)&15u,note=e&127u;
     if(type==PV_ON){for(unsigned t=0;t<PV_TRACKS;t++)if((p->mask&(1u<<t))&&p->track[t].channel==ch)note_on(p,t,note,0,gate_mask&(1u<<t));}
@@ -265,12 +290,12 @@ void pv_event_mask(pv_player *p,unsigned e,unsigned gate_mask){
     else if(type==PV_LOCAL_OFF){
         if(ch<PV_TRACKS)for(unsigned i=0;i<p->capacity;i++){
             pv_voice *a=&p->voice[i];
-            if(a->active&&a->track==ch&&a->note==(note|128u)&&(a->loop_mode||(p->track[ch].notes?(a->note_flags&PV_NOTE_GATE):(gate_mask&(1u<<ch)))))stop(a);
+            if(a->active&&a->track==ch&&a->note==(note|128u)&&(a->loop_mode||(p->track[ch].notes?(a->note_flags&PV_NOTE_GATE):(gate_mask&(1u<<ch)))))note_release(p,a);
         }
     }else if(type==PV_PANIC||type==PV_OFF){
         for(unsigned i=0;i<p->capacity;i++){
             pv_voice *a=&p->voice[i];
-            if(a->active&&a->note<128u&&p->track[a->track].channel==ch&&(type==PV_PANIC||((a->loop_mode||(p->track[a->track].notes?(a->note_flags&PV_NOTE_GATE):(gate_mask&(1u<<a->track))))&&a->note==note)))stop(a);
+            if(a->active&&a->note<128u&&p->track[a->track].channel==ch&&(type==PV_PANIC||((a->loop_mode||(p->track[a->track].notes?(a->note_flags&PV_NOTE_GATE):(gate_mask&(1u<<a->track))))&&a->note==note))){if(type==PV_PANIC)stop(a);else note_release(p,a);}
         }
     }
 }
@@ -293,7 +318,7 @@ static uint32_t available(const pv_voice *a,const pv_sample *s){
     return prefix+body;
 }
 static int all_read(const pv_voice *a,const pv_sample *s){
-    if(a->loop_mode)return a->loop_mode==2u;
+    if(a->loop_mode)return a->loop_mode==2u||(a->epoch==a->generation&&a->loop_done);
     return s->cached==s->samples||(a->epoch==a->generation&&a->produced==body_size(s));
 }
 int pv_headroom(const pv_player *p){
@@ -307,22 +332,33 @@ int pv_headroom(const pv_player *p){
    includes blended overlap frames, so its reader never seeks or requests USB.
    Snapshot the FAT cursor at the loop start on the first pass, including
    its cycle guard; every subsequent wrap resumes from that checkpoint. */
-static int loop_fill(pv_voice *a,const pv_sample *s,uint8_t *dst){
-    const mw_loop *l=&s->loop;uint32_t pos=a->loop_write_pos,remaining=PV_SECTOR/2u;
+static int loop_raw(pv_player *p,const pv_sample *s,mf_file *f,uint32_t pos,uint8_t *dst,uint32_t n){
+    if(pos<s->cached){
+        uint32_t k=s->cached-pos;if(k>n)k=n;
+        memcpy(dst,arena(p)+s->attack_offset+2u*pos,2u*k);
+        pos+=k;dst+=2u*k;n-=k;
+    }
+    return n?mf_read_at(f,s->data_offset+2u*pos,dst,2u*n):0;
+}
+static int loop_fill(pv_player *p,pv_voice *a,const pv_sample *s,uint8_t *dst,uint32_t remaining){
+    const mw_loop *l=&s->loop;uint32_t pos=a->loop_write_pos;
     uint8_t head[PV_SECTOR],*cycle=0;
     while(remaining){
         if(!a->loop_bookmarked&&pos>=l->start){
-            uint8_t first[2];if(mf_read_at(&a->file,s->data_offset+2u*l->start,first,2))return -1;
+            uint8_t first[2];if(l->end>s->cached&&mf_read_at(&a->file,s->data_offset+2u*l->start,first,2))return -1;
             a->loop_bookmark=a->loop_head=a->file;a->loop_bookmarked=1;
         }
         uint32_t stop_at=l->end,blend_at=l->end-l->fade;
         if(pos<l->start)stop_at=l->start;
         else if(pos<blend_at)stop_at=blend_at;
         uint32_t n=stop_at-pos;if(n>remaining)n=remaining;
-        if(!n||mf_read_at(&a->file,s->data_offset+2u*pos,dst,n*2u))return -1;
+        if(pos==blend_at&&!a->loop_exit_bookmarked){
+            a->loop_exit_file=a->file;a->loop_exit_bookmarked=1;
+        }
+        if(!n||loop_raw(p,s,&a->file,pos,dst,n))return -1;
         if(l->fade&&pos>=blend_at){
             uint32_t at=pos-blend_at;
-            if(mf_read_at(&a->loop_head,s->data_offset+2u*(l->start+at),head,n*2u))return -1;
+            if(loop_raw(p,s,&a->loop_head,l->start+at,head,n))return -1;
             for(uint32_t j=0;j<n;j++){
                 uint16_t val=(uint16_t)mw_loop_mix(pcm(dst+2u*j),pcm(head+2u*j),at+j,l->fade);
                 dst[2u*j]=(uint8_t)val;dst[2u*j+1u]=(uint8_t)(val>>8);
@@ -330,6 +366,7 @@ static int loop_fill(pv_voice *a,const pv_sample *s,uint8_t *dst){
         }
         dst+=2u*n;remaining-=n;pos+=n;
         if(pos==l->end){
+            if(!a->loop_exit_bookmarked){a->loop_exit_file=a->file;a->loop_exit_bookmarked=1;}
             pos=l->start+l->fade;
             a->file=l->fade?a->loop_head:a->loop_bookmark;
             a->loop_head=a->loop_bookmark;
@@ -348,6 +385,28 @@ static int loop_fill(pv_voice *a,const pv_sample *s,uint8_t *dst){
     }
     a->loop_write_pos=pos;return 0;
 }
+/* Only foreground owns blocks and file cursors. NOTE OFF publishes a
+   cut; the IRQ never reads the obsolete bytes at/after it until the
+   producer has discarded them. A partial block keeps its valid prefix. */
+static void loop_commit_exit(pv_player *p,pv_voice *a,const pv_sample *s){
+    if(!a->loop_release||a->loop_tail)return;
+    uint32_t cut=a->loop_cut,prod=a->produced;
+    /* The cut can be nearly 4 GiB ahead in an enormous WAV. Do not
+       mistake a wrapped distance from the oldest ring block for a nearby
+       cut. The IRQ's logical position is authoritative once streaming. */
+    if(a->loop_streaming&&!a->loop_exiting&&cut-a->loop_read>PV_BLOCKS*PV_SECTOR)return;
+    if(cut-a->released>prod-a->released)return; /* still ahead of writer */
+    a->produced=cut;BARRIER();
+    uint32_t first=cut+((0u-cut)&(PV_SECTOR-1u));
+    for(uint32_t off=first;prod-off&&prod-off<=PV_BLOCKS*PV_SECTOR;off+=PV_SECTOR)
+        release_block(p,a,(off/PV_SECTOR)&(PV_BLOCKS-1u));
+    /* The loop may already have wrapped many times. The checkpoint keeps
+       the release seek local, including on fragmented FAT chains. */
+    if(a->loop_exit_bookmarked)a->file=a->loop_exit_file;
+    a->loop_write_pos=s->loop.end-s->loop.fade;
+    a->loop_done=a->loop_write_pos==s->samples;
+    BARRIER();a->loop_tail=1;
+}
 int pv_service(pv_player *p){
     unsigned pick=p->capacity,live=0;uint32_t best=0,rate=0,chosen_gen=0;
     /* Reclaim only fully consumed blocks. Old generations are inaccessible
@@ -364,7 +423,8 @@ int pv_service(pv_player *p){
             a->produced=a->released=0;
             a->consumed=s->data_offset+2u*s->cached-a->offset;
             if(a->loop_mode==1u){
-                a->loop_write_pos=a->loop_prefix;a->loop_bookmarked=0;a->consumed=0;
+                a->loop_write_pos=a->loop_prefix;a->loop_bookmarked=a->loop_exit_bookmarked=0;a->consumed=0;
+                a->loop_tail=a->loop_done=0;
             }
             BARRIER();a->epoch=gen;
         }
@@ -372,6 +432,7 @@ int pv_service(pv_player *p){
         if(a->loop_mode==1u){
             /* Unsigned byte difference remains bounded by the ring capacity,
                including wrap at 4 GiB of logical stream output. */
+            loop_commit_exit(p,a,s);
             uint32_t end=a->consumed;
             while(end-a->released>=PV_SECTOR){release_block(p,a,(a->released/PV_SECTOR)&(PV_BLOCKS-1u));a->released+=PV_SECTOR;}
         }else{
@@ -380,7 +441,7 @@ int pv_service(pv_player *p){
         }
         if(!all_read(a,s))live++;
     }
-    if(!live||!p->free_count)return 0;
+    if(!live)return 0;
     unsigned quota=p->sector_count/live;
     if(quota>PV_BLOCKS)quota=PV_BLOCKS;
     if(!quota)quota=1;
@@ -391,29 +452,48 @@ int pv_service(pv_player *p){
         if(a->epoch!=gen||all_read(a,s))continue;
         uint32_t blocks=a->loop_mode==1u?(a->produced-a->released)/PV_SECTOR:
             (a->produced/PV_SECTOR+!!(a->produced&(PV_SECTOR-1u)))-a->released;
-        if(blocks>=quota)continue;
+        unsigned partial=a->loop_mode==1u&&(a->produced&(PV_SECTOR-1u));
+        if(!partial&&(blocks>=quota||!p->free_count))continue;
         uint32_t fill=available(a,s),r=a->step;
         if(pick==p->capacity||fill*(rate>>4)<best*(r>>4)){pick=i;best=fill;rate=r;chosen_gen=gen;}
     }
     if(pick==p->capacity)return 0;
     pv_voice *a=&p->voice[pick];p->next=(pick+1u)%p->capacity;
     if(!a->active||a->generation!=chosen_gen||a->epoch!=chosen_gen)return 0;
-    uint32_t prod=a->produced,off=a->offset;
     const pv_sample *s=sample_of(p,a);
-    uint32_t total=body_size(s);unsigned looping=a->loop_mode==1u;
-    if(a->generation!=chosen_gen||(!looping&&prod>=total))return 0;
-    unsigned slot=(prod/PV_SECTOR)&(PV_BLOCKS-1u);
-    if(a->blocks[slot]!=PV_NO_BLOCK)return 0;
-    uint32_t n=looping?PV_SECTOR:total-prod;if(n>PV_SECTOR)n=PV_SECTOR;
-    unsigned id=p->free_ids[--p->free_count];
-    a->blocks[slot]=(uint16_t)id;
-    if(looping?loop_fill(a,s,block_ptr(p,id)):mf_read_at(&a->file,off,block_ptr(p,id),n))return -1;
-    /* A retrigger can interrupt a USB read. Never publish its old block for
-       the new generation; next service reclaims old epoch ownership. */
+    unsigned looping=a->loop_mode==1u;
+    if(looping)loop_commit_exit(p,a,s);
+    uint32_t prod=a->produced,off=a->offset,total=body_size(s);
+    if(a->generation!=chosen_gen||(!looping&&prod>=total)||(looping&&a->loop_done))return 0;
+    unsigned slot=(prod/PV_SECTOR)&(PV_BLOCKS-1u),at=looping?prod&(PV_SECTOR-1u):0;
+    uint32_t n=PV_SECTOR-at;
+    if(looping){
+        if(a->loop_tail){
+            uint32_t left=2u*(s->samples-a->loop_write_pos);if(n>left)n=left;
+        }else if(a->loop_release&&a->loop_cut-prod<n)n=a->loop_cut-prod;
+    }else if(n>total-prod)n=total-prod;
+    if(!n)return 0;
+    unsigned id=a->blocks[slot];
+    if(at){if(id==PV_NO_BLOCK)return -1;}
+    else{
+        if(id!=PV_NO_BLOCK||!p->free_count)return 0;
+        id=p->free_ids[--p->free_count];a->blocks[slot]=(uint16_t)id;
+    }
+    uint8_t *dst=block_ptr(p,id)+at;
+    if(looping){
+        if(a->loop_tail){
+            if(loop_raw(p,s,&a->file,a->loop_write_pos,dst,n/2u))return -1;
+            a->loop_write_pos+=n/2u;
+        }else if(loop_fill(p,a,s,dst,n/2u))return -1;
+    }else if(mf_read_at(&a->file,off,dst,n))return -1;
+    /* A retrigger can interrupt USB reads; old generations stay invisible. */
     if(a->generation!=chosen_gen||!a->active)return 0;
     if(!looping)a->offset=off+n;
-    BARRIER();a->produced=prod+n;return (int)n;
+    BARRIER();a->produced=prod+n;
+    if(looping&&a->loop_tail&&a->loop_write_pos==s->samples)a->loop_done=1;
+    return (int)n;
 }
+
 static const uint8_t *span(const pv_player *p,const pv_voice *a,const pv_sample *s,uint32_t i,uint32_t *count){
     if(i<s->cached){*count=s->cached-i;return (const uint8_t *)p->memory+s->attack_offset+2u*i;}
     uint32_t off=s->data_offset+2u*i-body_start(s);
@@ -444,48 +524,66 @@ static uint32_t loop_advance(const mw_loop *l,uint32_t pos,uint32_t n){
 }
 static int loop_ring_peek(const pv_player *p,const pv_voice *a,uint32_t off,int32_t *val){
     if(a->epoch!=a->generation||off-a->consumed>=a->produced-a->consumed)return 0;
+    if(a->loop_release&&!a->loop_tail&&off-a->consumed>=a->loop_cut-a->consumed)return 0;
     unsigned id=a->blocks[(off/PV_SECTOR)&(PV_BLOCKS-1u)];
     if(id==PV_NO_BLOCK)return 0;
     BARRIER();*val=pcm(block_ptr(p,id)+(off&(PV_SECTOR-1u)));return 1;
 }
-static int loop_peek(const pv_player *p,const pv_voice *a,const pv_sample *s,uint32_t pos,uint32_t logical,unsigned streaming,unsigned next,int32_t *val){
+static int loop_peek(const pv_player *p,const pv_voice *a,const pv_sample *s,uint32_t pos,uint32_t logical,unsigned streaming,unsigned exiting,unsigned next,int32_t *val){
+    uint32_t current=streaming?logical:2u*(pos-a->loop_prefix);
+    unsigned raw=exiting||(a->loop_release&&a->loop_cut-current<=2u*next);
+    if(raw){
+        uint32_t source=exiting?pos+next:s->loop.end-s->loop.fade+next-(a->loop_cut-current)/2u;
+        if(source>=s->samples){ /* finite interpolation holds final sample */
+            if(!next)return 0;
+            return loop_peek(p,a,s,pos,logical,streaming,exiting,0,val);
+        }
+        if(a->loop_mode==2u){*val=pcm((const uint8_t *)p->memory+s->attack_offset+2u*source);return 1;}
+    }
     if(a->loop_mode==2u){
-        const uint8_t *raw=(const uint8_t *)p->memory+s->attack_offset;
-        pos=loop_advance(&s->loop,pos,next);*val=pcm(raw+2u*pos);
+        const uint8_t *raw_pcm=(const uint8_t *)p->memory+s->attack_offset;
+        pos=loop_advance(&s->loop,pos,next);*val=pcm(raw_pcm+2u*pos);
         if(s->loop.fade&&pos>=s->loop.end-s->loop.fade){
             uint32_t k=pos-(s->loop.end-s->loop.fade);
-            *val=mw_loop_mix(*val,pcm(raw+2u*(s->loop.start+k)),k,s->loop.fade);
+            *val=mw_loop_mix(*val,pcm(raw_pcm+2u*(s->loop.start+k)),k,s->loop.fade);
         }
         return 1;
     }
     if(!streaming&&pos+next<a->loop_prefix){
         *val=pcm((const uint8_t *)p->memory+s->attack_offset+2u*(pos+next));return 1;
     }
-    uint32_t off=streaming?logical+2u*next:2u*(pos+next-a->loop_prefix);
-    return loop_ring_peek(p,a,off,val);
+    return loop_ring_peek(p,a,current+2u*next,val);
 }
 static void render_loop(pv_player *p,pv_voice *a,const pv_sample *s,pv_track *t,int32_t *mix,uint32_t start,uint32_t frames,unsigned stereo,int32_t l,int32_t r){
     uint32_t pos=a->pos,frac=a->frac,logical=a->loop_read;
-    unsigned streaming=a->loop_streaming;
+    unsigned streaming=a->loop_streaming,exiting=a->loop_exiting;
     for(uint32_t j=start;j<frames;j++){
+        uint32_t current=streaming?logical:2u*(pos-a->loop_prefix);
+        if(a->loop_release&&!exiting&&current==a->loop_cut){exiting=1;pos=s->loop.end-s->loop.fade;}
+        if(exiting&&pos>=s->samples){a->active=0;break;}
         int32_t val,y;
-        if(!loop_peek(p,a,s,pos,logical,streaming,0,&val)){t->underruns+=frames-j;break;}
+        if(!loop_peek(p,a,s,pos,logical,streaming,exiting,0,&val)){t->underruns+=frames-j;break;}
         if(frac){
-            if(!loop_peek(p,a,s,pos,logical,streaming,1,&y)){t->underruns+=frames-j;break;}
+            if(!loop_peek(p,a,s,pos,logical,streaming,exiting,1,&y)){t->underruns+=frames-j;break;}
             val+=(y-val)*(int32_t)(frac>>1)/32768;
         }
         if(!stereo)mix[j]+=val;else{mix[2*j]+=val*l/128;mix[2*j+1]+=val*r/128;}
         uint32_t f=frac+a->step,n=f>>16;frac=f&65535u;
         if(streaming)logical+=2u*n;
-        else if(pos+n>=a->loop_prefix){streaming=1;logical=2u*(pos+n-a->loop_prefix);}
-        pos=loop_advance(&s->loop,pos,n);
+        else if(pos+n>=a->loop_prefix){streaming=1;logical=current+2u*n;}
+        if(exiting)pos+=n;
+        else if(a->loop_release&&a->loop_cut-current<=2u*n){
+            exiting=1;pos=s->loop.end-s->loop.fade+n-(a->loop_cut-current)/2u;
+        }else pos=loop_advance(&s->loop,pos,n);
     }
-    a->pos=pos;a->frac=frac;a->loop_read=logical;a->loop_streaming=(uint8_t)streaming;
+    a->pos=pos;a->frac=frac;a->loop_read=logical;a->loop_streaming=(uint8_t)streaming;a->loop_exiting=(uint8_t)exiting;
+    if(exiting&&pos>=s->samples)a->active=0;
     if(a->loop_mode==1u&&streaming&&a->epoch==a->generation){
         uint32_t n=logical-a->consumed,available=a->produced-a->consumed;
+        if(a->loop_release&&!a->loop_tail&&available>a->loop_cut-a->consumed)available=a->loop_cut-a->consumed;
         a->consumed+=n<available?n:available;
     }
-    if(!all_read(a,s)){uint32_t fill=available(a,s);if(fill<t->min_buffered)t->min_buffered=fill;}
+    if(a->active&&!all_read(a,s)){uint32_t fill=available(a,s);if(fill<t->min_buffered)t->min_buffered=fill;}
 }
 static unsigned collect_mix(pv_player *p,int32_t *mix,uint32_t frames,unsigned stereo,int only_track){
     unsigned stride=stereo?2u:1u;

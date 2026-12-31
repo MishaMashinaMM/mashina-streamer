@@ -1158,10 +1158,13 @@ static int knob_service(void){
                     editor.loop.fade=ms*editor.rate/1000u;se_loop_clamp(&editor);
                 }
             }
-            if(editor.end-editor.start>=2u&&k[3])editor.loop_enabled=(uint8_t)clamped(editor.loop_enabled,k[3],1);
+            if(editor.end-editor.start>=2u&&k[3]){
+                unsigned mode=clamped(editor.loop_enabled?1u+editor.loop.tail:0u,k[3],2);
+                editor.loop_enabled=mode!=0;editor.loop.tail=mode==2;
+            }
             if(k[4])se_zoom(&editor,k[4]);
             if(k[6])se_scroll(&editor,k[6]);
-            if(before.start!=editor.loop.start||before.end!=editor.loop.end||before.fade!=editor.loop.fade||enabled!=editor.loop_enabled){
+            if(before.start!=editor.loop.start||before.end!=editor.loop.end||before.fade!=editor.loop.fade||before.tail!=editor.loop.tail||enabled!=editor.loop_enabled){
                 edit_saved_valid=edit_confirm=0;edit_status="SAVE TO CREATE LOOP WAV";
                 if(preview)request_prepare();
             }
@@ -2070,7 +2073,7 @@ static void ui_edit(void){
             edit_time(s,editor.loop.start,rate);ui_edit_cell(0,"K1 LOOP START",s);
             edit_time(s,editor.loop.end,rate);ui_edit_cell(1,"K2 LOOP END",s);
             n=0;s[0]=0;if(editor.loop.fade&&editor.loop.fade<editor.rate/1000u){num_add(s,&n,editor.loop.fade);str_add(s,&n," F");}else{num_add(s,&n,(editor.loop.fade*1000u+editor.rate/2u)/editor.rate);str_add(s,&n," MS");}ui_edit_cell(2,"K3 CROSSFADE",s);
-            ui_edit_cell(3,"K4 LOOP",editor.loop_enabled?"GATE":"OFF");
+            ui_edit_cell(3,"K4 LOOP/TAIL",editor.loop_enabled?(editor.loop.tail?"TAIL ON":"TAIL OFF"):"OFF");
             textline(207,"PRESET: ZOOM | ALGO: SCROLL",BLUE,1);
             textline(216,"EDIT: SNAP | PLAY: LOOP | SAVE",WHITE,1);
         }else if(edit_page==3){
@@ -2102,7 +2105,7 @@ static void ui_edit(void){
     }else{
         static const char *const labels[5][4]={{"K1 START","K2 END","K3 VIEW WIDTH","K4 SCROLL"},
             {"K1 GAIN","K2 FADE IN","K3 FADE OUT","K4 REVERSE"},{"K1 METHOD","K2 MARK","K3 VIEW WIDTH","K4 SCROLL"},
-            {"K1 FIRST NOTE","K2 ASSIGN","K3 AUDITION","EXPORT"},{"K1 LOOP START","K2 LOOP END","K3 CROSSFADE","K4 LOOP"}};
+            {"K1 FIRST NOTE","K2 ASSIGN","K3 AUDITION","EXPORT"},{"K1 LOOP START","K2 LOOP END","K3 CROSSFADE","K4 LOOP/TAIL"}};
         for(unsigned i=0;i<4;i++)ui_edit_cell(i,labels[edit_page][i],"--");
         textline(207,"SELECT A WAV IN SEL FIRST",BLUE,1);textline(216,"SEL: BACK",WHITE,1);
     }

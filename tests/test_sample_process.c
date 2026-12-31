@@ -194,9 +194,9 @@ int main(void){
     assert(!mf_write_begin(&v,wr,sync_cb)&&!mf_mkdir(&v,v.root,"STREAMER",&root)&&!mf_mkdir(&v,root.cluster,"SAMPLES",&samples));
     assert(!mf_mkdir(&v,samples.cluster,"INPUT",&srcdir)&&!mf_put(&v,srcdir.cluster,"SOURCE.WAV",44+2*loopg.len,generated,&loopg,0,&original)&&!mf_write_end(&v));
     w=parse(&original,&f);assert(!se_init(&edit,&w)&&!edit.loop_enabled);
-    edit.start=100;edit.end=8000;edit.loop=(mw_loop){800,7100,220};edit.loop_enabled=1;sc=samples.cluster;
+    edit.start=100;edit.end=8000;edit.loop=(mw_loop){800,7100,220,0};edit.loop_enabled=1;sc=samples.cluster;
     se_defaults(&p);begin_progress();assert(!se_save_wav(&v,root.cluster,&sc,&original,&edit,&p,&work,wr,sync_cb,progress,0,&saved));
-    w=parse(&saved,&f);assert(w.data_offset==128&&w.loop.start==700&&w.loop.end==7000&&w.loop.fade==220);
+    w=parse(&saved,&f);assert(w.data_offset==132&&w.loop.start==700&&w.loop.end==7000&&w.loop.fade==220&&!w.loop.tail);
     verify(&saved,&loopg,100,7900,&p);verify(&original,&loopg,0,8192,&p);clean();
     static pv_memory pm;static pv_player player;
     assert(!pv_prepare(&player,0,&v,&saved,&pm,60,0)&&player.sample[0].loop.end==7000);
@@ -217,9 +217,27 @@ int main(void){
     memset(&player,0,sizeof player);assert(!pv_prepare_multi(&player,0,&v,bank.cluster,&pm,0)&&!pv_cache_multi(&player));
     pv_arm(&player,&pm);pv_event(&player,PV_EVENT(PV_ON,0,36),1);assert(player.voice[0].loop_mode);
     pv_event(&player,PV_EVENT(PV_OFF,0,36),1);assert(!pv_active(&player));
-    p.reverse=1;begin_progress();assert(!se_save_wav(&v,root.cluster,&sc,&original,&edit,&p,&work,wr,sync_cb,progress,0,&saved));
-    w=parse(&saved,&f);assert(w.loop.start==900&&w.loop.end==7200&&w.loop.fade==220);
-    verify(&saved,&loopg,100,7900,&p);assert(!se_init(&edit,&w)&&edit.loop_enabled);
+    edit.loop.tail=1;p.reverse=1;begin_progress();assert(!se_save_wav(&v,root.cluster,&sc,&original,&edit,&p,&work,wr,sync_cb,progress,0,&saved));
+    w=parse(&saved,&f);assert(w.loop.start==900&&w.loop.end==7200&&w.loop.fade==220&&w.loop.tail==1);
+    verify(&saved,&loopg,100,7900,&p);assert(!se_init(&edit,&w)&&edit.loop_enabled&&edit.loop.tail==1);
+    /* The persisted ON flag follows the file into both mapping modes. */
+    refs[37]=(pv_map_ref){.cluster=saved.cluster,.size=saved.size};params[37].flags=PV_NOTE_GATE;
+    assert(!mf_write_begin(&v,wr,sync_cb)&&!mf_mut_copy(&v,edited.cluster,&saved,bank.cluster,"BANK037.WAV",0,&copy,0,0)&&!mf_write_end(&v));
+    for(unsigned multi=0;multi<2;multi++){
+        memset(&player,0,sizeof player);
+        if(multi)assert(!pv_prepare_multi(&player,0,&v,bank.cluster,&pm,0));
+        else{assert(!pv_prepare_map(&player,0,&v,refs,&pm,0));player.track[0].notes=params;}
+        assert(!pv_cache_multi(&player));pv_arm(&player,&pm);
+        pv_event(&player,PV_EVENT(PV_LOCAL_ON,0,37),1);assert(player.voice[0].source->loop.tail==1);
+        int16_t out[128];int32_t mix[64];
+        for(unsigned i=0;i<16;i++){int rc;while((rc=pv_service(&player))>0){}assert(!rc);pv_render(&player,out,mix,64);}
+        pv_event(&player,PV_EVENT(PV_LOCAL_OFF,0,37),1);assert(player.voice[0].loop_release);
+        for(unsigned i=0;i<600&&pv_active(&player);i++){
+            int rc;while((rc=pv_service(&player))>0){}assert(!rc);pv_render(&player,out,mix,64);
+        }
+        assert(!pv_active(&player)&&!player.track[0].underruns);
+        assert(!pv_service(&player)&&player.free_count==player.sector_count);
+    }
     clean();free(image);
     puts("loop WAV: smpl/msxf, trim/reverse translation, unchanged PCM, CLASSIC/MAP/MULTI GATE PASS");
     puts("EDIT slice export: sequential exact PCM, no overwrite, partial verified prefix and dirty guard PASS");

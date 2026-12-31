@@ -6,10 +6,10 @@ typedef int (*mw_read_at_fn)(void *ctx,uint32_t off,uint8_t *dst,uint32_t bytes)
 /* Frame indices, end exclusive. An absent/invalid loop has end == 0.
    A crossfade overlaps the last fade frames with the first fade frames;
    the next pass resumes at start+fade, avoiding a repeated head. */
-typedef struct {uint32_t start,end,fade;} mw_loop;
+typedef struct {uint32_t start,end,fade,tail;} mw_loop;
 #define MW_FADE_MAX_MS 500u
 static inline int mw_loop_valid(const mw_loop *l,uint32_t samples){
-    return l->start<l->end&&l->end<=samples&&l->end-l->start>=2u&&l->fade<=(l->end-l->start)/2u;
+    return l->start<l->end&&l->end<=samples&&l->end-l->start>=2u&&l->fade<=(l->end-l->start)/2u&&l->tail<=1u;
 }
 static inline int32_t mw_loop_mix(int32_t tail,int32_t head,uint32_t i,uint32_t fade){
     if(!fade)return tail;

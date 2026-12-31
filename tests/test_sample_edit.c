@@ -13,16 +13,20 @@ static int rd(void *ctx,uint32_t off,uint8_t *b,uint32_t n){
     return 0;
 }
 static void put32(uint8_t *b,uint32_t v){for(unsigned i=0;i<4;i++)b[i]=(uint8_t)(v>>(8u*i));}
-static int read_mem(void *ctx,uint32_t off,uint8_t *out,uint32_t n){if(off>136||n>136-off)return -1;memcpy(out,(uint8_t *)ctx+off,n);return 0;}
+static int read_mem(void *ctx,uint32_t off,uint8_t *out,uint32_t n){if(off>140||n>140-off)return -1;memcpy(out,(uint8_t *)ctx+off,n);return 0;}
 static void trailing_metadata(void){
     /* Conventional external smpl chunk AFTER data; our versioned fade
        extension is optional. Malformed or unsupported loop metadata is off. */
-    uint8_t b[136]={0};memcpy(b,"RIFF",4);put32(b+4,128);memcpy(b+8,"WAVEfmt ",8);
+    uint8_t b[140]={0};memcpy(b,"RIFF",4);put32(b+4,128);memcpy(b+8,"WAVEfmt ",8);
     put32(b+16,16);b[20]=1;b[22]=1;put32(b+24,11025);put32(b+28,22050);b[32]=2;b[34]=16;
     memcpy(b+36,"data",4);put32(b+40,8);memcpy(b+52,"smpl",4);put32(b+56,60);
     put32(b+60+28,1);put32(b+60+44,1);put32(b+60+48,3);
     memcpy(b+120,"msxf",4);put32(b+124,8);put32(b+128,1);put32(b+132,1);
-    mw_wav w;assert(!mw_parse(read_mem,b,sizeof b,&w)&&w.data_offset==44&&w.loop.start==1&&w.loop.end==4&&w.loop.fade==1);
+    mw_wav w;assert(!mw_parse(read_mem,b,sizeof b,&w)&&w.data_offset==44&&w.loop.start==1&&w.loop.end==4&&w.loop.fade==1&&!w.loop.tail);
+    put32(b+4,132);put32(b+124,12);put32(b+128,2);put32(b+136,1);
+    assert(!mw_parse(read_mem,b,sizeof b,&w)&&w.loop.fade==1&&w.loop.tail==1);
+    put32(b+136,2);assert(!mw_parse(read_mem,b,sizeof b,&w)&&!w.loop.fade&&!w.loop.tail);
+    put32(b+136,1);
     put32(b+132,10);assert(!mw_parse(read_mem,b,sizeof b,&w)&&w.loop.end==4&&!w.loop.fade);
     put32(b+60+40,1);assert(!mw_parse(read_mem,b,sizeof b,&w)&&!w.loop.end);
     put32(b+60+40,0);put32(b+60+48,UINT32_MAX);assert(!mw_parse(read_mem,b,sizeof b,&w)&&!w.loop.end);
@@ -46,10 +50,10 @@ int main(void){
     assert(se_scroll(&e,INT_MIN)&&e.view==0);
     while(se_zoom(&e,-1)){}
     assert(e.span==e.samples&&e.view==0);
-    assert(!se_init(&e,&w));
-    e.loop_enabled=1;e.loop=(mw_loop){100,800,350};
+    assert(!se_init(&e,&w)&&!e.loop.tail);
+    e.loop_enabled=1;e.loop=(mw_loop){100,800,350,0};
     assert(se_loop_marker(&e,1,-2)&&e.loop.end==600&&e.loop.fade==250);
-    e.loop=(mw_loop){100,800,20};
+    e.loop=(mw_loop){100,800,20,0};
     assert(se_snap(&e,1,rd,&s)==1&&(e.loop.start&1u)&&(e.loop.end&1u)&&e.loop.start<e.loop.end);
     mw_loop before=e.loop;s.fail=1;
     assert(se_snap(&e,1,rd,&s)<0&&e.loop.start==before.start&&e.loop.end==before.end);

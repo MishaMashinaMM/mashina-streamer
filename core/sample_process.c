@@ -6,7 +6,7 @@ static int32_t sample(const uint8_t *p){uint32_t n=p[0]|(uint32_t)p[1]<<8;return
 static void put16(uint8_t *p,uint32_t n){p[0]=(uint8_t)n;p[1]=(uint8_t)(n>>8);}
 static void put32(uint8_t *p,uint32_t n){put16(p,n);put16(p+2,n>>16);}
 #define SE_WAV_HEADER 44u
-#define SE_LOOP_HEADER 128u
+#define SE_LOOP_HEADER 132u
 static void header(uint8_t *p,uint32_t rate,uint32_t bytes,const mw_loop *loop,unsigned h){
     memset(p,0,h);
     memcpy(p,"RIFF",4);put32(p+4,bytes+h-8u);memcpy(p+8,"WAVEfmt ",8);put32(p+16,16);
@@ -15,7 +15,7 @@ static void header(uint8_t *p,uint32_t rate,uint32_t bytes,const mw_loop *loop,u
         memcpy(p+36,"smpl",4);put32(p+40,60);
         put32(p+44+8,1000000000u/rate);put32(p+44+12,60);put32(p+44+28,1);
         put32(p+44+44,loop->start);put32(p+44+48,loop->end-1u);
-        memcpy(p+104,"msxf",4);put32(p+108,8);put32(p+112,1);put32(p+116,loop->fade);
+        memcpy(p+104,"msxf",4);put32(p+108,12);put32(p+112,2);put32(p+116,loop->fade);put32(p+120,loop->tail);
     }
     memcpy(p+h-8u,"data",4);put32(p+h-4u,bytes);
 }
@@ -129,8 +129,8 @@ int se_save_wav(mf_volume *v,uint32_t root,uint32_t *samples,const mf_entry *sou
     if(edit->loop_enabled){
         if(!mw_loop_valid(&edit->loop,edit->samples)||edit->loop.start<edit->start||edit->loop.end>edit->end||
            edit->loop.fade>edit->rate*MW_FADE_MAX_MS/1000u)return -1;
-        w->loop=(mw_loop){edit->loop.start-edit->start,edit->loop.end-edit->start,edit->loop.fade};
-        if(params->reverse)w->loop=(mw_loop){w->frames-w->loop.end,w->frames-w->loop.start,w->loop.fade};
+        w->loop=(mw_loop){edit->loop.start-edit->start,edit->loop.end-edit->start,edit->loop.fade,edit->loop.tail};
+        if(params->reverse)w->loop=(mw_loop){w->frames-w->loop.end,w->frames-w->loop.start,w->loop.fade,w->loop.tail};
         w->header_bytes=SE_LOOP_HEADER;
     }
     if(w->frames>(UINT32_MAX-w->header_bytes)/2u)return -1;

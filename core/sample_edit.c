@@ -7,7 +7,7 @@ int se_init(se_edit *e,const mw_wav *w){
     if(!w||!w->data_bytes||(w->data_bytes&1u)||w->data_offset>UINT32_MAX-w->data_bytes||
        w->channels!=1||w->bits!=16||(w->sample_rate!=11025&&w->sample_rate!=22050&&w->sample_rate!=44100))return -1;
     e->samples=e->end=e->span=w->data_bytes/2u;e->rate=w->sample_rate;e->data_offset=w->data_offset;
-    e->loop=mw_loop_valid(&w->loop,e->samples)?w->loop:(mw_loop){0,e->samples,0};
+    e->loop=mw_loop_valid(&w->loop,e->samples)?w->loop:(mw_loop){0,e->samples,0,0};
     e->loop_enabled=(uint8_t)mw_loop_valid(&w->loop,e->samples);
     e->valid=e->plot_dirty=1;e->drawn_start=e->drawn_end=-2;return 0;
 }
@@ -34,7 +34,7 @@ unsigned se_loop_fade_max(const se_edit *e){
     return minimum((e->loop.end-e->loop.start)/2u,e->rate*MW_FADE_MAX_MS/1000u);
 }
 void se_loop_clamp(se_edit *e){
-    if(e->end-e->start<2u){e->loop=(mw_loop){e->start,e->end,0};e->loop_enabled=0;return;}
+    if(e->end-e->start<2u){e->loop=(mw_loop){e->start,e->end,0,0};e->loop_enabled=0;return;}
     if(e->loop.start<e->start||e->loop.start>=e->end-1u)e->loop.start=e->start;
     if(e->loop.end>e->end||e->loop.end<=e->loop.start+1u)e->loop.end=e->end;
     e->loop.fade=minimum(e->loop.fade,se_loop_fade_max(e));
