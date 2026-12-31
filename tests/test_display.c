@@ -24,6 +24,7 @@ static unsigned yields;
 #define UI_TRANSFER_YIELD() (++yields)
 #include "ui_view.h"
 #include "text.h"
+#include "splash_ui.h"
 #include "mixer_ui.h"
 #include "record_ui.h"
 #include "edit_ui.h"
@@ -37,6 +38,41 @@ static void save_name(const char *name,const char *cursor){
     textline(207,"PLAY SELECT   HOME EXIT",0xffff,1);textline(226,"READY",0xffff,1);
 }
 int main(void){
+    /* Three-second clock deadline, including wrap and skipped frames. */
+    const uint32_t ticks_ms=24000,start=UINT32_MAX-1000000u;
+    assert(splash_frame_at(start,start,ticks_ms)==0);
+    assert(splash_frame_at(start+75u*ticks_ms-1u,start,ticks_ms)==0);
+    assert(splash_frame_at(start+75u*ticks_ms,start,ticks_ms)==1);
+    assert(splash_frame_at(start+2999u*ticks_ms,start,ticks_ms)==39);
+    assert(splash_frame_at(start+3000u*ticks_ms-1u,start,ticks_ms)==39);
+    assert(splash_frame_at(start+3000u*ticks_ms,start,ticks_ms)==SPLASH_FRAMES);
+    assert(splash_frame_at(start+3100u*ticks_ms,start,ticks_ms)==SPLASH_FRAMES);
+    memset(fb,0,sizeof fb);splash_draw();
+    static uint16_t initial[240][240];memcpy(initial,fb,sizeof fb);
+    for(unsigned frame=1;frame<SPLASH_FRAMES;frame++){
+        reset_counts();splash_wave(frame);
+        assert(transfers==7&&area==SPLASH_W*SPLASH_H&&min_x==SPLASH_X&&max_x==SPLASH_X+SPLASH_W);
+        assert(min_y==SPLASH_Y&&max_y==SPLASH_Y+SPLASH_H);
+        for(unsigned b=0;b<SPLASH_BARS;b++){
+            unsigned h=splash_height(b,frame);
+            assert(h>=1&&h<=SPLASH_H/2u);
+            for(unsigned y=0;y<SPLASH_H;y++){
+                unsigned on=y>=SPLASH_H/2u-h&&y<SPLASH_H/2u+h;
+                unsigned x=SPLASH_X+b*3u;
+                assert(fb[SPLASH_Y+y][x]==(on?0xffffu:0u));
+                assert(fb[SPLASH_Y+y][x+1u]==(on?0xffffu:0u));
+                assert(!fb[SPLASH_Y+y][x+2u]);
+            }
+            assert(splash_height(b,0)+splash_height(b,10)==30);
+            assert(splash_height(b,0)==splash_height(b,20));
+        }
+        for(unsigned y=0;y<240;y++)if(y<SPLASH_Y||y>=SPLASH_Y+SPLASH_H)
+            assert(!memcmp(initial[y],fb[y],sizeof fb[y]));
+    }
+    unsigned splash_view=UINT32_MAX;
+    assert(ui_begin_view(&splash_view,HOME));
+    for(unsigned y=0;y<240;y++)for(unsigned x=0;x<240;x++)assert(!fb[y][x]);
+    puts("startup splash: 40 frames, exact 3000 ms deadline, inverted bars, retained text PASS");
     ui_cache_reset();ui_clear(0,240);
     textline(5,"MASHINA STREAMER",0x5e9f,2);
     save_name("PROJECT1","^");

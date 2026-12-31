@@ -14,6 +14,7 @@
 static void ui_stream_yield(void);
 #define UI_TRANSFER_YIELD() ui_stream_yield()
 #include "text.h"
+#include "splash_ui.h"
 #include "record_ui.h"
 #include "mixer_ui.h"
 #include "edit_ui.h"
@@ -1780,7 +1781,7 @@ static void ui_home(void){
     }
     if(about){
         textline(31,"HOME | ABOUT",BLUE,1);textline(62,"MASHINA STREAMER",WHITE,2);
-        textline(96,"V0.11.0 | USB STREAMING SAMPLER",WHITE,1);
+        textline(96,STREAMER_VERSION " | USB STREAMING SAMPLER",WHITE,1);
         textline(115,"6 TRACKS / PCM16 MONO WAV",WHITE,1);
         textline(145,"SELECT: BACK",BLUE,1);return;
     }
@@ -2255,17 +2256,29 @@ void fm1_cstart(void){
     fm1_guard_enable(FM1_GUARD_STACK|FM1_GUARD_WRITE|FM1_GUARD_BUS|FM1_GUARD_PC);
     fm1_usb_host_off();lcd_init();key_init();
     unsigned enc,k[6];uint32_t boot_notes;panel_raw=keys_scan(&enc,k,1,panel_page_led,0,&boot_notes);
-    keyboard.blocked=boot_notes;
     if((panel_raw&BOTH)==BOTH){boot_pending=0;fm1_enter_uboot();}
+    fm1_wdt_feed();splash_draw();uint32_t splash_at=fm1_ticks();
     fm1_adc_init();
     (void)fm1_adc_read(FM1_ADC_MASTER);
-    master_refresh(1);
-    for(unsigned i=0;i<7;i++)(void)stream_encoder_sample(&knob_encoder[i],i==5?enc:i==6?k[5]:k[i]);
     sc_bind(&chop,_chop_start,(unsigned)(((uintptr_t)_chop_end-(uintptr_t)_chop_start)/sizeof(uint32_t)));
     reset_tracks();cc_defaults(&macros);
+    /* Absolute crystal-clock deadline; slow frames are skipped, never extend
+       the splash by accumulating frame delays. Before audio/UART/TIMER5 start. */
+    unsigned shown=0;
+    for(;;){
+        unsigned frame=splash_frame_at(fm1_ticks(),splash_at,TICKS_MS);
+        if(frame==SPLASH_FRAMES)break;
+        if(frame!=shown){fm1_wdt_feed();splash_wave(frame);shown=frame;}
+    }
+    ui_draw(); /* HOME transition starts at the three-second deadline. */
+    /* Re-sample panel and master after the splash, not stale startup input. */
+    panel_raw=keys_scan(&enc,k,1,panel_page_led,0,&boot_notes);
+    keyboard.blocked=boot_notes;raw_prev=stable=panel_raw;
+    master_refresh(1);
+    for(unsigned i=0;i<7;i++)(void)stream_encoder_sample(&knob_encoder[i],i==5?enc:i==6?k[5]:k[i]);
     fm1_audio_init(abuf,HALF_WORDS,isr_alnk0,3);
     fm1_uart1_midi_init(uart_ring,MIDI_RING);fm1_timer5_start(isr_timer5,1);
-    fm1_guard_lock_top();fm1_irq_enable_all();ui_draw();dirty=0;boot_pending=0;
+    fm1_guard_lock_top();fm1_irq_enable_all();dirty=0;boot_pending=0;
     for(;;){
         fm1_wdt_feed();key_service();chop_lazy_service();
         if(record_active){record_service();continue;}
