@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "wifi_rec_ap.h"
+#include "wifi_rx.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -29,7 +30,24 @@ static void eapol(unsigned m4,const struct wifi_sta_ptk *ptk,const uint8_t snonc
     uint8_t digest[20];wc_hmac_sha1(ptk->kck,16,e,99,digest);memcpy(e+81,digest,16);if(corrupt)e[81]^=1;
     sw_rx(&ap,frame,131,0,m4?26000:25000);
 }
+static void rx_desc(void){
+    uint8_t raw[4096]={0},*f=0;unsigned len=0,wcid=0,dec=0;
+    raw[4]=3;raw[6]=30;raw[20]=0x88;
+    raw[48]=0x12;raw[49]=0x34;raw[50]=0x56;raw[51]=0x78;
+    /* n=48, trailer at 52, decrypted and 2 byte pad */
+    be32(raw+52,0x14000);
+    assert(!sw_rx_decode(raw,48,&f,&len,&wcid,&dec)&&f==raw+20&&len==30&&wcid==3&&dec);
+    assert(f[26]==0x12&&f[27]==0x34&&f[28]==0x56&&f[29]==0x78);
+    be32(raw+52,0x14200);assert(sw_rx_decode(raw,48,&f,&len,&wcid,&dec)<0);
+    be32(raw+52,0x14100);assert(sw_rx_decode(raw,48,&f,&len,&wcid,&dec)<0);
+    be32(raw+52,0);assert(!sw_rx_decode(raw,48,&f,&len,&wcid,&dec)&&!dec);
+    assert(sw_rx_decode(raw,0,&f,&len,&wcid,&dec)<0);
+    assert(sw_rx_decode(raw,49,&f,&len,&wcid,&dec)<0);
+    assert(sw_rx_decode(raw,4092,&f,&len,&wcid,&dec)<0);
+    raw[6]=33;assert(sw_rx_decode(raw,48,&f,&len,&wcid,&dec)<0);
+}
 int main(void){
+    rx_desc();
     sw_radio radio={send,key,clear,rnd,0};
     wc_pmk("password",(const uint8_t *)"IEEE",4,pmk);
     const uint8_t expected[]={0xf4,0x2c,0x6f,0xc5,0x2d,0xf0,0xeb,0xef,0x9e,0xbb,0x4b,0x90,0xb3,0x8a,0x5f,0x90,0x2e,0x83,0xfe,0x1b,0x13,0x5a,0x70,0xe2,0x3a,0xed,0x76,0x2e,0x97,0x10,0xa1,0x2e};

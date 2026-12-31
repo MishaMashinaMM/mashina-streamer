@@ -39,7 +39,7 @@ static void ap_put_u64(uint8_t *p, uint64_t v)
 {
     uint32_t i;
     for (i = 0; i < 8u; i++)
-        p[i] = (uint8_t)(v >> (56 - 8 * i));
+        p[7u-i] = (uint8_t)v, v >>= 8;
 }
 
 static uint64_t ap_get_u64(const uint8_t *p)
@@ -213,7 +213,7 @@ static void ap_le64(uint8_t *p, uint64_t v)
 {
     uint32_t i;
     for (i = 0; i < 8u; i++)
-        p[i] = (uint8_t)(v >> (8 * i));
+        p[i] = (uint8_t)v, v >>= 8;
 }
 
 /* the 24-byte header: fc0 (type, subtype), fc1 (the To/From DS flags), RA = the receiver; addr2 and addr3 are this AP */

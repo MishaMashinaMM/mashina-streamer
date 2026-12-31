@@ -66,10 +66,9 @@ void wc_sha1_done(struct wc_sha1 *s, uint8_t out[20])
     pad = 0;
     while (s->bn != 56u)
         wc_sha1_add(s, &pad, 1);
-    for (i = 0; i < 8u; i++) {
-        uint8_t c = (uint8_t)(bits >> (56 - 8 * i));
-        wc_sha1_add(s, &c, 1);
-    }
+    uint8_t length[8];
+    for (i = 0; i < 8u; i++) {length[7u-i] = (uint8_t)bits;bits >>= 8;}
+    wc_sha1_add(s, length, 8);
     for (i = 0; i < 20u; i++)
         out[i] = (uint8_t)(s->h[i / 4u] >> (24 - 8 * (i % 4u)));
 }

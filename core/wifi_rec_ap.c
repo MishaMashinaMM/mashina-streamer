@@ -4,6 +4,13 @@
 #include "wifi_rec_ap.h"
 #include <string.h>
 
+/* Exact modulo-32-bit milliseconds without a 64-bit division runtime. */
+static uint32_t sw_ms(uint64_t us){
+    if(!(us>>32))return (uint32_t)us/1000u;
+    uint32_t q=0,r=0;
+    for(unsigned i=0;i<64;i++){r=(r<<1)|(unsigned)(us>>63);us<<=1;q<<=1;if(r>=1000u){r-=1000u;q|=1;}}
+    return q;
+}
 static int slot(sw_ap *s,const uint8_t *mac){
     struct wifi_ap_client *c=wifi_ap_find_client(&s->ap,mac);
     return c?(int)(c-s->ap.clients):-1;
@@ -33,7 +40,7 @@ static void udp(void *ctx,int64_t us,uint32_t src,uint16_t sport,uint32_t dst,ui
         }
         s->negotiated=1;s->source_slot=s->rx_slot;
     }
-    (void)vb_receiver_push(&s->receiver,src,p,n,(uint32_t)(us/1000));
+    (void)vb_receiver_push(&s->receiver,src,p,n,sw_ms((uint64_t)us));
 }
 static uint32_t dhcp(struct wifi_ip *ip,const uint8_t *mac,const uint8_t *p,uint32_t n,uint8_t *out){
     sw_ap *s=ip->ctx;uint8_t reply[WIFI_AP_DHCP_MSG_MAX];
@@ -76,7 +83,7 @@ static void eapol_tx(sw_ap *s,unsigned i,unsigned m3){
 }
 void sw_rx(sw_ap *s,const uint8_t *f,unsigned n,unsigned verified,uint64_t us){
     if(!s||!s->active||!f||n<24||n>SW_FRAME_MAX)return;
-    uint32_t now=(uint32_t)(us/1000);
+    uint32_t now=sw_ms((uint64_t)us);
     unsigned sub=f[0]&0xFCu;int i=slot(s,f+10);
     if((f[0]&0x0Cu)==0){
         if((sub==0xB0||sub==0||sub==0xA0||sub==0xC0)&&memcmp(f+4,s->ap.mac,6))return;
@@ -116,7 +123,7 @@ void sw_rx(sw_ap *s,const uint8_t *f,unsigned n,unsigned verified,uint64_t us){
 }
 void sw_poll(sw_ap *s,uint64_t us){
     if(!s||!s->active)return;
-    uint32_t now=(uint32_t)(us/1000);
+    uint32_t now=sw_ms((uint64_t)us);
     if(us>=s->beacon_at){(void)tx(s,wifi_ap_build_beacon(&s->ap,us,s->tx),8);s->beacon_at=us+102400u;}
     for(unsigned i=0;i<WIFI_AP_CLIENTS;i++)if(s->pending[i]&&(int32_t)(now-s->due[i])>=0){
         if(++s->tries[i]>4){
