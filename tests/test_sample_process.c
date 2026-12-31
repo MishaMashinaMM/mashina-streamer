@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "sample_process.h"
+#include "sel_tree.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -95,7 +96,7 @@ int main(void){
     se_defaults(&p);verify(&original,&g,0,g.len,&p);
     /* Slice export is source-exact, checked and sequentially named. A
        pre-existing CHOPS filename/dir must not be reused. */
-    sc_chop chop;sc_reset(&chop,edit.start,edit.end);assert(!sc_equal(&chop,4));
+    uint32_t edges[257];sc_chop chop;sc_bind(&chop,edges,257);sc_reset(&chop,edit.start,edit.end);assert(!sc_equal(&chop,4));
     uint32_t chop_folder=0;unsigned completed=0;
     begin_progress();assert(!se_save_slices(&v,root.cluster,&sc,&original,&edit,&chop,&work,wr,sync_cb,progress,0,&chop_folder,work.slices,&completed));
     assert(completed==4&&phase_mask==14u&&last_percent==100);
@@ -107,10 +108,22 @@ int main(void){
     assert(mf_find_file(&v,chop_folder,"chop001.wav",&e)==1&&e.cluster==first_chop.cluster);
     verify(&e,&g,chop.edge[0],chop.edge[1]-chop.edge[0],&p);
     verify(&original,&g,0,g.len,&p);clean();
+    /* Ordinary chops can exceed the entire MIDI range; batch MAP cannot. */
+    assert(!sc_equal(&chop,160));
+    begin_progress();assert(!se_save_slices(&v,root.cluster,&sc,&original,&edit,&chop,&work,wr,sync_cb,progress,0,&chop_folder,0,&completed));
+    assert(completed==160&&mf_find_file(&v,chop_folder,"chop173.wav",&e)==1);
+    verify(&e,&g,chop.edge[159],chop.edge[160]-chop.edge[159],&p);
+    unsigned pre=writes;assert(se_save_slices(&v,root.cluster,&sc,&original,&edit,&chop,&work,wr,sync_cb,0,0,&chop_folder,work.slices,&completed)<0&&writes==pre);
+    clean();
+    assert(!mf_write_begin(&v,wr,sync_cb)&&!mf_mkdir(&v,chop_folder,"chop9999.wav",&e)&&!mf_write_end(&v));
+    assert(!sc_equal(&chop,2));
+    begin_progress();assert(!se_save_slices(&v,root.cluster,&sc,&original,&edit,&chop,&work,wr,sync_cb,progress,0,&chop_folder,0,&completed));
+    assert(completed==2&&mf_find_file(&v,chop_folder,"chop10000.wav",&e)==1);
+    clean();
     generator notes={.len=4096,.rate=11025,.pulses=1};mf_entry take;
     assert(!mf_write_begin(&v,wr,sync_cb)&&!mf_put(&v,srcdir.cluster,"NOTES.WAV",44+2*notes.len,generated,&notes,0,&take)&&!mf_write_end(&v));
     se_edit ne;w=parse(&take,&f);assert(!se_init(&ne,&w));
-    sc_chop nc;sc_reset(&nc,0,notes.len);assert(!sc_equal(&nc,4));
+    uint32_t ne_edges[5];sc_chop nc;sc_bind(&nc,ne_edges,5);sc_reset(&nc,0,notes.len);assert(!sc_equal(&nc,4));
     uint32_t inst=0,first_inst=0,folder=0;
     begin_progress();assert(!se_save_multisamples(&v,root.cluster,&inst,&take,&ne,&nc,&work,wr,sync_cb,progress,0,&folder,work.slices,&completed,36,1000));
     assert(completed==4&&folder&&mf_find_file(&v,folder,"note036.wav",&e)==1);
@@ -118,6 +131,33 @@ int main(void){
     for(unsigned i=0;i<4;i++)verify(&work.slices[i],&notes,1024*i+201,622,&p);
     begin_progress();assert(!se_save_multisamples(&v,root.cluster,&inst,&take,&ne,&nc,&work,wr,sync_cb,progress,0,&folder,work.slices,&completed,36,1000));
     assert(folder!=first_inst&&mf_find_file(&v,first_inst,"note036.wav",&e)==1);clean();
+    /* SEL tree: visible root contents, one branch, closed project packages,
+       no directory-count limit, cursor retained on refresh. */
+    mf_entry projects,prj,private_dir,src_again;
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!mf_mkdir(&v,root.cluster,"PROJECTS",&projects));
+    assert(!mf_mkdir(&v,projects.cluster,"ACTIVE",&prj));
+    assert(!mf_mkdir(&v,prj.cluster,"PRIVATE",&private_dir));
+    assert(!mf_write_end(&v));
+    st_catalog cat;assert(st_mount(&v,&cat)==1);
+    sb_tree tree;assert(!sb_open(&v,&cat,&tree));assert(tree.count>=3);
+    assert(sb_selected(&tree)->parent==root.cluster);
+    while(sb_selected(&tree)->entry.cluster!=sc){assert(tree.index<tree.top+tree.count-1);assert(!sb_move(&v,&cat,&tree,1));}
+    assert(sb_selected(&tree)->flags&SB_PROTECTED);
+    assert(!sb_expand(&v,&cat,&tree,1)&&sb_selected(&tree)->flags&SB_OPEN);
+    assert(mf_find_dir(&v,sc,"CHOPS",&src_again)==1); /* find through visible branch */
+    while(sb_selected(&tree)->entry.cluster!=src_again.cluster){assert(tree.more||tree.index<tree.top+tree.count-1);assert(!sb_move(&v,&cat,&tree,1));}
+    assert(sb_selected(&tree)->flags&SB_PROTECTED);
+    assert(!sb_expand(&v,&cat,&tree,1)&&sb_selected(&tree)->flags&SB_OPEN);
+    assert(!sb_move(&v,&cat,&tree,20));assert(sb_selected(&tree)->depth==2);
+    sb_row remembered=*sb_selected(&tree);assert(!sb_refresh(&v,&cat,&tree));
+    assert(sb_selected(&tree)->entry.cluster==remembered.entry.cluster);
+    assert(!sb_move(&v,&cat,&tree,-10000)&&tree.index==0);
+    while(sb_selected(&tree)->entry.cluster!=projects.cluster){assert(tree.more||tree.index<tree.top+tree.count-1);assert(!sb_move(&v,&cat,&tree,1));}
+    assert(!sb_expand(&v,&cat,&tree,1)&&tree.expanded[0]==projects.cluster&&!tree.expanded[1]);
+    assert(!sb_move(&v,&cat,&tree,1)&&sb_selected(&tree)->flags&SB_PROJECT);
+    assert(!sb_expand(&v,&cat,&tree,1)&&!(sb_selected(&tree)->flags&SB_OPEN));
+    clean();
     /* Read failure in peak pass must not open a write transaction. */
     p.gain_step=SE_GAIN_NORMALIZE;fail_lba=DATA+original.cluster-2+1;v.data_cached=UINT32_MAX;
     unsigned before=writes;begin_progress();assert(se_save_wav(&v,root.cluster,&sc,&original,&edit,&p,&work,wr,sync_cb,progress,0,&saved)<0);

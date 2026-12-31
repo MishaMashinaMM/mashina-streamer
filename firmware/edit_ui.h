@@ -22,8 +22,16 @@ static unsigned chop_style(unsigned col,int a,int b,const uint32_t marks[4],int 
 }
 static void ui_edit_wave_marks(se_edit *e,const sc_chop *chop,int cursor){
     uint32_t marks[4]={0};
-    if(chop&&e->valid)for(unsigned i=1;i<chop->count;i++){
-        int c=se_column(e,chop->edge[i]);if(c>=0&&c<(int)SE_COLS)marks[c/32]|=1u<<(c%32);
+    if(chop&&chop->count&&e->valid){
+        /* At most one lookup per display column, even with dense markers. */
+        unsigned i=sc_lower_bound(chop,e->view);if(!i)i=1;
+        while(i<chop->count){
+            int c=se_column(e,chop->edge[i]);if(c>=(int)SE_COLS||c<0)break;
+            marks[c/32]|=1u<<(c%32);
+            uint32_t next=se_bin(e,(unsigned)c+1);
+            if(c==(int)SE_COLS-1)break;
+            unsigned j=sc_lower_bound(chop,next);i=j>i?j:i+1;
+        }
     }
     if(!e->valid)cursor=-1;
 

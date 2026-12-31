@@ -254,7 +254,7 @@ int main(void){
     reset_counts();ui_edit_cell(0,"K1 GAIN","105%");
     assert(transfers&&min_y==164&&max_y==172&&min_x>=6&&max_x<=114);
     reset_counts();ui_edit_cell(0,"K1 GAIN","105%");ui_edit_wave(&editor);assert(!transfers);
-    sc_chop chops={.count=2,.edge={editor.start,editor.view+1500,editor.end}};
+    uint32_t chop_edges[]={editor.start,editor.view+1500,editor.end};sc_chop chops={.count=2,.capacity=3,.edge=chop_edges};
     reset_counts();ui_edit_wave_marks(&editor,&chops,-1);
     assert(area==2u*EDIT_H&&min_y==EDIT_Y&&max_y==EDIT_Y+EDIT_H);
     reset_counts();ui_edit_wave_marks(&editor,&chops,-1);assert(!transfers);

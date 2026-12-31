@@ -20,7 +20,7 @@ SECTIONS {
     _data_load = LOADADDR(.data);
     _image_end = LOADADDR(.data) + SIZEOF(.data);
     .bss (NOLOAD) : { . = ALIGN(4); _bss_start = .; *(.bss*) *(.sbss*) *(COMMON) . = ALIGN(4); _bss_end = .; } > RAM
-    .pool (NOLOAD) : { . = ALIGN(4); _pool_start = .; *(.pool*) . = ALIGN(4); _pool_end = .; } > POOL
+    .pool (NOLOAD) : { . = ALIGN(4); _pool_start = .; *(.pool*) . = ALIGN(4); _chop_start = .; . = ORIGIN(POOL)+LENGTH(POOL); _chop_end = .; _pool_end = .; } > POOL
     .noinit (NOLOAD) : { *(.noinit*) } > NOINIT
     _guard0 = 0x01C76000; _ustack_lo = 0x01C76100; _ustack_top = 0x01C7A000;
     _guard1 = 0x01C7A000; _sstack_lo = 0x01C7A100; _sstack_top = 0x01C7C000;
@@ -33,3 +33,5 @@ ASSERT((SIZEOF(.ram_text) == 0) || (_ram_text_load >= ORIGIN(XIP) && _ram_text_l
 ASSERT(_bss_end <= ORIGIN(RAM)+LENGTH(RAM), "RAM budget exceeded")
 ASSERT(_pool_start == ORIGIN(POOL) && _pool_end <= ORIGIN(POOL)+LENGTH(POOL), "POOL budget exceeded")
 ASSERT(SIZEOF(.pool) >= 256K, "missing expanded audio arena")
+
+ASSERT(_chop_end - _chop_start >= 8, "no marker workspace")
