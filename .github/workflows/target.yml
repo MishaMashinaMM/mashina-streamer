@@ -1,7 +1,7 @@
 name: STREAMER FM1 target and FWSC audit
 on:
   push:
-    branches: [main]
+    branches: [main, fwsc-v0.14.0]
     paths: ['firmware/**', 'core/**', 'tools/**', 'Makefile', 'tests/package_chip_gate.c', 'docs/**', 'LICENSES/**', '.github/workflows/target.yml']
   workflow_dispatch:
 permissions:
