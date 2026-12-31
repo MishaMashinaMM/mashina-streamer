@@ -72,6 +72,11 @@ typedef struct {
     uint8_t sector[MF_RECORD_BATCH_BYTES];
 } mf_record;
 int mf_record_open(mf_volume *v,mf_record *r,uint32_t parent,const char *name,uint32_t rate,uint32_t max_pcm);
+/* Explicit USB performance test: unpublished contiguous free extent only.
+   Bytes must be whole batches, <=2 MiB; never convertible to a named WAV. */
+#define MF_SCRATCH_MAX_BYTES (2u*1024u*1024u)
+int mf_record_open_scratch(mf_volume *v,mf_record *r,uint32_t bytes);
+int mf_record_discard_verified(mf_record *r);
 int mf_record_set_batch(mf_record *r,mf_checked_blocks_fn fn);
 /* Caller-owned checksum table must fit the entire reserved length, and
    must remain live through finish/abort. Do not publish before verification. */

@@ -62,7 +62,9 @@ static fx_state effects;
 static fx_eq project_eq;
 static up_result perf_seq,perf_multi,perf_live_result;
 static up_stats perf_live_stats;
-static unsigned perf_live,perf_ready;
+static unsigned perf_live,perf_ready,perf_write_ready,perf_write_confirm;
+static up_write_result perf_write_result;
+static const char *perf_write_status="READY";
 static uint32_t perf_live_at;
 static cc_bank macros;
 static cc_runtime cc_rt;
@@ -104,7 +106,7 @@ static const char *record_status="READY";
 static char record_name[13]="rec001.wav";
 /* Snapshot before the arena is returned to playback; no live redraw
    or additional USB requests from error reporting. */
-static struct {uint32_t packets,rate,bulk_us;uint16_t rx;uint8_t csr,reason,schedule,channels,bits,stage,opcode,owner,saved;} record_diag;
+static struct {uint32_t packets,rate,bulk_us,stall_us;uint16_t rx,stall_offset;uint8_t csr,reason,schedule,channels,bits,stage,opcode,owner,saved,stall_csr,buffered;} record_diag;
 static const uint32_t record_rates[]={11025,22050,44100};
 static int us_capture_pump(unsigned bulk);
 static void ui_draw(void);
@@ -292,7 +294,7 @@ static void reset_tracks(void){
 }
 static void disconnect(const char *why){
     close_gate();playing=buffering=pending_stop=mounted=preview=auto_pending=prepared_mask=0;player.mask=0;
-    perf_ready=perf_live=0;perf_live_stats=(up_stats){0};perf_live_result=(up_result){0};
+    perf_ready=perf_live=perf_write_ready=perf_write_confirm=0;perf_write_status="READY";perf_live_stats=(up_stats){0};perf_live_result=(up_result){0};
     memset(&catalog,0,sizeof catalog);memset(&folders,0,sizeof folders);memset(&files,0,sizeof files);
     if(screen==EDIT){editor.valid=0;editor.plot_dirty=1;edit_saved_valid=edit_confirm=0;edit_status=why;}
     reset_tracks();project_eq=(fx_eq){0};cc_defaults(&macros);cc_rt=(cc_runtime){0};rec_wait=rec_delete=rec_pick=0;cc_rd=cc_wr;project_name[0]=0;save_confirm=0;if(save_done){save_done=0;ui_clear(186,54);}fm1_usb_host_off();status=why;dirty=1;
@@ -305,7 +307,7 @@ static void mount_usb(void){
     if(mf_mount(&vol,read_sector,ticks_cb,0,us_blocks)){disconnect("FAT32 REQUIRED");return;}
     int rc=st_mount(&vol,&catalog);
     if(rc!=1){disconnect(rc<0?"DIRECTORY ERROR":"STREAMER FOLDER REQUIRED");return;}
-    mounted=1;perf_ready=perf_live=0;perf_live_stats=(up_stats){0};perf_live_result=(up_result){0};status="READY";dirty=1;
+    mounted=1;perf_ready=perf_live=perf_write_ready=perf_write_confirm=0;perf_write_status="READY";perf_live_stats=(up_stats){0};perf_live_result=(up_result){0};status="READY";dirty=1;
 }
 static int perf_read(void *ctx,uint32_t lba){
     (void)ctx;fm1_wdt_feed();us_lba=~0u;return us_read(lba)||sie_fault?-1:0;
@@ -327,6 +329,60 @@ static void perf_run(void){
     play_events=button_events=0;cc_rd=cc_wr;
     fm1_icfg_set(ie);fm1_irq_on();
     resume_performance(paused);dirty=1;
+}
+static void perf_write_progress(void *ctx,unsigned percent){
+    (void)ctx;char msg[]="WRITING TEST 000%";
+    msg[13]=(char)('0'+percent/100u);msg[14]=(char)('0'+percent/10u%10u);msg[15]=(char)('0'+percent%10u);
+    probe_status(msg);fm1_wdt_feed();
+}
+static void perf_write_verify(void *ctx,unsigned percent){
+    (void)ctx;char msg[]="VERIFYING TEST 000%";
+    msg[15]=(char)('0'+percent/100u);msg[16]=(char)('0'+percent/10u%10u);msg[17]=(char)('0'+percent%10u);
+    probe_status(msg);fm1_wdt_feed();
+}
+static void perf_write_run(void){
+    perf_write_confirm=0;dirty=1;
+    if(!mounted){mount_usb();if(!mounted){perf_write_status="CONNECT USB STICK";return;}}
+    if(vol.writing||buffering||preview||record_active)return;
+    if(vol.write_failed||sie_fault){perf_write_status="USB ERROR - CHECK STICK";return;}
+    if(!us_media_present()){disconnect("USB REMOVED");perf_write_status="USB REMOVED";return;}
+    /* Exclusively reuse the recording workspace, never modify an assigned WAV.
+       Automatic MIDI preparation after the checked scratch space is released. */
+    request_prepare();auto_pending=0;buffering=1;perf_live=0;
+    memset(&player,0,sizeof player);
+    us_record_link *link=&arena.recording;mf_record *r=&link->pcm.file;
+    memset(r,0,sizeof *r);perf_write_ready=0;perf_write_result=(up_write_result){0};
+    perf_write_status="RESERVING TEST SPACE";probe_status(perf_write_status);
+    int rc=mf_write_begin(&vol,write_sector,sync_usb),verified=0;
+    const char *result=rc==MF_WRITE_DIRTY?"USB DIRTY - REPAIR ON PC":"USB WRITE INIT FAILED";
+    if(!rc){rc=mf_record_open_scratch(&vol,r,MF_SCRATCH_MAX_BYTES);result=rc==-2?"NO CONTIGUOUS SPACE":"TEST RESERVE FAILED";}
+    if(!rc){rc=mf_record_set_deferred(r,us_record_blocks,us_record_readback,link->checksums,SR_MAX_CHECKSUMS,perf_write_verify);result="TEST SETUP FAILED";}
+    if(!rc){
+        rc=up_write_run(r,link->pcm.ring,ticks_cb,0,FM1_TICKS_PER_US,perf_write_progress,&perf_write_result);
+        result="USB WRITE TEST FAILED";
+        if(rc>=0){
+            /* Verify all complete batches even on a budget-limited test. */
+            if(mf_record_discard_verified(r))result="TEST VERIFY FAILED";
+            else{verified=1;result=rc?"TIME LIMIT - VERIFIED":"WRITE TEST VERIFIED";}
+        }
+    }
+    /* Unwritten reservations can be released. If any writes were attempted
+       without a verified discard, keep the dirty guard and fail closed. */
+    if(r->v&&!sie_fault&&!vol.write_failed){
+        if(r->size!=44u)vol.write_failed=1;
+        else if(mf_record_abort(r))vol.write_failed=1;
+    }
+    if(vol.writing){
+        if(sie_fault){vol.write_failed=1;vol.writing=0;}
+        else if(mf_write_end(&vol))verified=0;
+    }
+    uint32_t ie=fm1_icfg();fm1_irq_off();
+    for(unsigned i=0;i<7;i++)knob_steps[i]=0;
+    play_events=button_events=0;midi_rd=midi_wr;cc_rd=cc_wr;
+    fm1_icfg_set(ie);fm1_irq_on();
+    if(sie_fault||vol.write_failed){unsigned bad_verify=r->verify_failed;disconnect("USB ERROR - CHECK STICK ON PC");perf_write_status=bad_verify?"VERIFY FAILED - CHECK STICK":"USB ERROR - CHECK STICK";}
+    else{request_prepare();perf_write_ready=verified;perf_write_status=result;}
+    dirty=1;
 }
 static void perf_toggle(void){
     if(!mounted){mount_usb();if(!mounted)return;}
@@ -434,7 +490,7 @@ static int edit_open(void){
 static int enter_screen(unsigned s){
     if(s==EDIT&&screen==EDIT)return 0;
     unsigned old_screen=screen,return_sel=screen==EDIT&&editor.valid;
-    play_events=0; /* Do not apply a pending PLAY to a different page. */
+    play_events=0;perf_write_confirm=0; /* Do not apply a pending PLAY to a different page. */
     if(preview)request_prepare();
     dismiss_save_result();if(s!=LFO){rec_delete=0;if(rec_wait==1||(rec_wait==2&&s!=FX&&s!=GLO))rec_wait=0;}screen=s;calibration=about=hold_armed=0;
     ui_edit_mode_set(s==EDIT);
@@ -589,7 +645,8 @@ static void rec_buttons(unsigned b){
     dirty=1;
 }
 static void glo_knobs(const int32_t k[6]){
-    if(k[5]){if(ui_page_turn(&glo_page,k[5],4))dirty=1;return;}
+    if(k[5]){if(ui_page_turn(&glo_page,k[5],5)){perf_write_confirm=0;dirty=1;}return;}
+    if(glo_page==4){if(k[3]&&rec_wait!=2){perf_write_confirm=k[3]>0;dirty=1;}return;}
     if(glo_page==3){if(k[3]>0&&rec_wait!=2)perf_run();return;}
     if(glo_page==2){
         for(unsigned i=0;i<4;i++)if(k[i]&&macro_target(CT_EQ_LOW+i))return;
@@ -875,6 +932,8 @@ static void record_end(unsigned want_save){
     }
     /* Preserve root cause and input format independently of playback arena. */
     record_diag.packets=r->packets;record_diag.bulk_us=link->bulk_max_us;record_diag.rx=link->last_rx;record_diag.csr=link->last_csr;
+    record_diag.stall_us=link->fail_bulk_us;record_diag.stall_offset=link->fail_bulk_offset;record_diag.stall_csr=link->fail_bulk_csr;
+    record_diag.buffered=(uint8_t)(r->accepted&&!link->bulk_max_us);
     record_diag.reason=r->file.verify_failed?SR_FAIL_VERIFY:r->failed;record_diag.schedule=link->schedule.failed;
     record_diag.saved=(uint8_t)saved;
     record_diag.stage=link->fail_latched?link->fail_stage:link->stage;
@@ -942,7 +1001,10 @@ static void record_service(void){
     unsigned b=button_events;button_events=play_events=0;
     if((b&KEY_REC)||r->full||r->failed||sie_fault){record_end(!r->failed&&!sie_fault);return;}
     if(us_capture_pump(0)||r->failed){record_end(0);return;}
-    if(sr_capture_drain(r,0)<0||r->failed||sie_fault){record_end(0);return;}
+    if(r->full){record_end(1);return;}
+    /* No bulk data writes for short takes; the pre-reserved extent is filled
+       only after the mic stops. Longer takes switch once, before ring pressure. */
+    if(sr_capture_drain_live(r)<0||r->failed||sie_fault){record_end(0);return;}
     /* No other screen redraw, ADC, CC, cache rebuild, idle delay or preview
        during capture. Meter changes use short local transfers. */
     uint32_t now=fm1_ticks();
@@ -978,6 +1040,7 @@ static void start_audio(unsigned audition){
 static void play_action(void){
     if(screen==REC)return;
     if(screen==GLO&&glo_page==3){perf_toggle();return;}
+    if(screen==GLO&&glo_page==4&&perf_write_confirm){perf_write_run();return;}
     if(screen==SAVE){project_action();return;}
     if(screen==EDIT){
         if(edit_confirm){edit_confirm=0;dirty=1;}
@@ -1008,6 +1071,7 @@ static void ui_status(void){
     char s[40]={0};unsigned n=0;
     if(screen==SAVE&&save_done)return;
     if(screen==REC){textline(226,record_status,record_active?GREEN:WHITE,1);return;}
+    if(screen==GLO&&glo_page==4){textline(226,perf_write_status,WHITE,1);return;}
     if(screen==EDIT){textline(226,preview?"PREVIEW PLAYING":edit_confirm?"SAVE AGAIN TO WRITE WAV":editor.valid?edit_status:status,preview?GREEN:WHITE,1);return;}
     if(playing&&!preview&&screen!=SAVE){
         unsigned u=0;for(unsigned i=0;i<PV_TRACKS;i++)u+=player.track[i].underruns;
@@ -1100,7 +1164,7 @@ static void ui_home(void){
     }
     if(about){
         textline(31,"HOME | ABOUT",BLUE,1);textline(62,"MASHINA STREAMER",WHITE,2);
-        textline(96,"V0.8.3 | USB STREAMING SAMPLER",WHITE,1);
+        textline(96,"V0.8.4 | USB STREAMING SAMPLER",WHITE,1);
         textline(115,"6 TRACKS / PCM16 MONO WAV",WHITE,1);
         textline(145,"SELECT: BACK",BLUE,1);return;
     }
@@ -1168,10 +1232,14 @@ static void ui_record_screen(void){
     textline(164,s,WHITE,1);
     s[0]=0;n=0;
     if(record_diag.bulk_us){str_add(s,&n,"BULK MAX: ");num_add(s,&n,record_diag.bulk_us);str_add(s,&n," US");}
+    else if(record_diag.buffered&&record_diag.saved)str_add(s,&n,"BUFFERED SAVE");
     textline(175,s,BLUE,1);
     s[0]=0;n=0;if(record_max){str_add(s,&n,"MAX ");num_add(s,&n,record_max);str_add(s,&n," S");}
     text_region(6,186,84,s,BLUE,0,1,0);
     record_time_field();
+    s[0]=0;n=0;
+    if(record_diag.stall_us){str_add(s,&n,"STALL:");num_add(s,&n,record_diag.stall_us);str_add(s,&n,"US CSR:");num_add(s,&n,record_diag.stall_csr);str_add(s,&n," OFF:");num_add(s,&n,record_diag.stall_offset);}
+    textline(202,s,BLUE,1);
     textline(213,"REC: START / STOP",BLUE,1);
 }
 static void ui_fx(void){
@@ -1223,7 +1291,7 @@ static void ui_eq(void){
     static const char *const labels[]={"LOW","MID","HIGH","EQ"};
     static const char *const knobs[]={"K1","K2","K3","K4"};
     int values[4]={project_eq.low,project_eq.mid,project_eq.high,project_eq.on};
-    textline(31,"GLO 3/4 | GLOBAL EQ",BLUE,1);
+    textline(31,"GLO 3/5 | GLOBAL EQ",BLUE,1);
     for(unsigned i=0;i<4;i++){
         unsigned x=60*i;char v[40]={0};unsigned n=0;
         border(x,45,60,149);ui_k_option(x,45,60,knobs[i],WHITE);
@@ -1259,7 +1327,7 @@ static void perf_ms(char *s,unsigned us,unsigned valid){
 }
 static void ui_perf(void){
     char s[40];unsigned n=0;
-    textline(31,"GLO 4/4 | USB PERFORMANCE",BLUE,1);
+    textline(31,"GLO 4/5 | USB PERFORMANCE",BLUE,1);
     perf_num(s,perf_seq.kbps,perf_ready," KB/S");perf_cell(0,44,120,44,"SEQ READ",s);
     perf_num(s,perf_multi.kbps,perf_ready," KB/S");perf_cell(120,44,120,44,"MULTI READ",s);
     unsigned avg=perf_live?perf_live_result.avg_us:(perf_seq.avg_us+perf_multi.avg_us)/2;
@@ -1277,10 +1345,24 @@ static void ui_perf(void){
     textline(196,s,WHITE,1);
     textline(213,perf_live?"K4: TEST | PLAY: STOP MONITOR":"K4: RUN TEST | PLAY: LIVE MONITOR",BLUE,1);
 }
+static void ui_perf_write(void){
+    char s[40];
+    textline(31,"GLO 5/5 | USB WRITE TEST",BLUE,1);
+    perf_num(s,perf_write_result.io.kbps,perf_write_ready," KB/S");perf_cell(0,44,120,44,"SEQ WRITE",s);
+    perf_num(s,perf_write_result.bytes/1024u,perf_write_ready," KIB");perf_cell(120,44,120,44,"TESTED DATA",s);
+    perf_ms(s,perf_write_result.io.avg_us,perf_write_ready);perf_cell(0,88,120,44,"AVG LATENCY",s);
+    perf_ms(s,perf_write_result.io.peak_us,perf_write_ready);perf_cell(120,88,120,44,"PEAK LATENCY",s);
+    textline(140,"2 KIB BATCHES | UP TO 2 MIB",BLUE,1);
+    textline(156,"TEMP SPACE ONLY - NO FILE",WHITE,1);
+    textline(171,"KEEP USB CONNECTED DURING TEST",WHITE,1);
+    textline(196,perf_write_confirm?"PLAY TO CONFIRM WRITE TEST":"K4 CLOCKWISE TO ARM TEST",perf_write_confirm?GREEN:BLUE,1);
+    textline(213,perf_write_confirm?"K4: CANCEL | PLAY: START":"K4: ARM | PLAY: PANIC",BLUE,1);
+}
 static void ui_glo(void){
+    if(glo_page==4){ui_perf_write();return;}
     if(glo_page==3){ui_perf();return;}
     if(glo_page==2){ui_eq();return;}
-    textline(31,glo_page?"GLO 2/4 | MIXER / TUNING":"GLO 1/4 | TRACKS",BLUE,1);
+    textline(31,glo_page?"GLO 2/5 | MIXER / TUNING":"GLO 1/5 | TRACKS",BLUE,1);
     if(glo_page)ui_mixer_header(WHITE,BLUE);else ui_track_header(0,WHITE,BLUE);
     for(unsigned i=0;i<PV_TRACKS;i++){
         const st_track *t=&tracks[i];

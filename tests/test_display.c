@@ -160,7 +160,7 @@ int main(void){
     for(unsigned pass=0;pass<2;pass++){
         if(pass)reset_counts();
         textline(5,"MASHINA STREAMER",0x5e9f,2);
-        textline(31,"GLO 4/4 | USB PERFORMANCE",0x5e9f,1);
+        textline(31,"GLO 4/5 | USB PERFORMANCE",0x5e9f,1);
         for(unsigned i=0;i<7;i++){
             unsigned x=i<4?(i%2)*120:(i-4)*80,y=i<4?44+(i/2)*44:150,w=i<4?120:80,h=i<4?44:40;
             ui_border(x,y,w,h,0x5e9f);
@@ -175,6 +175,25 @@ int main(void){
     }
     reset_counts();text_region(166,169,68,"45",0x07e0,0,2,1);
     assert(transfers&&min_x>=166&&max_x<=234&&min_y==169&&max_y==185);
+    /* USB write benchmark confirmation only updates footer text regions. */
+    ui_cache_reset();ui_clear(0,240);
+    for(unsigned pass=0;pass<3;pass++){
+        if(pass)reset_counts();
+        textline(5,"MASHINA STREAMER",0x5e9f,2);textline(31,"GLO 5/5 | USB WRITE TEST",0x5e9f,1);
+        for(unsigned i=0;i<4;i++){
+            unsigned x=(i%2)*120,y=44+(i/2)*44;
+            ui_border(x,y,120,44,0x5e9f);text_region(x+6,y+5,108,"VALUE",0xffff,0,1,0);
+            text_region(x+6,y+19,108,"--",0x07e0,0,2,1);
+        }
+        textline(140,"2 KIB BATCHES | UP TO 2 MIB",0x5e9f,1);
+        textline(156,"TEMP SPACE ONLY - NO FILE",0xffff,1);
+        textline(171,"KEEP USB CONNECTED DURING TEST",0xffff,1);
+        textline(196,pass?"PLAY TO CONFIRM WRITE TEST":"K4 CLOCKWISE TO ARM TEST",pass?0x07e0:0x5e9f,1);
+        textline(213,pass?"K4: CANCEL | PLAY: START":"K4: ARM | PLAY: PANIC",0x5e9f,1);
+        textline(226,"READY",0xffff,1);
+        if(pass==1)assert(transfers&&min_y>=196&&max_y<=221);
+        if(pass==2)assert(!transfers);
+    }
     /* All nine FX pages share their real view key and four retained cards.
        Entering FX clears in <=8-row strips; SELECT must not clear anything. */
     unsigned view=UINT32_MAX;
@@ -202,7 +221,7 @@ int main(void){
     assert(ui_view_key(GLO,0)!=ui_view_key(GLO,1));
     /* SELECT is directional and never wraps for HOME, GLO or FX.
        The return value is the firmware's dirty/redraw condition. */
-    const unsigned pages[]={2,4,9};
+    const unsigned pages[]={2,5,9};
     for(unsigned s=0;s<3;s++){
         unsigned p=0,n=pages[s];
         assert(!ui_page_turn(&p,-1,n)&&p==0);

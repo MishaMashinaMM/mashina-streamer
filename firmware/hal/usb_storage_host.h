@@ -45,7 +45,7 @@ static unsigned us_capture_schedule(unsigned bulk){
     if(bulk&&!us_rec->schedule.owner)
         us_rec->schedule.bulk_window_us=(uint16_t)uh_record_bulk_window(us_rec->pcm.used,us_rec->bulk_last_us);
     unsigned action=uh_schedule_next(&us_rec->schedule,frame,now,bulk);
-    if(action==UH_BULK)us_rec->bulk_started=fm1_ticks();
+    if(action==UH_BULK){us_rec->bulk_started=fm1_ticks();us_rec->bulk_pending_csr=0;}
     if(us_rec->schedule.failed)us_capture_latch(us_rec->schedule.owner);
     return action;
 }
@@ -110,7 +110,7 @@ static int us_poll(uint32_t reg, uint32_t set, uint32_t clr, uint32_t bad)
             return 0;
         /* Observe SOF while still pending; the terminal completion path
            independently observes it. Avoid redundant SIE reads on ACK. */
-        if(us_rec&&us_rec->schedule.owner==UH_BULK)(void)us_capture_schedule(0);
+        if(us_rec&&us_rec->schedule.owner==UH_BULK){us_rec->bulk_pending_csr=(uint8_t)r;(void)us_capture_schedule(0);}
         if (fm1_ticks() - t > 1000u * 1000u * FM1_TICKS_PER_US){
             /* A NAK-loop may still own the SIE. Do not issue another
                request or clear ReqPkt; outer disconnect resets the host. */
@@ -279,8 +279,14 @@ static void us_bulk_finished(int ok){
         us_rec->bulk_last_us=elapsed;
         if(elapsed>us_rec->bulk_max_us)us_rec->bulk_max_us=elapsed;
         if(!ok&&!us_rec->pcm.failed)us_rec->last_csr=(uint8_t)us_poll_bits;
-        if(sie_fault)sr_capture_fail(&us_rec->pcm,SR_FAIL_MSC); /* retain owner until reset */
+        if(sie_fault){sr_capture_fail(&us_rec->pcm,SR_FAIL_MSC);us_capture_latch(UH_BULK);} /* retain owner until reset */
         else us_capture_complete(UH_BULK,ok);
+        /* First fault's actual in-flight packet, not just session-wide peak. */
+        if(us_rec->fail_latched&&us_rec->fail_owner==UH_BULK&&!us_rec->fail_bulk_us){
+            us_rec->fail_bulk_us=elapsed?elapsed:1u;
+            us_rec->fail_bulk_offset=us_rec->bulk_offset;
+            us_rec->fail_bulk_csr=us_rec->bulk_pending_csr;
+        }
     }
 }
 
@@ -294,6 +300,7 @@ static int us_bulk_out(const uint8_t *p, uint32_t n)
         if(us_rec&&us_rec->opcode==0x2a&&us_rec->stage==2&&!(sent%512u)){
             if(us_capture_idle(uh_record_write_pause(us_rec->pcm.used,us_rec->bulk_last_us)))return -1;
         }
+        if(us_rec)us_rec->bulk_offset=(uint16_t)sent;
         if(us_capture_pump(1))return -1;
         k = n < 64u ? n : 64u;
         memcpy(us_txb, p, k);
@@ -313,6 +320,7 @@ static int us_bulk_in(uint8_t *d, uint32_t n,unsigned *mismatch)
 {
     uint32_t got = 0, k;
     while (got < n) {
+        if(us_rec)us_rec->bulk_offset=(uint16_t)got;
         if(us_capture_pump(1))return -1;
         sie_wr(S_FADDR,us_devices.msc.address);
         sie_wr(S_INDEX, US_EIN);

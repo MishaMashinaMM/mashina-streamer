@@ -2,6 +2,7 @@
 #include "record.h"
 #include "record_capture.h"
 #include "wav.h"
+#include "usb_perf.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +13,8 @@
 #define BLOCKS (DATA+66000u)
 static uint8_t (*image)[512];
 static unsigned writes,fail_at,corrupt_at,batches,verify_reads,verify_allowed,verify_progress,verify_calls,verify_fail_at;
-static uint32_t checksums[SR_MAX_CHECKSUMS];
+static uint32_t checksums[SR_MAX_CHECKSUMS],bench_time,bench_step;
+static uint32_t bench_ticks(void *ctx){(void)ctx;return bench_time;}
 static mf_volume v;
 static sr_capture streaming;
 static sr_capture *inject,*interrupt_on_write;
@@ -28,7 +30,7 @@ static int batch_cb(void *ctx,uint32_t lba,const uint8_t *b,unsigned count){
     return 0;
 }
 static int deferred_write(void *ctx,uint32_t lba,const uint8_t *b,unsigned count){
-    assert(count==MF_RECORD_BATCH_SECTORS&&!verify_allowed);batches++;
+    assert(count==MF_RECORD_BATCH_SECTORS&&!verify_allowed);batches++;bench_time+=bench_step;
     for(unsigned i=0;i<count;i++)if(wr(ctx,lba+i,(uint8_t *)b+512u*i))return -1;
     return 0;
 }
@@ -178,6 +180,45 @@ int main(void){
     assert(!mf_write_end(&v));clean();assert(!sr_next_name(&v,dir,name));
     /* Restore the prior test input and ensure fresh capture clears fault. */
     a=(uh_audio){.rate=48000,.channels=1,.bytes=2};
+    /* Production RAM-first path: short PCM is never written until STOP.
+       Long capture hands off once, leaving at least 32 KiB for ingress. */
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!mf_record_open(&v,&streaming.file,dir,name,44100,400000u));
+    reset_verify();assert(!set_deferred(&streaming.file));
+    a=(uh_audio){.rate=44100,.channels=1,.bytes=2};
+    assert(!sr_capture_init(&streaming,&a,44100,100,400000u));
+    before=writes;
+    for(unsigned i=0;i<1000;i++){
+        assert(!sr_capture_packet(&streaming,real,sizeof real));
+        assert(!sr_capture_drain_live(&streaming));
+    }
+    assert(!sr_capture_stream_ready(&streaming)&&streaming.accepted==88000u&&writes==before);
+    while(sr_capture_drain(&streaming,1)>0){}
+    assert(!streaming.used&&writes>before);
+    verify_allowed=1;assert(!mf_record_finish(&streaming.file,&e)&&e.size==88044u);
+    assert(!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==88000u);
+    assert(!mf_read_at(&f,w.data_offset+87912u,out,sizeof real)&&!memcmp(real,out,sizeof real));
+    assert(!sr_next_name(&v,dir,name));
+    assert(!mf_record_open(&v,&streaming.file,dir,name,44100,400000u));
+    reset_verify();assert(!set_deferred(&streaming.file));
+    assert(!sr_capture_init(&streaming,&a,44100,100,400000u));before=writes;
+    while(streaming.accepted+sizeof real<SR_STREAM_START_BYTES){
+        assert(!sr_capture_packet(&streaming,real,sizeof real)&&!sr_capture_drain_live(&streaming));
+    }
+    assert(writes==before&&streaming.used==streaming.accepted&&!sr_capture_stream_ready(&streaming));
+    assert(!sr_capture_packet(&streaming,real,sizeof real)&&sr_capture_stream_ready(&streaming));
+    assert(streaming.used<SR_RING_BYTES&&sr_capture_drain_live(&streaming)==1&&writes==before+4u);
+    while(streaming.used>=MF_RECORD_BATCH_BYTES)assert(sr_capture_drain_live(&streaming)==1);
+    assert(sr_capture_stream_ready(&streaming)&&streaming.used<MF_RECORD_BATCH_BYTES);
+    for(unsigned i=0;i<1000;i++){
+        assert(!sr_capture_packet(&streaming,real,sizeof real)&&sr_capture_drain_live(&streaming)>=0);
+    }
+    while(sr_capture_drain(&streaming,1)>0){}
+    verify_allowed=1;assert(!mf_record_finish(&streaming.file,&e)&&e.size==streaming.accepted+44u);
+    assert(!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==streaming.accepted);
+    assert(!mf_read_at(&f,w.data_offset+w.data_bytes-sizeof real,out,sizeof real)&&!memcmp(real,out,sizeof real));
+    assert(!mf_write_end(&v));clean();assert(!sr_next_name(&v,dir,name));
+    a=(uh_audio){.rate=48000,.channels=1,.bytes=2};
     /* PCM resampling, cap, overrun and malformed frames before any publish. */
     assert(!sr_capture_init(&streaming,&a,11025,100,22050));
     for(unsigned i=0;i<1000;i++)assert(!sr_capture_packet(&streaming,inject_packet,sizeof inject_packet));
@@ -278,5 +319,32 @@ int main(void){
     assert(sr_capture_drain(&streaming,0)<0&&!interrupt_on_write&&streaming.failed==SR_FAIL_DEADLINE);
     assert(v.write_failed&&!sr_capture_can_salvage(&streaming)&&sr_capture_drain(&streaming,1)<0);
     assert(!mf_find_file(&v,v.root,"rec001.wav",&e)&&mf_write_end(&v)<0);
-    free(image);puts("direct recording: reserved extent, incremental writes, verified interrupted prefix, deferred CRC32 verification, exact WAVs, abort, dirty-media safety PASS");
+    free(image);writes=fail_at=corrupt_at=0;setup();assert(!mf_write_begin(&v,wr,sync_cb));
+    /* Write benchmark: existing file unchanged, no named scratch file, whole
+       reserved free extent released only after physical verification. */
+    assert(!mf_put(&v,v.root,"keep.wav",1024,pattern,0,0,&e));mf_entry keep=e;
+    assert(mf_record_open_scratch(&v,&rec,MF_SCRATCH_MAX_BYTES+MF_RECORD_BATCH_BYTES)<0);
+    assert(mf_record_open_scratch(&v,&rec,1000)<0);
+    assert(!mf_record_open_scratch(&v,&rec,MF_SCRATCH_MAX_BYTES));first=rec.first;reserved=rec.reserved;
+    reset_verify();assert(!set_deferred(&rec));
+    up_write_result result;bench_time=UINT32_MAX-10000u;bench_step=24000u;
+    assert(!up_write_run(&rec,streaming.ring,bench_ticks,0,24,0,&result));
+    assert(result.bytes==MF_SCRATCH_MAX_BYTES&&result.io.kbps==2048&&result.io.avg_us==1000&&result.io.peak_us==1000);
+    assert(!verify_reads&&mf_record_finish(&rec,&e)<0&&fat(first)!=0);
+    verify_allowed=1;assert(!mf_record_discard_verified(&rec)&&verify_reads==1024&&fat(first)==0&&fat(first+reserved-1)==0);
+    assert(!mf_open(&v,&f,&keep)&&!mf_read_at(&f,0,out,1024));for(unsigned i=0;i<1024;i++)assert(out[i]==(uint8_t)i);
+    /* Slow device stops only after an acknowledged batch, verifies the prefix,
+       then releases the entire reservation. */
+    assert(!mf_record_open_scratch(&v,&rec,MF_SCRATCH_MAX_BYTES));first=rec.first;reserved=rec.reserved;
+    reset_verify();assert(!set_deferred(&rec));bench_step=24000000u;
+    assert(up_write_run(&rec,streaming.ring,bench_ticks,0,24,0,&result)==1&&result.bytes==15u*MF_RECORD_BATCH_BYTES);
+    verify_allowed=1;assert(!mf_record_discard_verified(&rec)&&verify_reads==15&&fat(first)==0&&fat(first+reserved-1)==0);
+    assert(!mf_write_end(&v));clean();
+    /* Corrupt scratch media must fail closed, never release an uncertain chain. */
+    assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_record_open_scratch(&v,&rec,2u*MF_RECORD_BATCH_BYTES));first=rec.first;
+    reset_verify();assert(!set_deferred(&rec));corrupt_at=writes+3;bench_step=24000u;
+    assert(!up_write_run(&rec,streaming.ring,bench_ticks,0,24,0,&result));verify_allowed=1;
+    assert(mf_record_discard_verified(&rec)<0&&v.write_failed&&fat(first)!=0&&mf_write_end(&v)<0);
+    assert(!mf_mount(&v,rd,0,0,BLOCKS)&&mf_write_begin(&v,wr,sync_cb)==MF_WRITE_DIRTY);
+    free(image);puts("RAM-first short/long handoff, verified interrupted capture, scratch write benchmark, FAT safety PASS");
 }

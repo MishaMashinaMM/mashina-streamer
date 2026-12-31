@@ -111,6 +111,11 @@ int sr_capture_can_salvage(const sr_capture *s){
         s->file.v->writing&&!s->file.v->write_failed&&s->file.size>=44u&&
         s->used<=s->accepted&&s->file.size-44u==s->accepted-s->used;
 }
+int sr_capture_stream_ready(const sr_capture *s){return s&&s->accepted>=SR_STREAM_START_BYTES;}
+int sr_capture_drain_live(sr_capture *s){
+    if(!s||s->failed)return -1;
+    return !s->full&&sr_capture_stream_ready(s)?sr_capture_drain(s,0):0;
+}
 int sr_capture_drain(sr_capture *s,unsigned final){
     if(!s||(s->failed&&(!final||!sr_capture_can_salvage(s))))return -1;
     unsigned bytes=s->file.batch?MF_RECORD_BATCH_BYTES:512u;

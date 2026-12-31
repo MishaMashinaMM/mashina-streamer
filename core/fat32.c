@@ -431,20 +431,28 @@ static int record_unique(mf_volume *v,uint32_t parent,const char *name){
     mf_entry e;
     return mf_find_file(v,parent,name,&e)==0&&mf_find_dir(v,parent,name,&e)==0;
 }
+static int record_reserve(mf_volume *v,mf_record *r,uint32_t max_pcm){
+    uint32_t size=max_pcm+44u,cs=v->spc*512u,need=size/cs+!!(size%cs),first;
+    if(need>v->max_cluster-1u)return -2;
+    int rc=record_find_extent(v,need,&first);if(rc)return rc;
+    if(record_extent(v,first,need,1)||flush(v))return -1;
+    memset(r,0,sizeof *r);r->v=v;r->first=first;r->reserved=need;r->limit=max_pcm;r->size=44u;
+    return 0;
+}
 int mf_record_open(mf_volume *v,mf_record *r,uint32_t parent,const char *name,uint32_t rate,uint32_t max_pcm){
     if(!v||!r||!name||!v->writing||v->write_failed||!cluster_ok(v,parent)||!legal_name(name)||
        (rate!=11025&&rate!=22050&&rate!=44100)||!max_pcm||(max_pcm&1u)||max_pcm>UINT32_MAX-44u||
        !record_unique(v,parent,name))return -1;
     unsigned name_len=0;while(name[name_len])name_len++;if(name_len>=sizeof r->name)return -1;
-    uint32_t size=max_pcm+44u,cs=v->spc*512u,need=size/cs+!!(size%cs),first;
-    if(need>v->max_cluster-1u)return -2;
-    int rc=record_find_extent(v,need,&first);if(rc)return rc;
-    if(record_extent(v,first,need,1)||flush(v))return -1;
-    memset(r,0,sizeof *r);r->v=v;r->parent=parent;r->first=first;r->reserved=need;r->limit=max_pcm;r->rate=rate;
-    memcpy(r->name,name,name_len+1u);r->size=44u;return 0;
+    int rc=record_reserve(v,r,max_pcm);if(rc)return rc;
+    r->parent=parent;r->rate=rate;memcpy(r->name,name,name_len+1u);return 0;
+}
+int mf_record_open_scratch(mf_volume *v,mf_record *r,uint32_t bytes){
+    if(!v||!r||!v->writing||v->write_failed||!bytes||bytes>MF_SCRATCH_MAX_BYTES||bytes%MF_RECORD_BATCH_BYTES)return -1;
+    return record_reserve(v,r,bytes-44u);
 }
 int mf_record_set_batch(mf_record *r,mf_checked_blocks_fn fn){
-    if(!r||!r->v||!r->v->writing||r->v->write_failed||r->size!=44u||r->batch||!fn)return -1;
+    if(!r||!r->v||!r->parent||!r->v->writing||r->v->write_failed||r->size!=44u||r->batch||!fn)return -1;
     r->batch=fn;return 0;
 }
 int mf_record_set_deferred(mf_record *r,mf_record_write_fn write,mf_record_read_fn readback,
@@ -502,7 +510,7 @@ static int record_verify(mf_record *r,uint8_t first_sector[512]){
         v->data_cached=v->fat_cached=MF_NONE;
         if(r->readback(v->ctx,lba,r->sector,MF_RECORD_BATCH_SECTORS)||
            record_crc32(r->sector)!=r->checksums[i])goto fail;
-        if(!i)memcpy(first_sector,r->sector,512);
+        if(!i&&first_sector)memcpy(first_sector,r->sector,512);
         unsigned pc=(i+1u)*100u/count;
         if(pc!=last){last=pc;if(r->verify_progress)r->verify_progress(v->ctx,pc);}
     }
@@ -512,7 +520,7 @@ fail:
     r->verify_failed=1;return write_bad(v);
 }
 int mf_record_append(mf_record *r,const uint8_t *pcm,uint32_t n){
-    if(!r||!r->v||!r->v->writing||r->v->write_failed||(!pcm&&n)||(n&1u)||n>r->limit-(r->size-44u))return -1;
+    if(!r||!r->v||!r->v->writing||r->v->write_failed||(!r->parent&&!r->readback)||(!pcm&&n)||(n&1u)||n>r->limit-(r->size-44u))return -1;
     uint32_t bytes=r->batch?MF_RECORD_BATCH_BYTES:512u;
     while(n){
         uint32_t at=r->size%bytes,k=bytes-at;if(k>n)k=n;
@@ -524,11 +532,22 @@ int mf_record_append(mf_record *r,const uint8_t *pcm,uint32_t n){
     }
     return 0;
 }
-int mf_record_abort(mf_record *r){
+static int record_release(mf_record *r){
     if(!r||!r->v)return -1;
     mf_volume *v=r->v;r->v=0;
     if(v->write_failed||!v->writing)return -1;
     return record_extent(v,r->first,r->reserved,0)||flush(v)?-1:0;
+}
+int mf_record_abort(mf_record *r){
+    if(!r||!r->v)return -1;
+    if(!r->parent&&r->size!=44u)return write_bad(r->v); /* scratch writes require verification */
+    return record_release(r);
+}
+int mf_record_discard_verified(mf_record *r){
+    if(!r||!r->v||r->parent||!r->readback||!r->v->writing||r->v->write_failed||
+       r->size<MF_RECORD_BATCH_BYTES||r->size%MF_RECORD_BATCH_BYTES)return -1;
+    if(record_verify(r,0))return -1;
+    return record_release(r);
 }
 static void recording_header(uint8_t *b,uint32_t size,uint32_t rate){
     memcpy(b,"RIFF",4);put32(b+4,size-8u);memcpy(b+8,"WAVEfmt ",8);put32(b+16,16);
@@ -536,7 +555,7 @@ static void recording_header(uint8_t *b,uint32_t size,uint32_t rate){
     put16(b+32,2);put16(b+34,16);memcpy(b+36,"data",4);put32(b+40,size-44u);
 }
 int mf_record_finish(mf_record *r,mf_entry *out){
-    if(!r||!r->v||!out)return -1;
+    if(!r||!r->v||!out||!r->parent)return -1;
     mf_volume *v=r->v;
     if(!v->writing||v->write_failed||r->size<=44u||!record_unique(v,r->parent,r->name))return -1;
     uint32_t bytes=r->batch?MF_RECORD_BATCH_BYTES:512u;
