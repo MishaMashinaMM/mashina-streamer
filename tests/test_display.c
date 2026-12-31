@@ -135,7 +135,7 @@ int main(void){
     ui_mixer_row(1,1,100,-100,-12,250,1,0xffff,0x5e9f,0x2124);
     for(unsigned i=2;i<6;i++)ui_mixer_row(i,i!=5,100,-100,-12,250,0,0xffff,0x5e9f,0x2124);
     assert(!transfers);
-    /* GLO 1 uses identical geometry and retained fields. MAP is always SHOT. */
+    /* GLO 1 uses identical geometry and retained fields. MAP uses per-note trigger settings. */
     ui_cache_reset();ui_clear(0,240);
     textline(5,"MASHINA STREAMER",0x5e9f,2);textline(31,"GLO 1/2 | TRACKS",0x5e9f,1);
     ui_track_header(0,0xffff,0x5e9f);

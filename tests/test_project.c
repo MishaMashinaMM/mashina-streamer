@@ -66,6 +66,7 @@ int main(void){
     fx_eq saved_eq={-15,7,15,1},loaded_eq={0};
     cc_bank bank,loaded_bank;cc_defaults(&bank);bank.bpm=173;bank.count=64;bank.row[0]=(cc_row){74,9,0,CT_CUTOFF,CC_ON,0,127};bank.row[1]=(cc_row){7,0,CC_GLOBAL,CT_BPM,CC_ON|CC_REVERSE,12,111};
     for(unsigned i=2;i<64;i++)bank.row[i]=(cc_row){i,15,5,CT_DELAY,CC_ON|CC_TOGGLE,0,127};
+    tracks[0].notes[36]=(pv_note_params){35,250,-100,12,17};
     tracks[1].pan=100;tracks[1].transpose=-12;
     for(unsigned i=0;i<128;i++)tracks[0].map[i]=st_reference(2,drums.cluster,&c);
     tracks[0].classic=st_reference(1,piano.cluster,&b);
@@ -92,11 +93,21 @@ int main(void){
     /* Convert the new byte manifest to the previous 32-row format and reload. */
     assert(mf_find_file(&v,project.cluster,"PUNKY01.MSP",&e)==1);
     mf_file f;assert(!mf_open(&v,&f,&e));assert(!mf_read_at(&f,0,w.bytes,e.size));
-    uint32_t oldsize=e.size-224u;memmove(w.bytes+446,w.bytes+670,e.size-670);
+    uint32_t oldsize=e.size-SP_HEADER+SP_V5_HEADER;
+    memmove(w.bytes+SP_V5_HEADER,w.bytes+SP_HEADER,e.size-SP_HEADER);
+    memcpy(w.bytes,"MSP5",4);le(w.bytes+4,oldsize,4);
+    le(w.bytes+oldsize-4,checksum(w.bytes,oldsize-4),4);
+    assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,project.cluster,"PUNKY01.MSP",oldsize,bytes_read,w.bytes,1,&e));assert(!mf_write_end(&v));
+    assert(!sp_load_full(&v,&fresh,"PUNKY01",&w,loaded,&active,&loaded_eq,&loaded_bank));
+    assert(!loaded[0].notes[36].flags&&!loaded[0].notes[36].attenuation);
+    assert(!memcmp(&bank,&loaded_bank,sizeof bank));
+    assert(!mf_open(&v,&f,&e));assert(!mf_read_at(&f,0,w.bytes,e.size));
+    oldsize=e.size-SP_V5_HEADER+446u;memmove(w.bytes+446,w.bytes+SP_V5_HEADER,e.size-SP_V5_HEADER);
     memcpy(w.bytes,"MSP4",4);le(w.bytes+4,oldsize,4);w.bytes[221]=32;
     le(w.bytes+oldsize-4,checksum(w.bytes,oldsize-4),4);
     assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,project.cluster,"PUNKY01.MSP",oldsize,bytes_read,w.bytes,1,&e));assert(!mf_write_end(&v));
     assert(!sp_load_full(&v,&fresh,"PUNKY01",&w,loaded,&active,&loaded_eq,&loaded_bank));
+    assert(!loaded[0].notes[36].flags&&!loaded[0].notes[36].attenuation);
     assert(loaded_bank.count==32&&loaded_bank.bpm==bank.bpm&&!memcmp(loaded_bank.row,bank.row,32*sizeof(cc_row)));
     for(unsigned i=32;i<64;i++)assert(!loaded_bank.row[i].flags);
     /* SAVE keeps original data and updates state; SAVE AS copies project assets. */

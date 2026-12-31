@@ -16,6 +16,7 @@ typedef struct {uint32_t root,category[6];} st_catalog;
 typedef struct {uint32_t parent;unsigned dirs,count,selected;mf_entry row[ST_ROWS];} st_list;
 typedef struct {
     pv_map_ref map[128],classic;
+    pv_note_params notes[128];
     uint32_t instrument;
     uint8_t mode,channel,enabled,gate,root,note;
     uint8_t attenuation,delay_ms;

@@ -33,7 +33,7 @@ MAP can use any WAV filename.
 
 | Mode | Assignment |
 |---|---|
-| MAP | One independent WAV per MIDI note, any source from INSTRUMENTS or SAMPLES. Original speed, one-shot. OFF means unassigned. |
+| MAP | One independent WAV per MIDI note, any source from INSTRUMENTS or SAMPLES. Original speed and one-shot by default; per-note mixer and trigger settings. OFF means unassigned. |
 | CLASSIC | One WAV, K1 root, variable-speed transposed ±24 semitones. |
 | MULTI | One entire INSTRUMENTS child folder, original speed and exact suffix mapping. |
 
@@ -44,9 +44,9 @@ assignments until USB remount or reboot, or persist all of them together with SA
 ## Controls
 
 - **HOME**: system controls and audio settings; SELECT changes pages. PLAY is panic (stop voices without disabling MIDI).
-- **GLO**: SELECT changes pages, PRESETS selects track. Page 1: track type read-only, K2 MIDI channel, K3 ON/OFF, K4 gate/shot (MAP always SHOT). Page 2: K1 volume (0–100%), K2 pan (L100–R100), K3 transpose (±12 semitones), K4 trigger delay (0–250 ms). Page 3: global EQ low/mid/high (±15 dB), K4 ON/OFF. Page 4: USB performance (see below). Volume/pan are live; transpose/delay apply to subsequent triggers.
+- **GLO**: SELECT changes pages, PRESETS selects track. Page 1: track type read-only, K2 MIDI channel, K3 ON/OFF, K4 gate/shot (MAP shows NOTE; edit each note in ENV). Page 2: K1 volume (0–100%), K2 pan (L100–R100), K3 transpose (±12 semitones), K4 trigger delay (0–250 ms). Page 3: global EQ low/mid/high (±15 dB), K4 ON/OFF. Page 4: USB performance (see below). Volume/pan are live; transpose/delay apply to subsequent triggers.
 - **SEL (SCL panel button)**: K2 category, K3 child folder, K4 alphabetically sorted WAV list.
-- **ENV**: single assignment page for the track selected in GLO. PRESETS changes its mode (MAP, CLASSIC, MULTI). The large heading shows the track and full mode name.
+- **ENV**: assignment page for the track selected in GLO. PRESETS changes its mode (MAP, CLASSIC, MULTI). The large heading shows the track and full mode name.
 - **ENV assignment**: K1 MAP note / CLASSIC root; K2 OFF, INSTRUMENTS or SAMPLES;
   K3 child folder; K4 WAV. Turning K2 or K3 selects the first alphabetical file.
   Changing MAP note keeps K2–K4 and the visible WAV list unchanged, without editing its assignment. K2/K3/K4 edits assign to the selected note; Hold OCT+ to apply the highlighted WAV (or OFF) without scrolling. The MAP status shows SELECTED WAV, OTHER WAV or UNASSIGNED; press ENV again to recall the current note's actual assignment. In MULTI, K2 is fixed to INSTRUMENTS unless a loaded project has its own bank folder (K2 switches library/project),
@@ -84,7 +84,7 @@ remain live after loading or saving. Reboot is not needed.
 Each project is a directory under STREAMER/PROJECTS with its same-named MSP
 settings file and independent INSTRUMENTS/SAMPLES folders. MAP and CLASSIC copy
 only assigned WAVs; MULTI copies its complete bank. Inactive mode assignments,
-disabled tracks are included, together with track volume, pan, transpose and trigger delay, track FX, global EQ, BPM and CC macros (MSP5; MSP4 retains its original 32 macros, MSP1–MSP3 load with default new parameters, BPM and empty macros). Physical MASTER volume is live and never restored from a project. Identical dependencies
+disabled tracks are included, together with track volume, pan, transpose and trigger delay, track FX, global EQ, BPM and CC macros (MSP6 includes all MAP note settings; MSP1–MSP5 use default note settings; MSP4 retains its original 32 macros, MSP1–MSP3 load with default new parameters, BPM and empty macros). Physical MASTER volume is live and never restored from a project. Identical dependencies
 are reused; conflicting files are never overwritten (use SAVE AS with a new name).
 Previously referenced multisample banks cannot gain unexpected notes during an
 update. Old unreferenced project WAVs are retained. Project loading validates
@@ -195,7 +195,7 @@ Turn K4 clockwise to arm, then press PLAY to start; K4 counter-clockwise cancels
 
 ### Internal keyboard
 
-The 27 physical keys play only the selected track (PRESETS on GLO 1/5 and 2/5 or FX), independently of the external MIDI channel. MAP remains one-shot; CLASSIC and MULTI follow the track trigger setting. Default F3–G5 (MIDI 53–79); OCT−/OCT+ shift by 12 notes, clamped to −4/+4 octaves. GLO track/mixer pages show the octave and current MIDI range. In ENV MAP/CLASSIC, short OCT+ shifts up; holding OCT+ for the HOME hold-time setting applies the highlighted source. OCT− is immediate. LFO retains its existing OCT shortcuts. Held notes release their original note/track across octave and track changes; keys held through an exclusive storage/recording pause do not retrigger on resume. HOME LED GLOW sets idle key brightness as well as buttons; pressed keys during MIDI-ready performance use the same bounded full-brightness pulses. No keyboard playing during recording or preview.
+The 27 physical keys play only the selected track (PRESETS on GLO 1/5 and 2/5 or FX), independently of the external MIDI channel. MAP follows each note’s trigger setting; CLASSIC and MULTI follow the track trigger setting. Default F3–G5 (MIDI 53–79); OCT−/OCT+ shift by 12 notes, clamped to −4/+4 octaves. GLO track/mixer pages show the octave and current MIDI range. On ENV assignment in MAP/CLASSIC, short OCT+ shifts up; holding OCT+ for the HOME hold-time setting applies the highlighted source. OCT− is immediate. LFO retains its existing OCT shortcuts. Held notes release their original note/track across octave and track changes; keys held through an exclusive storage/recording pause do not retrigger on resume. HOME LED GLOW sets idle key brightness as well as buttons; pressed keys during MIDI-ready performance use the same bounded full-brightness pulses. No keyboard playing during recording or preview.
 
 ### Sample chopping (EDIT 3/4 and 4/4)
 
@@ -203,3 +203,13 @@ Select a WAV in SEL or ENV, or press EDIT after saving a recording. Trim the int
 
 - CHOP K1 selects MANUAL/EQUAL/SILENCE/TRANSIENT/LAZY. MANUAL: PRESETS selects an existing boundary (or NEW), K2 moves it or the new-marker cursor, EDIT or ALGORITHM clockwise adds the cursor, ALGORITHM counter-clockwise removes a selected internal marker. K3 zooms, K4 scrolls. EQUAL: K2 selects 4/8/16/32; EDIT generates. SILENCE/TRANSIENT: K2 adjusts threshold; EDIT scans the selected range, exact PCM in 5 ms windows with 40 ms minimum separation. Automatic detection skips leading quiet and leaves contiguous slice tails; refine in manual mode. LAZY: EDIT resets markers, PLAY previews the trim and keyboard presses add markers at the rendered playhead (small DMA timing offset is possible). PLAY also previews the source in other methods.
 - SAVE from CHOP opens EXPORT. K1 first MIDI note (default 36), K2 target OFF/T1–T6, K3 selected slice; PLAY auditions that slice. SAVE twice creates new PCM16 WAVs at source rate under STREAMER/SAMPLES/CHOPS, chop001.wav upward, preserving source audio (PROCESS parameters are not applied). Optional assignment commits all slices to consecutive free notes on a MAP track only after complete successful export and clean FAT finalization. Occupied notes are never overwritten; choose a free range or OFF. Completed files may remain if later export fails, but no mapping is applied. Project SAVE persists assignments as usual.
+
+### MAP note mixer and choke groups
+
+On a MAP track, SELECT moves between three ENV pages (no wrapping). CLASSIC and MULTI retain their single assignment page.
+
+- 1/3: assign WAVs as before.
+- 2/3: K1 note, K2 volume (0–100%), K3 pan (L100–R100), K4 transpose (±12 semitones).
+- 3/3: K1 note, K2 trigger offset (0–250 ms), K3 choke OFF or group 1–8, K4 ONE SHOT/GATE.
+
+K1 selects the same note across all pages without changing the WAV browser. PRESETS changes track mode; PLAY is panic on pages 2/3. Audition with the internal keyboard or TRS controller. Note volume/pan combine with track volume/pan live; pitch and delay add to track values at the next trigger. Trigger and choke are latched at note-on. Choke groups are independent per track: a mapped note stops the other active voices in its group, including local keyboard or TRS voices, but shared FX tails may continue. Stereo insert FX preserve per-note pan; delay/chorus/reverb use a shared mono send with the track's stereo returns. Projects save all note settings (including unassigned notes); default is unity, centered, zero transpose/offset, OFF choke, ONE SHOT. Older MSP project versions load with these defaults.

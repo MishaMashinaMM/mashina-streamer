@@ -204,6 +204,13 @@ static void note_on(pv_player *p,unsigned t,unsigned note,unsigned local){
         if(diff< -24||diff>24){p->rejected++;return;}
         diff+=tr->transpose;
     }
+    const pv_note_params *np=tr->notes?&tr->notes[note]:0;
+    unsigned flags=np?np->flags:0;
+    if(np)diff+=np->transpose;
+    unsigned group=flags>>1;
+    if(group)for(unsigned i=0;i<p->capacity;i++){
+        pv_voice *a=&p->voice[i];if(a->active&&a->track==t&&(a->note_flags>>1)==group)stop(a);
+    }
     unsigned up=0,down=0;
     if(diff>24){diff-=12;up=1;}else if(diff< -24){diff+=12;down=1;}
     unsigned pick=p->capacity,idle=p->capacity,old=p->capacity;
@@ -224,7 +231,8 @@ static void note_on(pv_player *p,unsigned t,unsigned note,unsigned local){
     pv_voice *a=&p->voice[pick];
     stop(a);a->track=t;a->note=identity;a->source=s;a->pos=0;a->frac=0;
     a->step=(ratios[diff+24]<<up)>>(down+(s->rate==11025?2u:s->rate==22050?1u:0u));
-    a->delay=((uint32_t)tr->delay_ms*44100u+500u)/1000u;
+    a->note_flags=(uint8_t)flags;
+    a->delay=(((uint32_t)tr->delay_ms+(np?np->delay_ms:0u))*44100u+500u)/1000u;
     /* Dense banks may have insufficient attack time for a full USB read.
        Wait for body headroom BEFORE emitting any audio, not mid-attack. */
     unsigned wait=tr->instrument&&s->cached<s->samples&&
@@ -237,14 +245,14 @@ void pv_event_mask(pv_player *p,unsigned e,unsigned gate_mask){
     if(type==PV_ON){for(unsigned t=0;t<PV_TRACKS;t++)if((p->mask&(1u<<t))&&p->track[t].channel==ch)note_on(p,t,note,0);}
     else if(type==PV_LOCAL_ON){if(ch<PV_TRACKS&&(p->mask&(1u<<ch)))note_on(p,ch,note,1);}
     else if(type==PV_LOCAL_OFF){
-        if(ch<PV_TRACKS&&(gate_mask&(1u<<ch)))for(unsigned i=0;i<p->capacity;i++){
+        if(ch<PV_TRACKS)for(unsigned i=0;i<p->capacity;i++){
             pv_voice *a=&p->voice[i];
-            if(a->active&&a->track==ch&&a->note==(note|128u))stop(a);
+            if(a->active&&a->track==ch&&a->note==(note|128u)&&(p->track[ch].notes?(a->note_flags&PV_NOTE_GATE):(gate_mask&(1u<<ch))))stop(a);
         }
     }else if(type==PV_PANIC||type==PV_OFF){
         for(unsigned i=0;i<p->capacity;i++){
             pv_voice *a=&p->voice[i];
-            if(a->active&&a->note<128u&&p->track[a->track].channel==ch&&(type==PV_PANIC||((gate_mask&(1u<<a->track))&&a->note==note)))stop(a);
+            if(a->active&&a->note<128u&&p->track[a->track].channel==ch&&(type==PV_PANIC||((p->track[a->track].notes?(a->note_flags&PV_NOTE_GATE):(gate_mask&(1u<<a->track)))&&a->note==note)))stop(a);
         }
     }
 }
@@ -359,10 +367,16 @@ static unsigned collect_mix(pv_player *p,int32_t *mix,uint32_t frames,unsigned s
         count++;
         uint32_t pos=a->pos,frac=a->frac;
         int32_t l=128,r=128;
-        if(stereo){
+        if(stereo==1u){
             int32_t vol=(100-t->attenuation)*128/100;
             l=t->pan>0?vol*(100-t->pan)/100:vol;
             r=t->pan<0?vol*(100+t->pan)/100:vol;
+        }
+        if(stereo&&t->notes){
+            const pv_note_params *np=&t->notes[a->note&127u];
+            if(np->attenuation){l=l*(100-np->attenuation)/100;r=r*(100-np->attenuation)/100;}
+            if(np->pan>0)l=l*(100-np->pan)/100;
+            if(np->pan<0)r=r*(100+np->pan)/100;
         }
         /* Original 44.1 kHz pitch: mix contiguous PCM spans instead of
            performing per-frame cache lookups and phase calculations. */
@@ -498,27 +512,34 @@ uint32_t pv_render_fx(pv_player *p,int32_t *out,uint32_t frames,pv_output *state
     fx_delay_partition(fx,delay_mask);
     if(!enabled){
         collect_mix(p,out,frames,1,-1);
-        if(fx->was_active){memset(fx->track,0,sizeof fx->track);memset(fx->wet,0,sizeof fx->wet);fx->was_active=0;}
+        if(fx->was_active){memset(fx->track,0,sizeof fx->track);memset(fx->right,0,sizeof fx->right);memset(fx->wet,0,sizeof fx->wet);fx->was_active=0;}
     }else{
         fx->was_active=1;
         for(unsigned i=0;i<p->capacity;i++)if(p->voice[i].active)voices|=1u<<p->voice[i].track;
         memset(out,0,frames*2*sizeof *out);
         for(unsigned t=0;t<PV_TRACKS;t++){
             fx_track_state *st=&fx->track[t];
-            if(!(p->mask&(1u<<t))){*st=(fx_track_state){0};fx->wet[t]=(fx_wet_state){0};continue;}
+            if(!(p->mask&(1u<<t))){*st=(fx_track_state){0};fx->right[t]=(fx_track_state){0};fx->wet[t]=(fx_wet_state){0};continue;}
             pv_track *tr=&p->track[t];const fx_params *f=&tr->fx;
             int32_t vol=(100-tr->attenuation)*128/100,l=tr->pan>0?vol*(100-tr->pan)/100:vol,r=tr->pan<0?vol*(100+tr->pan)/100:vol;
             unsigned active=voices&(1u<<t);
             if(active){
-                collect_mix(p,fx->scratch,frames,0,(int)t);
+                if(tr->notes)collect_mix(p,fx->stereo,frames,2,(int)t);
+                else collect_mix(p,fx->scratch,frames,0,(int)t);
                 fx_coeff c={0};if(f->type)c=fx_coefficients(f);
                 unsigned process=f->drive||f->type||f->crush||f->down;
-                if(!process)*st=(fx_track_state){0};
+                if(!process){*st=(fx_track_state){0};fx->right[t]=(fx_track_state){0};}
                 for(unsigned j=0;j<frames;j++){
-                    int32_t x=fx->scratch[j];if(process)x=fx_sample(st,f,&c,x);
-                    fx->scratch[j]=x;out[2*j]+=x*l/128;out[2*j+1]+=x*r/128;
+                    if(tr->notes){
+                        int32_t x=fx->stereo[2*j],y=fx->stereo[2*j+1];
+                        if(process){x=fx_sample(st,f,&c,x);y=fx_sample(&fx->right[t],f,&c,y);}
+                        fx->scratch[j]=(x+y)/2;out[2*j]+=x*l/128;out[2*j+1]+=y*r/128;
+                    }else{
+                        int32_t x=fx->scratch[j];if(process)x=fx_sample(st,f,&c,x);
+                        fx->scratch[j]=x;out[2*j]+=x*l/128;out[2*j+1]+=x*r/128;
+                    }
                 }
-            }else *st=(fx_track_state){0};
+            }else {*st=(fx_track_state){0};fx->right[t]=(fx_track_state){0};}
             fx_track_returns(fx,t,f,fx->bpm?fx->bpm:120,out,active?fx->scratch:0,frames,l,r);
         }
     }

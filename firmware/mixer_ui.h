@@ -49,7 +49,7 @@ static void ui_track_row(unsigned t,unsigned mode,unsigned channel,unsigned enab
     memcpy(row+4,modes[mode],4);
     ui_mixer_field(row+8,channel+1u,0);
     memcpy(row+12,enabled?" ON ":"OFF ",4);
-    memcpy(row+16,mode&&gate?"GATE":"SHOT",4);
+    memcpy(row+16,!mode?"NOTE":gate?"GATE":"SHOT",4);
     textline_bg(82+22*t,row,selected?fg:inactive,selected?highlight:0,2);
 }
 #endif

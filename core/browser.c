@@ -110,6 +110,7 @@ int st_prepare(pv_player *p,mf_volume *v,pv_memory *memory,const st_track tracks
             rc=pv_prepare_map(p,i,v,t->map,memory,t->channel);
         }
         if(rc)return rc;
+        if(t->mode==ST_MAP)p->track[i].notes=t->notes;
         p->track[i].attenuation=t->attenuation;p->track[i].pan=t->pan;
         p->track[i].transpose=t->transpose;p->track[i].delay_ms=t->delay_ms;p->track[i].fx=t->fx;
     }

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "project.h"
 #include <string.h>
-#define SP_MAGIC "MSP5"
+#define SP_MAGIC "MSP6"
+_Static_assert(sizeof(pv_note_params)==5,"MAP parameter wire size");
 #define SP_V4_HEADER 446u
 #define SP_V3_HEADER 148u
 #define SP_V2_HEADER 72u
@@ -50,8 +51,8 @@ static int project_dirs(mf_volume *v,uint32_t parent,st_catalog *c){
 static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,uint32_t size,st_catalog *active){
     uint8_t *b=w->bytes;
     if(size<SP_V1_HEADER+4||get32(b+4)!=size||crc(b,size-4)!=get32(b+size-4))return -1;
-    unsigned old=!memcmp(b,"MSP1",4),v2=!memcmp(b,"MSP2",4),v3=!memcmp(b,"MSP3",4),v4=!memcmp(b,"MSP4",4),header=old?SP_V1_HEADER:v2?SP_V2_HEADER:v3?SP_V3_HEADER:v4?SP_V4_HEADER:SP_HEADER;
-    if((!old&&!v2&&!v3&&!v4&&memcmp(b,SP_MAGIC,4))||size<header+4)return -1;
+    unsigned old=!memcmp(b,"MSP1",4),v2=!memcmp(b,"MSP2",4),v3=!memcmp(b,"MSP3",4),v4=!memcmp(b,"MSP4",4),v5=!memcmp(b,"MSP5",4),header=old?SP_V1_HEADER:v2?SP_V2_HEADER:v3?SP_V3_HEADER:v4?SP_V4_HEADER:v5?SP_V5_HEADER:SP_HEADER;
+    if((!old&&!v2&&!v3&&!v4&&!v5&&memcmp(b,SP_MAGIC,4))||size<header+4)return -1;
     unsigned count=(size-header-4)/SP_RECORD;
     if(count>SP_MAX||header+count*SP_RECORD+4!=size)return -1;
     st_catalog cat=*lib;if(project_dirs(v,parent,&cat))return -1;
@@ -67,6 +68,11 @@ static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,
             t->attenuation=p[6];t->delay_ms=p[7];t->pan=(int8_t)((int)p[8]-100);t->transpose=(int8_t)((int)p[9]-PV_TRANSPOSE_MAX);
             if(!v2){memcpy(&t->fx,p+10,v3?12:24);if(!fx_valid(&t->fx))return -1;}
         }
+    }
+    if(header==SP_HEADER)for(unsigned i=0;i<PV_TRACKS;i++)for(unsigned n=0;n<128;n++){
+        pv_note_params *p=&w->staged[i].notes[n];
+        memcpy(p,b+SP_V5_HEADER+5u*(i*128u+n),5);
+        if(!pv_note_valid(p))return -1;
     }
     for(unsigned i=0;i<count;i++){
         const uint8_t *r=b+header+i*SP_RECORD;
@@ -217,6 +223,10 @@ int sp_save_full(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_wo
         p[6]=t->attenuation;p[7]=t->delay_ms;p[8]=(uint8_t)(t->pan+100);p[9]=(uint8_t)(t->transpose+PV_TRANSPOSE_MAX);
         if(!fx_valid(&t->fx))return -1;
         memcpy(p+10,&t->fx,24);
+        for(unsigned n=0;n<128;n++){
+            if(!pv_note_valid(&t->notes[n]))return -1;
+            memcpy(w->bytes+SP_V5_HEADER+5u*(i*128u+n),&t->notes[n],5);
+        }
         }
     /* Copy complete banks first; MAP/CLASSIC may reuse but cannot alter them. */
     for(unsigned pass=0;pass<2;pass++)for(unsigned i=0;i<PV_TRACKS;i++){

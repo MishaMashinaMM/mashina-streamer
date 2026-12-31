@@ -322,6 +322,41 @@ int main(void){
     pv_event_mask(&player,PV_EVENT(PV_ON,2,36),6u);assert(!pv_active(&player));
     player.mask|=1u;pv_event_mask(&player,PV_EVENT(PV_ON,2,36),6u);assert(pv_track_active(&player,0)==1);
     pv_stop(&player);assert(!pv_service(&player));pool_check();
+    /* MAP parameters are live without touching FAT or re-preparing attacks. */
+    player.mask=1u;
+    t[0].notes[36]=(pv_note_params){50,10,-100,12,3}; /* group 1, gate */
+    t[0].notes[42]=(pv_note_params){0,0,100,0,2}; /* group 1, shot */
+    before=reads;
+    pv_event_mask(&player,PV_EVENT(PV_LOCAL_ON,0,36),0);
+    assert(pv_active(&player)==1&&reads==before);
+    for(unsigned i=0;i<player.capacity;i++)if(player.voice[i].active){
+        assert(player.voice[i].step==131072u&&player.voice[i].delay==441u);
+    }
+    pv_event_mask(&player,PV_EVENT(PV_LOCAL_ON,0,37),0);assert(pv_active(&player)==1);
+    pv_event_mask(&player,PV_EVENT(PV_ON,2,42),0);assert(pv_active(&player)==1);
+    pv_event_mask(&player,PV_EVENT(PV_OFF,2,42),0);assert(pv_active(&player)==1);
+    pv_event_mask(&player,PV_EVENT(PV_LOCAL_ON,0,36),0);assert(pv_active(&player)==1);
+    /* Gate is latched even if the setting changes before release. */
+    t[0].notes[36].flags=0;
+    pv_event_mask(&player,PV_EVENT(PV_LOCAL_OFF,0,36),0);assert(!pv_active(&player));
+    t[0].notes[36]=(pv_note_params){50,0,-100,0,0};
+    t[0].notes[42].flags=4; /* independent group */
+    pv_event_mask(&player,PV_EVENT(PV_LOCAL_ON,0,36),0);
+    pv_event_mask(&player,PV_EVENT(PV_ON,2,42),0);assert(pv_active(&player)==2);
+    pv_stop_track(&player,0);assert(!pv_service(&player));
+    pv_event_mask(&player,PV_EVENT(PV_LOCAL_ON,0,36),0);
+    assert(!pv_render_stereo(&player,stereo,4,&output,PV_LIMIT_OFF,0,0,128));
+    assert(stereo[0]==(value(0,60,0)/2)*128&&stereo[1]==0);
+    t[0].notes[36].attenuation=100;
+    assert(!pv_render_stereo(&player,stereo,4,&output,PV_LIMIT_OFF,0,0,128));
+    for(unsigned i=0;i<8;i++)assert(!stereo[i]);
+    t[0].notes[36].attenuation=0;
+    fx_state fx={0};fx_eq eq={0};player.track[0].fx.drive=60;
+    /* Insert FX preserves per-note stereo placement. */
+    assert(!pv_render_fx(&player,stereo,4,&output,&fx,&eq,PV_LIMIT_OFF,0,0,128));
+    assert(stereo[0]!=0&&stereo[1]==0);
+    pv_stop(&player);assert(!pv_service(&player));pool_check();
+    puts("MAP live level/pan, pitch, delay, gate, cross-input choke groups and FX PASS");
     puts("STREAMER TRS MIDI byte parser, channel 10 MAP routing, stereo output and live channel/enable PASS");
     puts("STREAMER alphabetical browser/wrap/recall, MAP+CLASSIC+MULTI and per-track gate PASS");
     puts("STREAM nested FAT, LFN, exact multisample mapping, mixed modes, dense caches PASS");

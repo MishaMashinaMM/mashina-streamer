@@ -14,7 +14,7 @@ New-chip hardware installation has not been verified. No OTA or raw flash tools.
    K4 WAV. Check alphabetical order, wrap in both directions, and eight visible
    rows. PLAY auditions at original speed; second PLAY stops, EOF also stops.
    Check automatic MIDI return when preview stops. Check ENV/HOME/PRESETS/K mapping.
-3. GLO page 1: PRESETS selects track 1, K2 MIDI channel 1, K3 ON. ENV: PRESETS selects MAP (fixed one-shot); K1 MIDI note 36, K2 SAMPLES,
+3. GLO page 1: PRESETS selects track 1, K2 MIDI channel 1, K3 ON. ENV: PRESETS selects MAP (one-shot by default); K1 MIDI note 36, K2 SAMPLES,
    K3 IND_DRUMS, K4 choose WAV. Move K1 to an unassigned and already assigned
    note; K2/K3/K4 must remain unchanged with no new assignment. Scroll K4
    to assign the next WAV, or hold OCT+ to assign the current WAV without scrolling.
@@ -27,7 +27,7 @@ New-chip hardware installation has not been verified. No OTA or raw flash tools.
    empty or OFF.
 5. Without pressing PLAY, use TRS notes to trigger MAP, play transposed CLASSIC and
    exact MULTI, including same-channel layers or separate channels.
-   Check note-off in CLASSIC/MULTI GATE vs SHOT; MAP ignores note-off.
+   Check note-off in CLASSIC/MULTI GATE vs SHOT; MAP ignores note-off by default.
    HOME/GLO PLAY stops sounding voices but leaves MIDI enabled. ENV reopens existing assignments. Test SEL/ENV auditions
    again. Report audible latency, U/DMA, voice activity or panel mapping issues.
    The physical MASTER knob controls listening volume; SELECT changes pages in HOME/GLO. GLO mixer controls apply live; transpose and offset apply on subsequent notes.
@@ -64,3 +64,5 @@ Package licensing: reused GPL-3.0-only hardware code retains original attributio
 Unmodified Apache-2.0 JieLi AC79 SDK uboot.boot, cfg_tool.bin, cfg/eq_cfg_hw.bin
 are pinned/hashed; see LICENSES/Apache-2.0.txt and UPSTREAM.md. SPL metadata
 is not written by the application-only installer.
+
+18. MAP ENV SELECT 2/3 and 3/3: adjust individual notes while others play; verify independent level/pan with dry and insert FX, combined track pitch/offset, and one-shot/gate on TRS and internal keys. Put closed/open hats into one choke group and a third sound into another group; the first two should cut each other, the third should continue. Unmapped notes must not choke. SAVE/LOAD and check all parameters; verify older projects default to one-shot. Check knob-local LCD updates and underruns with multiple active notes and effects.

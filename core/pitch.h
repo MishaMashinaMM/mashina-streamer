@@ -39,7 +39,16 @@ typedef union {
     uint8_t pages[PV_PAGES][PV_PAGE];
     pv_sample records[PV_PAGES*PV_PAGE/sizeof(pv_sample)];
 } pv_memory;
+/* MAP-only settings; all zero = unmodified one-shot. */
+#define PV_CHOKE_MAX 8u
+typedef struct {uint8_t attenuation,delay_ms;int8_t pan,transpose;uint8_t flags;} pv_note_params;
+#define PV_NOTE_GATE 1u
+static inline int pv_note_valid(const pv_note_params *n){
+    return n->attenuation<=100&&n->delay_ms<=PV_OFFSET_MAX&&n->pan>=-100&&n->pan<=100&&
+        n->transpose>=-PV_TRANSPOSE_MAX&&n->transpose<=PV_TRANSPOSE_MAX&&(n->flags>>1)<=PV_CHOKE_MAX;
+}
 typedef struct {
+    const pv_note_params *notes;
     unsigned sample,root,channel;
     uint32_t instrument;
     uint16_t record,count,rate;
@@ -57,6 +66,7 @@ typedef struct {
     uint32_t offset,released;
     volatile uint32_t produced,consumed,epoch,generation,active,pos;
     uint32_t frac,step,age,delay;
+    uint8_t note_flags; /* latched on trigger */
     volatile unsigned track,note; /* note identity: bit 7 = local keyboard */
 } pv_voice;
 typedef struct {
