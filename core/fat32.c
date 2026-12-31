@@ -554,16 +554,16 @@ static void recording_header(uint8_t *b,uint32_t size,uint32_t rate){
     put16(b+20,1);put16(b+22,1);put32(b+24,rate);put32(b+28,2u*rate);
     put16(b+32,2);put16(b+34,16);memcpy(b+36,"data",4);put32(b+40,size-44u);
 }
-int mf_record_finish(mf_record *r,mf_entry *out){
+int mf_record_finish_length(mf_record *r,mf_entry *out,uint32_t keep_pcm){
     if(!r||!r->v||!out||!r->parent)return -1;
     mf_volume *v=r->v;
-    if(!v->writing||v->write_failed||r->size<=44u||!record_unique(v,r->parent,r->name))return -1;
+    if(!v->writing||v->write_failed||r->size<=44u||!keep_pcm||(keep_pcm&1u)||keep_pcm>r->size-44u||!record_unique(v,r->parent,r->name))return -1;
     uint32_t bytes=r->batch?MF_RECORD_BATCH_BYTES:512u;
     uint32_t lba=data_lba(v,r->first),at=r->size%bytes;
     if(at){
         uint32_t padded=(at+511u)&~511u,start=(r->size-at)/512u;
         memset(r->sector+at,0,padded-at);
-        if(r->size<512u)recording_header(r->sector,r->size,r->rate);
+        if(r->size<512u)recording_header(r->sector,keep_pcm+44u,r->rate);
         for(uint32_t i=0;i<padded;i+=512u)
             if(write_block(v,lba+start+i/512u,r->sector+i))return -1;
     }
@@ -579,9 +579,11 @@ int mf_record_finish(mf_record *r,mf_entry *out){
             if(sector(v,lba,0))return write_bad(v);
             memcpy(r->sector,v->data,512);
         }
-        recording_header(r->sector,r->size,r->rate);
+        recording_header(r->sector,keep_pcm+44u,r->rate);
         if(write_block(v,lba,r->sector))return -1;
     }
+    /* All original data/readback verified before shortening the chain. */
+    r->size=keep_pcm+44u;
     uint32_t cs=v->spc*512u,used=r->size/cs+!!(r->size%cs);
     if(used<r->reserved){
         if(fat_set(v,r->first+used-1u,0x0fffffffu)||
@@ -595,3 +597,5 @@ int mf_record_finish(mf_record *r,mf_entry *out){
     if(append_entry(v,r->parent,r->name,32,r->first,r->size))return write_bad(v);
     return mf_find_file(v,r->parent,r->name,out)==1?0:write_bad(v);
 }
+
+int mf_record_finish(mf_record *r,mf_entry *out){return r&&r->size>=44u?mf_record_finish_length(r,out,r->size-44u):-1;}

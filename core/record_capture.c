@@ -39,6 +39,7 @@ int sr_capture_init(sr_capture *s,const uh_audio *a,uint32_t rate,unsigned gain,
     if(a->rate!=44100&&a->rate!=48000&&a->rate!=22050&&a->rate!=11025&&a->rate!=32000&&a->rate!=16000)return -1;
     s->in_rate=a->rate;s->out_rate=rate;s->phase=s->accepted=s->read=s->write=s->used=s->peak=s->packets=0;
     s->channels=a->channels;s->bytes=a->bytes;s->gain=gain;s->pos=s->failed=s->full=0;s->limit=limit;
+    s->pre_bytes=s->quiet_bytes=s->last_loud=s->quiet_run=0;s->trigger_level=s->silence_level=0;s->started=1;s->auto_stopped=s->trim_end=0;
     s->filter=select_filter(a->rate,rate);s->previous=0;memset(s->history,0,sizeof s->history);
     return 0;
 }
@@ -52,14 +53,48 @@ static int16_t filter(sr_capture *s,int16_t v){
     }
     s->pos=p==47?0:p+1;return clip(acc/32768);
 }
+unsigned sr_level(unsigned index){
+    static const uint16_t levels[]={0,33,46,65,92,130,184,260,367,519,733,1036,1464,2068,2920,4125,5827,8231,11627,16423};
+    return index<=SR_LEVEL_STEPS?levels[index]:0;
+}
+int sr_capture_configure(sr_capture *s,unsigned trigger,unsigned pre_ms,unsigned auto_ms,unsigned trim,unsigned silence){
+    if(!s||!s->out_rate||s->packets||s->accepted||s->used||trigger>SR_LEVEL_STEPS||
+       pre_ms>250||auto_ms>10000||trim>3||!silence||silence>SR_LEVEL_STEPS)return -1;
+    s->silence_level=(uint16_t)sr_level(silence);
+    s->trigger_level=(uint16_t)sr_level(trigger?trigger:(trim&1u)?silence:0);
+    s->started=!s->trigger_level;s->trim_end=(uint8_t)!!(trim&2u);
+    s->pre_bytes=2u*(s->out_rate*pre_ms/1000u);
+    if(s->pre_bytes>=s->limit)s->pre_bytes=s->limit-2u;
+    s->quiet_bytes=2u*(s->out_rate*auto_ms/1000u);
+    return 0;
+}
+uint32_t sr_capture_keep_bytes(const sr_capture *s){return s->trim_end?s->last_loud:s->accepted;}
+static void ring_sample(sr_capture *s,int32_t x){
+    uint16_t u=(uint16_t)x;s->ring[s->write]=(uint8_t)u;s->ring[s->write+1]=(uint8_t)(u>>8);
+    s->write+=2;if(s->write==SR_RING_BYTES)s->write=0;s->used+=2;
+}
 static int output(sr_capture *s,int32_t x){
-    if(s->accepted==s->limit){s->full=1;return 0;}
-    if(s->used>SR_RING_BYTES-2){sr_capture_fail(s,SR_FAIL_RING);return -1;}
+    if(s->full)return 0;
     x=clip(x*(int32_t)s->gain/100);uint32_t level=x<0?(uint32_t)-x:(uint32_t)x;
     if(level>s->peak)s->peak=level;
-    uint16_t u=(uint16_t)x;s->ring[s->write]=(uint8_t)u;s->ring[s->write+1]=(uint8_t)(u>>8);
-    s->write+=2;if(s->write==SR_RING_BYTES)s->write=0;s->used+=2;s->accepted+=2;
+    if(!s->started){
+        if(level<s->trigger_level){
+            if(s->pre_bytes){
+                if(s->used==s->pre_bytes){s->read+=2;if(s->read==SR_RING_BYTES)s->read=0;s->used-=2;}
+                ring_sample(s,x);
+            }
+            return 0;
+        }
+        /* The rolling pre-buffer lives in the existing ring. No copy or
+           scan on the time-critical trigger frame, including ring wrap. */
+        s->started=1;s->accepted=s->used;
+    }
+    if(s->used>SR_RING_BYTES-2){sr_capture_fail(s,SR_FAIL_RING);return -1;}
+    ring_sample(s,x);s->accepted+=2;
+    if(level>=s->silence_level){s->last_loud=s->accepted;s->quiet_run=0;}
+    else s->quiet_run+=2;
     if(s->accepted==s->limit)s->full=1;
+    else if(s->quiet_bytes&&s->quiet_run>=s->quiet_bytes){s->full=1;s->auto_stopped=1;}
     return 0;
 }
 int sr_capture_packet(sr_capture *s,const uint8_t *data,unsigned n){
@@ -114,10 +149,11 @@ int sr_capture_can_salvage(const sr_capture *s){
 int sr_capture_stream_ready(const sr_capture *s){return s&&s->accepted>=SR_STREAM_START_BYTES;}
 int sr_capture_drain_live(sr_capture *s){
     if(!s||s->failed)return -1;
-    return !s->full&&sr_capture_stream_ready(s)?sr_capture_drain(s,0):0;
+    return s->started&&!s->full&&sr_capture_stream_ready(s)?sr_capture_drain(s,0):0;
 }
 int sr_capture_drain(sr_capture *s,unsigned final){
     if(!s||(s->failed&&(!final||!sr_capture_can_salvage(s))))return -1;
+    if(!s->started)return 0;
     unsigned bytes=s->file.batch?MF_RECORD_BATCH_BYTES:512u;
     if(!s->used||(!final&&s->used<bytes))return 0;
     unsigned n=s->used;if(n>bytes)n=bytes;

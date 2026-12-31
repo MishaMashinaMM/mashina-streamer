@@ -23,7 +23,7 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 PRODUCT = "FM-1_9510"
-FILENAME = "MASHINA-STREAMER-v0.8.4.fwsc"
+FILENAME = "MASHINA-STREAMER-v0.9.0.fwsc"
 TAG = b"MASHINA-STREAM-APP-ONLY-V1".ljust(32, b"\0")
 APP_FIRST, APP_END, CAPACITY = 0x4000, 0x93000, 0x100000
 
@@ -146,7 +146,7 @@ def main():
             f"STREAMER app-only candidate; target {len(app)} B; FWSC {len(raw)} B\n"
             f"Loader {LOADER_REF}\nSDK {SDK_REF} (all three file hashes verified)\n"
             "Allowed flash range: 0x4000..0x92fff; no embedded OTA loader.\n"
-            +"\n".join(report)+"\nv0.8.4 adds RAM-first capture, a verified scratch write test and enhanced stall diagnostics. v0.8.3 saved recordings at all rates on physical hardware, including interrupted takes up to 90 s; v0.8.4 requires physical verification; test with backed-up spare FAT32 USB. New-chip writes not validated.\n")
+            +"\n".join(report)+"\nv0.9.0 adds two REC pages, threshold/pre-roll, auto-stop, verified auto-trim and last-take shortcuts, plus v0.8.4 RAM-first capture, scratch write test and stall diagnostics. v0.8.3 saved recordings at all rates on physical hardware, including interrupted takes up to 90 s; v0.9.0 requires physical verification; test with backed-up spare FAT32 USB. New-chip writes not validated.\n")
         shutil.copy(build/"stream-layout.txt",staged/"TARGET-LAYOUT.txt")
         shutil.copy(ROOT/"docs/FIRST-TEST.md",staged/"READ-ME-FIRST.md")
         shutil.copy(ROOT/"LICENSE",staged/"LICENSE")

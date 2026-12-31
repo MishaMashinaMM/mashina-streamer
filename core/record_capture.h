@@ -14,6 +14,9 @@ typedef struct {
     mf_record file;
     uint32_t in_rate,out_rate,phase,accepted,read,write,used,peak,packets,limit;
     unsigned channels,bytes,gain,pos,failed,full;
+    uint32_t pre_bytes,quiet_bytes,last_loud,quiet_run;
+    uint16_t trigger_level,silence_level;
+    uint8_t started,auto_stopped,trim_end;
     const int16_t *filter;
     int16_t history[48],previous;
     uint8_t ring[SR_RING_BYTES];
@@ -27,6 +30,14 @@ int sr_capture_can_salvage(const sr_capture *s);
 /* file is already opened by the caller; resets conversion and bounded ring,
    not the writer. Gain 0..200 percent, source UAC1 PCM16/24. */
 int sr_capture_init(sr_capture *s,const uh_audio *a,uint32_t rate,unsigned gain,uint32_t limit);
+/* 1..19 = -60..-6 dBFS in 3 dB steps, 0 = OFF. */
+#define SR_LEVEL_STEPS 19u
+unsigned sr_level(unsigned index);
+/* Configure immediately after init, before receiving packets. Trim bits:
+   1=start (wait for silence level if no trigger), 2=end. Intentional
+   pre-roll precedes a triggered start, and counts toward recording limit. */
+int sr_capture_configure(sr_capture *s,unsigned trigger,unsigned pre_ms,unsigned auto_ms,unsigned trim,unsigned silence);
+uint32_t sr_capture_keep_bytes(const sr_capture *s);
 /* One completed USB packet; no storage calls here. */
 int sr_capture_packet(sr_capture *s,const uint8_t *data,unsigned n);
 /* Drain at most one acknowledged batch (or checked sector); push may occur reentrantly in storage callback

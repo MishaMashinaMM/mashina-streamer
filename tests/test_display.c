@@ -269,6 +269,21 @@ int main(void){
     assert(!meter&&transfers==1&&area==12*8);
     reset_counts();ui_record_time(1,0x07e0);
     assert(transfers==2&&yields==2&&area==12*16&&min_x==144&&max_x==156&&min_y==186&&max_y==202);
+    /* Full two-page REC layout fits the retained cache; after filling all
+       fields, a single knob edit must not evict unrelated text fields. */
+    textline(5,"MASHINA STREAMER",0x5e9f,2);textline(31,"REC 1/2",0x5e9f,1);
+    for(unsigned k=0;k<4;k++){
+        unsigned x=(k&1u)*120u,y=44u+(k/2u)*42u;
+        ui_border(x,y,120,42,0x5e9f);ui_k_option(x,y,120,"K SETTING",0xffff);
+        text_region(x+6,y+19,108,"OFF",0x07e0,0,2,1);
+    }
+    textline(130,"INPUT LEVEL",0x5e9f,1);ui_border(5,142,230,14,0x5e9f);
+    textline(156,"",0x5e9f,1);textline(164,"FILE: REC001.WAV",0xffff,1);
+    textline(175,"",0x5e9f,1);text_region(6,186,84,"MAX 120 S",0x5e9f,0,1,0);
+    textline(202,"",0x5e9f,1);textline(213,"REC: START/STOP",0x5e9f,1);textline(226,"READY",0xffff,1);
+    assert(!ui_evict);reset_counts();text_region(6,63,108,"ON",0x07e0,0,2,1);
+    assert(transfers&&min_x>=6&&max_x<=114&&min_y==63&&max_y==79);
+    reset_counts();ui_record_time(1,0x07e0);textline(226,"READY",0xffff,1);assert(!transfers&&!ui_evict);
     puts("REC meter and elapsed time retained patch PASS");
     puts("display retained FX pages, bounded transfers, clamped SELECT and dirty-region checks PASS");
     return 0;

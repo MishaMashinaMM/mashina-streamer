@@ -84,6 +84,8 @@ int mf_record_set_deferred(mf_record *r,mf_record_write_fn write,mf_record_read_
                            uint32_t *checksums,uint32_t capacity,mf_verify_progress_fn progress);
 int mf_record_append(mf_record *r,const uint8_t *pcm,uint32_t n);
 int mf_record_finish(mf_record *r,mf_entry *out);
+/* Verify the full accepted stream before publishing a shorter PCM prefix. */
+int mf_record_finish_length(mf_record *r,mf_entry *out,uint32_t keep_pcm);
 int mf_record_abort(mf_record *r);
 int mf_next_wav(mf_dir *d,mf_entry *entry);
 int mf_open(mf_volume *v,mf_file *f,const mf_entry *entry);

@@ -346,5 +346,41 @@ int main(void){
     assert(!up_write_run(&rec,streaming.ring,bench_ticks,0,24,0,&result));verify_allowed=1;
     assert(mf_record_discard_verified(&rec)<0&&v.write_failed&&fat(first)!=0&&mf_write_end(&v)<0);
     assert(!mf_mount(&v,rd,0,0,BLOCKS)&&mf_write_begin(&v,wr,sync_cb)==MF_WRITE_DIRTY);
-    free(image);puts("RAM-first short/long handoff, verified interrupted capture, scratch write benchmark, FAT safety PASS");
+    free(image);writes=fail_at=corrupt_at=0;setup();assert(!mf_write_begin(&v,wr,sync_cb));
+    /* Armed pre-roll repeatedly wraps the existing ring without writing.
+       Trigger, keep exactly 10 ms of preceding audio, then stop after
+       100 ms of quiet; trailing trim crosses previously written batches. */
+    a=(uh_audio){.rate=44100,.channels=1,.bytes=2};
+    uint8_t quiet[88],loud[88];for(unsigned i=0;i<88;i+=2){le(quiet+i,10,2);le(loud+i,10000,2);}
+    assert(!mf_record_open(&v,&streaming.file,v.root,"trig.wav",44100,20000));
+    reset_verify();assert(!set_deferred(&streaming.file));
+    assert(!sr_capture_init(&streaming,&a,44100,100,20000));
+    assert(!sr_capture_configure(&streaming,15,10,100,2,5));
+    before=writes;
+    for(unsigned i=0;i<3000;i++){assert(!sr_capture_packet(&streaming,quiet,sizeof quiet));assert(!sr_capture_drain_live(&streaming));}
+    assert(!streaming.started&&!streaming.accepted&&streaming.used==882&&writes==before);
+    assert(!sr_capture_packet(&streaming,loud,sizeof loud));
+    assert(streaming.started&&streaming.accepted==970&&sr_capture_keep_bytes(&streaming)==970);
+    for(unsigned i=0;i<101;i++)assert(!sr_capture_packet(&streaming,quiet,sizeof quiet));
+    assert(streaming.full&&streaming.auto_stopped&&streaming.accepted==9790&&sr_capture_keep_bytes(&streaming)==970);
+    while(sr_capture_drain(&streaming,1)>0){}
+    verify_allowed=1;assert(!mf_record_finish_length(&streaming.file,&e,970)&&verify_reads==4&&e.size==1014);
+    assert(!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==970);
+    assert(!mf_read_at(&f,w.data_offset,out,970));
+    for(unsigned i=0;i<970;i+=2)assert((out[i]|out[i+1]<<8)==(i<882?10:10000));
+    assert(!mf_record_open(&v,&streaming.file,v.root,"cancel.wav",44100,1000));first=streaming.file.first;
+    assert(!sr_capture_init(&streaming,&a,44100,100,1000)&&!sr_capture_configure(&streaming,0,10,0,1,5));
+    assert(!sr_capture_packet(&streaming,quiet,sizeof quiet)&&!streaming.started&&!streaming.accepted);
+    assert(!sr_capture_drain(&streaming,1)&&!mf_record_abort(&streaming.file)&&!fat(first)&&!mf_find_file(&v,v.root,"cancel.wav",&e));
+    /* Trim below the header sector, and verify discarded complete batches
+       too: damage even outside the retained prefix blocks publication. */
+    assert(!mf_record_open(&v,&rec,v.root,"tiny.wav",44100,1000));
+    reset_verify();assert(!set_deferred(&rec)&&!mf_record_append(&rec,pcm,100));
+    verify_allowed=1;assert(!mf_record_finish_length(&rec,&e,20)&&e.size==64);
+    assert(!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==20&&!mf_read_at(&f,44,out,20)&&!memcmp(out,pcm,20));
+    assert(!mf_record_open(&v,&rec,v.root,"badtrim.wav",44100,5000));
+    reset_verify();assert(!set_deferred(&rec));corrupt_at=writes+6;
+    assert(!mf_record_append(&rec,pcm,2200)&&!mf_record_append(&rec,pcm,2200));
+    verify_allowed=1;assert(mf_record_finish_length(&rec,&e,20)<0&&rec.verify_failed&&!mf_find_file(&v,v.root,"badtrim.wav",&e)&&mf_write_end(&v)<0);
+    free(image);puts("RAM-first capture, trigger/pre-roll, auto-stop, verified trim, scratch benchmark, FAT safety PASS");
 }
