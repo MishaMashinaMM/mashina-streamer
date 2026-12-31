@@ -22,6 +22,9 @@ jobs:
               cc -std=c11 $flags -Wall -Wextra -Werror -Icore core/*.c core/wifi/*.c tests/test_$t.c -o /tmp/streamer-$t
               /tmp/streamer-$t
             done
+            # Match the target feature guards, not the host-only crypto helpers.
+            cc -std=c11 $flags -D__PI32V2__ -DFM1B_WIFI_AP=1 -Wall -Wextra -Werror -Icore core/*.c core/wifi/*.c tests/test_wifi_rec_ap.c -o /tmp/streamer-wifi-target-mode
+            /tmp/streamer-wifi-target-mode
             cc -std=c11 $flags -Wall -Wextra -Werror -Ifirmware tests/test_encoder.c -o /tmp/streamer-encoder
             /tmp/streamer-encoder
             cc -std=c11 $flags -Wall -Wextra -Werror -Ifirmware -Icore tests/test_display.c core/sample_edit.c -o /tmp/streamer-display
