@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "wifi_rec_ap.h"
 #include "wifi_rx.h"
+#include "vban_tx.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -85,6 +86,20 @@ int main(void){
     for(unsigned j=60+240;j<sent_n&&sent[j]!=255;){
         assert(sent[j]!=3&&sent[j]!=6);j+=2u+sent[j+1];
     }
+    /* Sender uses the actual authenticated DHCP peer and pairwise slot,
+       without relying on ARP cache population by unrelated inbound packets. */
+    static vb_tx outgoing;vb_tx_init(&outgoing,0);
+    int32_t pcm[VB_TX_HALF*2]={0};pcm[0]=0x123400;pcm[1]=-0x123400;
+    assert(!vb_tx_push_half(&outgoing,pcm)&&vb_tx_push_half(&outgoing,pcm)==1);
+    const uint8_t *vp=vb_tx_peek(&outgoing);unsigned k=0;
+    assert(!sw_vban_frame(&ap,0xc0a80403,vp,VB_TX_PACKET,&k));
+    assert(!sw_vban_frame(&ap,0xffffffffu,vp,VB_TX_PACKET,&k));
+    ap.keyed[0]=0;assert(!sw_vban_frame(&ap,0xc0a80402,vp,VB_TX_PACKET,&k));ap.keyed[0]=1;
+    assert(sw_vban_frame(&ap,0xc0a80402,vp,VB_TX_PACKET,&k)==60+VB_TX_PACKET&&k==1);
+    assert((ap.tx[1]&0x43u)==0x42u&&!memcmp(ap.tx+4,phone,6)&&!memcmp(ap.tx+10,mac,6));
+    assert(!memcmp(ap.tx+44,"\xc0\xa8\x04\x01\xc0\xa8\x04\x02",8)&&ap.tx[54]==(6980>>8)&&ap.tx[55]==(6980&255));
+    assert(!memcmp(ap.tx+60,vp,VB_TX_PACKET));
+    assert(!vb_tx_consume(&outgoing));
     cap.file.v=&vol;cap.file.size=44;
     assert(!sw_arm(&ap,&cap,44100,100,10000,0,0,0,0,5));
     uint8_t vban[28+512]={0};memcpy(vban,"VBAN",4);vban[4]=16;vban[5]=255;vban[7]=1;memcpy(vban+8,"STREAMER",8);
@@ -98,5 +113,5 @@ int main(void){
     sw_rx(&ap,frame,n,1,36000);assert(cap.accepted==1024);
     sw_disarm(&ap);sw_rx(&ap,frame,n,1,42000);assert(cap.accepted==1024);
     sw_stop(&ap);assert(!ap.active&&clears>=5);
-    puts("WPA2 PMK vector, AP authentication, MIC rejection, key install, DHCP, authenticated VBAN ingress and disarm PASS");
+    puts("WPA2 PMK vector, AP authentication, MIC rejection, key install, DHCP, authenticated VBAN ingress and outbound 44.1 kHz routing, disarm PASS");
 }

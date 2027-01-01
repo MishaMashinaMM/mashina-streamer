@@ -135,3 +135,18 @@ void sw_poll(sw_ap *s,uint64_t us){
     }
     if(s->capture&&s->negotiated)(void)vb_receiver_poll(&s->receiver,now);
 }
+
+unsigned sw_vban_frame(sw_ap *s,uint32_t dst,const uint8_t *packet,unsigned n,unsigned *key_slot){
+    if(!s||!s->active||s->capture||!key_slot||(dst&0xffffff00u)!=(SW_IP&0xffffff00u))return 0;
+    unsigned host=dst&255u;
+    if(host<2u||host>=2u+WIFI_AP_DHCP_LEASES)return 0;
+    const struct wifi_ap_dhcp_lease *lease=&s->dhcp.leases[host-2u];
+    if(!lease->used)return 0;
+    int i=slot(s,lease->mac);
+    if(i<0||!s->keyed[i])return 0;
+    vb_packet v;
+    if(vb_parse(packet,n,&v)||v.rate!=44100||v.channels!=2||v.frames!=VB_MAX_FRAMES||strcmp(v.name,"STREAMER-OUT"))return 0;
+    unsigned len=wifi_ip_reply_udp(&s->ip,lease->mac,dst,VB_PORT,VB_PORT,packet,n,s->tx);
+    if(!len||len>sizeof s->tx)return 0;
+    *key_slot=(unsigned)i+1u;return len;
+}

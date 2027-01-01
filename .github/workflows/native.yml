@@ -18,8 +18,9 @@ jobs:
           set -e
           python3 tools/check_manual.py
           python3 tests/test_layout.py
+          python3 tests/test_vban_record.py
           for flags in "-O2" "-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"; do
-            for t in live_take performance scene song sequencer seq_edit pitch multisample project effects macros usb_perf record vban wifi_rec_ap usb_host sample_edit sample_process sample_chop library; do
+            for t in live_take performance scene song sequencer seq_edit pitch multisample project effects macros usb_perf record vban vban_tx wifi_rec_ap usb_host sample_edit sample_process sample_chop library; do
               cc -std=c11 $flags -Wall -Wextra -Werror -Icore core/*.c core/wifi/*.c tests/test_$t.c -o /tmp/streamer-$t
               /tmp/streamer-$t
             done
