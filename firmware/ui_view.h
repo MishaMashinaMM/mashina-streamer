@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #ifndef STREAM_UI_VIEW_H
 #define STREAM_UI_VIEW_H
-enum {HOME,SEL,ENV,SAVE,GLO,FX,LFO,REC,EDIT,SEQ};
+enum {HOME,SEL,ENV,SAVE,GLO,FX,LFO,REC,EDIT,SEQ,ARP};
 /* SELECT moves one page per serviced turn, stopping at either end.
    Return true only on a real change, so boundary turns do not redraw. */
 static inline int ui_page_turn(unsigned *page,int delta,unsigned count){

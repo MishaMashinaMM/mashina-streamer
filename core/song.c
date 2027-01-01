@@ -117,3 +117,76 @@ int sg_copy_files(mf_volume *v,uint32_t source_dir,uint32_t dest){
         if(n>4&&n<=12&&!strcmp(e.name+n-4,".MSG")&&mf_mut_copy(v,root.cluster,&e,to.cluster,e.name,0,&copied,0,0))return -1;
     }return rc<0?-1:0;
 }
+
+#include "macros.h"
+unsigned sg_motion_step(const sq_note *a){return a->note|((unsigned)a->duration<<8)|((unsigned)(a->phase&127u)<<16);}
+static unsigned motion_value_valid(unsigned key,unsigned value){return key<SG_AUTO_KEYS&&(value==SG_AUTO_RELEASE||value<=cc_specs[key%SQ_AUTO_TARGETS].max);}
+const sq_note *sg_motion_get(const sg_motion *m,const sq_bank *b,unsigned key,unsigned step){
+    if(key>=SG_AUTO_KEYS)return 0;
+    for(unsigned i=m->head[key];i;i=b->event[i-1u].next){const sq_note *a=&b->event[i-1u];unsigned at=sg_motion_step(a);if(at==step)return a;if(at>step)break;}return 0;
+}
+int sg_motion_put_cursor(sg_motion *m,sq_bank *b,unsigned key,unsigned step,unsigned value,unsigned linear,uint16_t *cursor){
+    if(!motion_value_valid(key,value)||step>SG_AUTO_MAX_STEP||linear>1||(value==SG_AUTO_RELEASE&&linear))return -1;
+    uint16_t *link=&m->head[key];
+    if(cursor&&*cursor){sq_note *old=&b->event[*cursor-1u];unsigned at=sg_motion_step(old);
+        if(at==step){old->velocity=(uint8_t)value;old->phase=(uint8_t)((old->phase&127u)|(linear<<7));return 1;}
+        if(at<step)link=&old->next;
+    }
+    while(*link&&sg_motion_step(&b->event[*link-1u])<step)link=&b->event[*link-1u].next;
+    if(!*link||sg_motion_step(&b->event[*link-1u])!=step){
+        if(!b->free)return 0;
+        uint16_t i=b->free;b->free=b->event[i-1u].next;b->event[i-1u].next=*link;*link=i;b->count++;m->count++;
+    }
+    sq_note *a=&b->event[*link-1u];a->note=(uint8_t)step;a->duration=(uint8_t)(step>>8);a->phase=(uint8_t)((step>>16)|(linear<<7));a->velocity=(uint8_t)value;if(cursor)*cursor=*link;return 1;
+}
+int sg_motion_put(sg_motion *m,sq_bank *b,unsigned key,unsigned step,unsigned value,unsigned linear){return sg_motion_put_cursor(m,b,key,step,value,linear,0);}
+unsigned sg_motion_clear(sg_motion *m,sq_bank *b,unsigned first,unsigned last,unsigned step){
+    unsigned removed=0;if(last>SG_AUTO_KEYS)last=SG_AUTO_KEYS;
+    for(unsigned k=first;k<last;k++){
+        uint16_t *link=&m->head[k];
+        while(*link){
+            uint16_t i=*link;sq_note *a=&b->event[i-1u];
+            if(step!=UINT32_MAX&&sg_motion_step(a)!=step){link=&a->next;continue;}
+            *link=a->next;a->next=b->free;b->free=i;b->count--;m->count--;removed++;
+        }
+    }return removed;
+}
+int sg_motion_encode(const sg_song *s,const sg_motion *m,const sq_bank *b,uint8_t *out,uint32_t cap){
+    int n=sg_encode(s,out,cap);if(n<0||!m->count)return n;
+    unsigned at=(unsigned)n-4u;if(cap<at+5u*m->count+4u)return -1;
+    memcpy(out,"MSG2",4);put16(out+10,m->count);
+    unsigned count=0;
+    for(unsigned k=0;k<SG_AUTO_KEYS;k++)for(unsigned i=m->head[k];i;i=b->event[i-1u].next){
+        if(count++>=m->count)return -1;
+        const sq_note *a=&b->event[i-1u];out[at++]=(uint8_t)k;out[at++]=a->note;out[at++]=a->duration;out[at++]=a->phase;out[at++]=a->velocity;
+    }
+    if(count!=m->count)return -1;
+    uint32_t c=crc(out,at);for(unsigned j=0;j<4;j++)out[at++]=(uint8_t)(c>>(8*j));return (int)at;
+}
+int sg_motion_decode(sg_song *s,sg_motion *m,sq_bank *b,const uint8_t *in,uint32_t size,uint8_t *base){
+    if(size>=4&&!memcmp(in,"MSG1",4)){
+        if(sg_decode(s,in,size))return -1;
+        sg_motion_clear(m,b,0,SG_AUTO_KEYS,UINT32_MAX);return 0;
+    }
+    if(size<SG_WIRE_MAX-SG_ROWS*19u||size>SG_MOTION_MAX||memcmp(in,"MSG2",4)||crc(in,size-4)!=get32(in+size-4))return -1;
+    unsigned rows=get16(in+4),count=get16(in+10),at=12u+SG_BANKS*SG_KEYS*2u+rows*19u;
+    if(rows>SG_ROWS||!count||count>SQ_POOL_EVENTS-b->count+m->count||size!=at+5u*count+4u)return -1;
+    unsigned prev_key=0,prev_step=0;
+    for(unsigned j=0;j<count;j++){
+        const uint8_t *a=in+at+5u*j;unsigned k=a[0],step=a[1]|((unsigned)a[2]<<8)|((unsigned)(a[3]&127u)<<16);
+        if(!motion_value_valid(k,a[4])||(a[4]==SG_AUTO_RELEASE&&(a[3]&128u))||(j&&(k<prev_key||(k==prev_key&&step<=prev_step))))return -1;
+        prev_key=k;prev_step=step;
+    }
+    memcpy(base,in,at);memcpy(base,"MSG1",4);base[10]=base[11]=0;
+    uint32_t c=crc(base,at);for(unsigned j=0;j<4;j++)base[at+j]=(uint8_t)(c>>(8*j));
+    if(sg_decode(s,base,at+4u))return -1;
+    sg_motion_clear(m,b,0,SG_AUTO_KEYS,UINT32_MAX);
+    for(unsigned j=0;j<count;j++){
+        const uint8_t *a=in+at+5u*j;unsigned step=a[1]|((unsigned)a[2]<<8)|((unsigned)(a[3]&127u)<<16);
+        if(sg_motion_put(m,b,a[0],step,a[4],a[3]>>7)!=1)return -1;
+    }return 0;
+}
+int sg_motion_save(mf_volume *v,uint32_t parent,const char *name,const sg_song *s,const sg_motion *m,const sq_bank *b,uint8_t *scratch,int replace,mf_entry *e){
+    char file[13];if(song_name(name,file))return -1;
+    int n=sg_motion_encode(s,m,b,scratch,SG_MOTION_MAX);return n<0?-1:mf_put(v,parent,file,(uint32_t)n,source,scratch,replace,e);
+}

@@ -899,7 +899,7 @@ static uint32_t clock_slice(pv_player *p,uint32_t frames){
     sync_refresh(p);
     sq_transport *q=p->sequence;
     unsigned seq=q&&(q->running||q->armed||q->timed);
-    if(!p->pending_count&&!seq&&!p->metro_enabled)return frames;
+    if(!p->pending_count&&!seq&&!p->metro_enabled&&!p->motion_grid)return frames;
     uint32_t now=pv_clock_time(p);
     if(q&&q->timed){
         int32_t left=(int32_t)(q->deadline-now);
@@ -920,11 +920,12 @@ static uint32_t clock_slice(pv_player *p,uint32_t frames){
         while((phase=sq_next_phase(q))<SQ_PHASES&&p->clock_phase>=PV_GRID_DEN*phase/SQ_PHASES)
             sq_phase(q,phase,sequence_emit,p);
     }
+    if(p->motion_tick&&(seq||p->motion_grid))p->motion_tick(p,now);
     grid_dispatch(p);
     if(p->metro_enabled&&p->clock_edge&&p->clock_tick%pv_beat(p)==0){
         p->metro_left=384;p->metro_accent=(uint8_t)(p->clock_tick%pv_bar(p)==0);
     }
-    if(!p->pending_count&&!seq&&!p->metro_enabled)return frames;
+    if(!p->pending_count&&!seq&&!p->metro_enabled&&!p->motion_grid)return frames;
     unsigned rate=clock_rate(p);
     uint32_t n=(PV_GRID_DEN-p->clock_phase+rate-1u)/rate;
     if(seq){
@@ -938,6 +939,11 @@ static uint32_t clock_slice(pv_player *p,uint32_t frames){
             uint32_t boundary=PV_GRID_DEN*phase/SQ_PHASES;
             if(boundary>p->clock_phase){uint32_t sub=(boundary-p->clock_phase+rate-1u)/rate;if(sub<n)n=sub;}
         }
+    }
+    if(p->motion_grid){
+        unsigned phase=p->clock_phase/(PV_GRID_DEN/SQ_PHASES)+1u;
+        uint32_t boundary=PV_GRID_DEN*phase/SQ_PHASES;
+        uint32_t sub=(boundary-p->clock_phase+rate-1u)/rate;if(sub<n)n=sub;
     }
     return n<frames?n:frames;
 }

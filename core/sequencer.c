@@ -6,7 +6,7 @@ _Static_assert(SQ_POOL_EVENTS<UINT16_MAX,"event indices");
 static int valid(unsigned p,unsigned t,unsigned s,unsigned n){return p<SQ_STORAGE_PATTERNS&&t<SQ_TRACKS&&s<SQ_STEPS&&n<SQ_AUTO_FIRST+SQ_AUTO_TARGETS;}
 _Static_assert(SQ_AUTO_TARGETS==CT_PAN+1u,"automation target IDs");
 int sq_event_valid(unsigned n,unsigned v,unsigned d,unsigned phase){
-    if(sq_is_auto(n))return v<=cc_specs[n-SQ_AUTO_FIRST].max&&(d==1u||d==2u)&&!phase;
+    if(sq_is_auto(n))return ((v<=cc_specs[n-SQ_AUTO_FIRST].max&&(d==1u||d==2u))||(v==SQ_AUTO_RELEASE&&d==1u))&&!phase;
     return n<128u&&v&&v<=127u&&d&&d<=SQ_STEPS&&phase<SQ_PHASES;
 }
 void sq_auto_relink(sq_bank *b,unsigned p,unsigned t){
@@ -14,7 +14,7 @@ void sq_auto_relink(sq_bank *b,unsigned p,unsigned t){
     for(unsigned s=0;s<b->length[p][t];s++)for(unsigned i=b->head[p][t][s];i;i=b->event[i-1u].next){
         sq_note *a=&b->event[i-1u];if(!sq_is_auto(a->note))continue;unsigned id=a->note-SQ_AUTO_FIRST;
         a->duration&=SQ_AUTO_LINEAR;a->phase=0;
-        if(prev[id]){sq_note *old=&b->event[prev[id]-1u];if(old->duration&SQ_AUTO_LINEAR){old->duration|=(uint8_t)(s-step[id]);old->phase=a->velocity;}}
+        if(prev[id]){sq_note *old=&b->event[prev[id]-1u];if((old->duration&SQ_AUTO_LINEAR)&&a->velocity!=SQ_AUTO_RELEASE){old->duration|=(uint8_t)(s-step[id]);old->phase=a->velocity;}}
         prev[id]=(uint16_t)i;step[id]=(uint8_t)s;
     }
 }

@@ -21,6 +21,7 @@ static inline unsigned sq_round_bar(unsigned steps,unsigned bar){return ((steps+
 #define SQ_AUTO_FIRST 128u
 #define SQ_AUTO_TARGETS 26u /* 24 FX controls, track volume and pan */
 #define SQ_AUTO_LINEAR 0x80u
+#define SQ_AUTO_RELEASE 255u
 #define SQ_EDGE_MAX 17u /* physical simultaneous voice limit */
 #define SQ_WIRE_SIZE (2u+SQ_PATTERNS*SQ_TRACKS+SQ_POOL_EVENTS*6u)
 /* 1-based event indices, zero is empty. Fixed shared polyphonic event pool,

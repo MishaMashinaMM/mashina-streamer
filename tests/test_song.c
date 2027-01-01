@@ -6,7 +6,8 @@
 static sg_song s,decoded;
 static sq_bank bank;
 static sq_transport q;
-static uint8_t wire[SG_WIRE_MAX];
+static uint8_t wire[SG_WIRE_MAX],motion_wire[SG_MOTION_MAX];
+static sg_motion motion;
 static unsigned at,on[128],off[128],prep[128];
 static void emit(void *ctx,unsigned kind,unsigned track,unsigned note,unsigned velocity){
     (void)ctx;(void)track;(void)velocity;
@@ -53,6 +54,24 @@ int main(void){
     tick(1,14);assert(!q.running&&q.prepared);tick(14,15);assert(q.running&&q.remaining==27);
     sq_request(&q,1,14,42,1);tick(15,42);assert(q.running&&q.pattern==0&&q.prepared);
     tick(42,43);assert(q.pattern==1&&q.remaining==41);
+    /* Song motion is not pattern motion; it shares allocator capacity but
+       survives a pattern transition and uses absolute song steps. */
+    assert(sg_motion_put(&motion,&bank,0,50000,64,1)==1);
+    assert(sg_motion_put(&motion,&bank,0,50002,SG_AUTO_RELEASE,0)==1);
+    assert(sg_motion_put(&motion,&bank,SG_AUTO_KEYS-1,SG_AUTO_MAX_STEP,200,0)==1);
+    assert(sg_motion_put(&motion,&bank,SG_AUTO_KEYS,0,1,0)<0);
+    assert(sg_motion_put(&motion,&bank,0,0,SG_AUTO_RELEASE,1)<0);
+    assert(bank.count==5&&motion.count==3&&bank.used[0]==1&&bank.used[1]==1);
+    uint16_t cursor=motion.head[0];assert(sg_motion_put_cursor(&motion,&bank,0,50001,54,0,&cursor)==1);
+    assert(sg_motion_step(&bank.event[cursor-1])==50001);
+    n=sg_motion_encode(&s,&motion,&bank,motion_wire,sizeof motion_wire);assert(n>0&&!memcmp(motion_wire,"MSG2",4));
+    assert(sg_motion_clear(&motion,&bank,0,SG_AUTO_KEYS,UINT32_MAX)==4&&bank.count==2);
+    assert(!sg_motion_decode(&decoded,&motion,&bank,motion_wire,n,wire)&&motion.count==4&&decoded.count==SG_ROWS);
+    assert(sg_motion_get(&motion,&bank,0,50002)->velocity==SG_AUTO_RELEASE&&bank.count==6);
+    motion_wire[n-5]^=1;assert(sg_motion_decode(&decoded,&motion,&bank,motion_wire,n,wire)<0&&motion.count==4&&bank.count==6);motion_wire[n-5]^=1;
+    assert(sg_motion_clear(&motion,&bank,0,1,50001)==1&&motion.count==3&&bank.count==5);
+    n=sg_encode(&s,wire,sizeof wire);assert(!sg_motion_decode(&decoded,&motion,&bank,wire,n,motion_wire)&&!motion.count&&bank.count==2);
+    puts("MSG2 song motion, shared pool, absolute steps, release, CRC and legacy PASS");
     puts("odd-meter arrangement rounding, beat/bar divisions and exact chain PASS");
     puts("song: 256 rows, 176 latched key assignments, CRC, reorder/delete, repeat lengths, exact chaining and live launch PASS");
 }

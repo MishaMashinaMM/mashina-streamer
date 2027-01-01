@@ -117,6 +117,8 @@ typedef struct {
     uint16_t metro_left;
     sq_transport *sequence;
     sq_emit automation;
+    void (*motion_tick)(void *,uint32_t);
+    unsigned motion_grid;
     unsigned sequence_gate;
     volatile uint32_t sequence_misses;
     volatile uint32_t steals,rejected,waits,quant_drops,quant_waits,sync_rejects;

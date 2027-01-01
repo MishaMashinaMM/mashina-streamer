@@ -31,4 +31,19 @@ int sg_decode(sg_song *,const uint8_t *,uint32_t size);
 int sg_resolve(mf_volume *,uint32_t pattern_root,const sg_song *,sg_ref *);
 int sg_save(mf_volume *,uint32_t parent,const char *name,const sg_song *,uint8_t *,int replace,mf_entry *);
 int sg_copy_files(mf_volume *,uint32_t source,uint32_t dest);
+/* Song points share the existing sparse note allocator, not audio memory.
+ * Absolute sixteenths, one point per target/step. 0xff releases the lane. */
+#define SG_AUTO_KEYS (SQ_TRACKS*SQ_AUTO_TARGETS)
+#define SG_AUTO_MAX_STEP 0x7fffffu
+#define SG_AUTO_RELEASE 255u
+#define SG_MOTION_MAX (SG_WIRE_MAX+5u*SQ_POOL_EVENTS)
+typedef struct {uint16_t head[SG_AUTO_KEYS],count;} sg_motion;
+unsigned sg_motion_step(const sq_note *);
+const sq_note *sg_motion_get(const sg_motion *,const sq_bank *,unsigned key,unsigned step);
+int sg_motion_put(sg_motion *,sq_bank *,unsigned key,unsigned step,unsigned value,unsigned linear);
+int sg_motion_put_cursor(sg_motion *,sq_bank *,unsigned key,unsigned step,unsigned value,unsigned linear,uint16_t *cursor);
+unsigned sg_motion_clear(sg_motion *,sq_bank *,unsigned first,unsigned last,unsigned step);
+int sg_motion_encode(const sg_song *,const sg_motion *,const sq_bank *,uint8_t *,uint32_t);
+int sg_motion_decode(sg_song *,sg_motion *,sq_bank *,const uint8_t *,uint32_t,uint8_t *base);
+int sg_motion_save(mf_volume *,uint32_t,const char *,const sg_song *,const sg_motion *,const sq_bank *,uint8_t *,int,mf_entry *);
 #endif

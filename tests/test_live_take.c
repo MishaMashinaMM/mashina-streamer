@@ -25,6 +25,7 @@ static void setup(void){
     assert(!mf_mount(&v,rd,0,0,BLOCKS));
 }
 static int source(void *ctx,uint32_t off,uint8_t *p,uint32_t n){(void)ctx;for(unsigned j=0;j<n;j++)p[j]=(uint8_t)((off+j)*31u);return 0;}
+static int byte_source(void *ctx,uint32_t off,uint8_t *p,uint32_t n){memcpy(p,(uint8_t *)ctx+off,n);return 0;}
 static void check_source(mf_file *f,unsigned off){
     uint8_t b[64];assert(!mf_read_at(f,off,b,sizeof b));
     for(unsigned j=0;j<sizeof b;j++)assert(b[j]==(uint8_t)((off+j)*31u));
@@ -81,6 +82,24 @@ int main(void){
     assert(!mf_write_begin(&v,wr,sync_cb)&&!pr_save(&v,project.cluster,"OLD",&legacy.take,legacy.wire,0,&arr)&&!mf_write_end(&v));
     assert(!lt_open(&v,&f,&arr,&got)&&got.legacy&&!lt_read_row(&f,&got,0,&row)&&row.at==5&&!strcmp(row.cmd[0].name,"B"));
     assert(!lt_row_encode(&row,PR_SONG,b));b[20]^=1;assert(lt_row_decode(&row,PR_SONG,b)<0);
+    /* MPR3 preserves simultaneous launches/automation, ramps and release,
+       and bulk deletion cannot alter another automation target or launches. */
+    uint8_t mixed[LT_HEADER+4*LT_ROW];lt_info typed={.count=4,.end=200,.bpm=120,.beats=4,.unit=4,.mode=PR_SONG,.type=LT_BOTH};
+    assert(!lt_header_encode(&typed,mixed)&&!memcmp(mixed,"MPR3",4));
+    lt_row launch={.at=0,.cmd={{.op=PR_PLAY,.bank="A",.name="B"}}};
+    assert(!lt_row_encode(&launch,typed.mode,mixed+LT_HEADER));
+    lt_motion_row(&row,0,0,20);assert(!lt_motion_ramp(&row,60,96)&&!lt_row_encode(&row,typed.mode,mixed+LT_HEADER+LT_ROW));
+    lt_motion_row(&row,0,1,10);assert(!lt_row_encode(&row,typed.mode,mixed+LT_HEADER+2*LT_ROW));
+    lt_motion_row(&row,96,0,SG_AUTO_RELEASE);assert(!lt_row_encode(&row,typed.mode,mixed+LT_HEADER+3*LT_ROW));
+    assert(!mf_write_begin(&v,wr,sync_cb)&&!mf_put(&v,project.cluster,"MIXED.MPR",sizeof mixed,byte_source,mixed,0,&arr)&&!mf_write_end(&v));
+    assert(!lt_open(&v,&f,&arr,&got)&&got.type==LT_BOTH&&got.count==4);
+    assert(!lt_read_row(&f,&got,1,&row)&&lt_is_motion(&row)&&lt_motion_length(&row)==96&&lt_motion_end_value(&row)==60);
+    assert(!mf_write_begin(&v,wr,sync_cb)&&!lt_clear_copy(&v,project.cluster,"FILTERED",&f,&got,0,1,UINT32_MAX,0,&edited)&&!mf_write_end(&v));
+    assert(!lt_open(&v,&f,&edited,&got)&&got.count==2&&!lt_read_row(&f,&got,0,&row)&&!lt_is_motion(&row));
+    assert(!lt_read_row(&f,&got,1,&row)&&lt_is_motion(&row)&&row.cmd[0].lane==1);
+    assert(!mf_write_begin(&v,wr,sync_cb)&&!lt_clear_copy(&v,project.cluster,"FILTERED",&f,&got,0,SG_AUTO_KEYS,UINT32_MAX,1,&edited)&&!mf_write_end(&v));
+    assert(!lt_open(&v,&f,&edited,&got)&&got.count==1&&!lt_read_row(&f,&got,0,&row)&&!lt_is_motion(&row));
+    puts("MPR3 mixed timestamp, linear and release payload, target/all clear PASS");
     free(disk);printf("live launch ring, simultaneous read/write, %u streamed events, names, edit/copy, legacy and CRC PASS\n",info.count);
     return 0;
 }
