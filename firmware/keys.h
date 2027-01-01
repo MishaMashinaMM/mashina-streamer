@@ -50,8 +50,10 @@ static void led_slice(unsigned rows,unsigned us){
     FM1_ICFG(FM1_IRQ_ALNK0)=saved;
     __asm__ volatile("csync" ::: "memory");
 }
+static volatile uint32_t live_note_mode,live_note_dim;
 static void led_pulse(unsigned col,unsigned active,uint32_t notes){
-    panel_led_emit(col,active,led_dim_us,notes,led_slice);
+    if(live_note_mode)panel_led_emit_mask(col,active,led_dim_us?led_dim_us:3u,notes,live_note_dim,led_slice);
+    else panel_led_emit(col,active,led_dim_us,notes,led_slice);
 }
 static unsigned keys_scan(unsigned *enc,unsigned k[6],unsigned scan_knobs,unsigned active,uint32_t active_notes,uint32_t *raw_notes){
     unsigned a[11]={0},b[2]={0};

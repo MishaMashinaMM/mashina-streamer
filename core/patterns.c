@@ -9,11 +9,11 @@ int mp_name(const char *base,char out[13]){
     if(!base_ok(base))return -1;
     unsigned n=(unsigned)strlen(base);memcpy(out,base,n);memcpy(out+n,".MPT",5);return 0;
 }
-static int pattern_file(const char *s){
-    unsigned n=(unsigned)strlen(s);return n>4&&n<=12&&s[n-4]=='.'&&up(s[n-3])=='M'&&up(s[n-2])=='P'&&up(s[n-1])=='T';
+static int listed_file(const char *s,unsigned kind){
+    unsigned n=(unsigned)strlen(s);return n>4&&n<=12&&s[n-4]=='.'&&up(s[n-3])=='M'&&up(s[n-2])==(kind==2?'S':'P')&&up(s[n-1])==(kind==2?'G':'T');
 }
-static uint32_t generic(const char *s){
-    if(strlen(s)!=12||up(s[0])!='P'||up(s[1])!='A'||up(s[2])!='T')return 0;
+static uint32_t generic(const char *s,unsigned kind){
+    if(strlen(s)!=12||up(s[0])!=(kind==2?'S':'P')||up(s[1])!=(kind==2?'O':'A')||up(s[2])!=(kind==2?'N':'T'))return 0;
     unsigned n=0;for(unsigned i=3;i<8;i++){if(s[i]<'0'||s[i]>'9')return 0;n=n*10u+(unsigned)(s[i]-'0');}return n;
 }
 int mp_generic(uint32_t highest,char out[9]){
@@ -25,17 +25,17 @@ int mp_generic(uint32_t highest,char out[9]){
 int mp_list_scan(mf_volume *v,mp_list *l,uint32_t parent,unsigned dirs,uint32_t first){
     memset(l,0,sizeof *l);l->parent=parent;l->dirs=dirs;l->first=first;if(!parent)return 0;
     mf_dir d;mf_entry e;if(mf_open_dir(v,parent,&d))return -1;int rc;
-    while((rc=dirs?mf_next_dir(&d,&e):mf_next_file(&d,&e))==1){
-        if(!dirs&&!pattern_file(e.name))continue;
-        if(!dirs){uint32_t n=generic(e.name);if(n>l->highest)l->highest=n;}
+    while((rc=dirs==1?mf_next_dir(&d,&e):mf_next_file(&d,&e))==1){
+        if(dirs!=1&&!listed_file(e.name,dirs))continue;
+        if(dirs!=1){uint32_t n=generic(e.name,dirs);if(n>l->highest)l->highest=n;}
         if(l->total++>=first&&l->count<MP_ROWS)l->row[l->count++]=e;
     }
     return rc<0?-1:0;
 }
 int mp_list_focus(mf_volume *v,mp_list *l,uint32_t cluster){
     mf_dir d;mf_entry e;uint32_t at=0;if(!l->parent||mf_open_dir(v,l->parent,&d))return -1;int rc;
-    while((rc=l->dirs?mf_next_dir(&d,&e):mf_next_file(&d,&e))==1){
-        if(!l->dirs&&!pattern_file(e.name))continue;
+    while((rc=l->dirs==1?mf_next_dir(&d,&e):mf_next_file(&d,&e))==1){
+        if(l->dirs!=1&&!listed_file(e.name,l->dirs))continue;
         if(e.cluster==cluster){
             if(mp_list_scan(v,l,l->parent,l->dirs,(at/MP_ROWS)*MP_ROWS))return -1;
             l->selected=at-l->first;return l->selected<l->count?0:-1;
@@ -109,7 +109,7 @@ int mp_copy_banks(mf_volume *v,uint32_t src,uint32_t dst){
     while((rc=mf_next_dir(&d,&bank))==1){
         if(mf_mkdir(v,to.cluster,bank.name,&dir))return -1;
         mf_dir f;if(mf_open_dir(v,bank.cluster,&f))return -1;
-        int r;while((r=mf_next_file(&f,&e))==1)if(pattern_file(e.name)&&mf_mut_copy(v,bank.cluster,&e,dir.cluster,e.name,0,&copied,0,0))return -1;
+        int r;while((r=mf_next_file(&f,&e))==1)if(listed_file(e.name,0)&&mf_mut_copy(v,bank.cluster,&e,dir.cluster,e.name,0,&copied,0,0))return -1;
         if(r<0)return -1;
     }return rc<0?-1:0;
 }

@@ -24,6 +24,9 @@ typedef void (*sq_emit)(void *,unsigned kind,unsigned track,unsigned note,unsign
 typedef struct {
     const sq_bank *bank;
     volatile uint8_t running,armed,pattern,queued,prepared;
+    volatile uint8_t division,chain,finite;
+    volatile uint16_t remaining,queued_limit;
+    volatile uint32_t launch_serial;
     volatile uint8_t step[SQ_TRACKS];
     uint8_t next[SQ_TRACKS];
     uint8_t release[SQ_TRACKS][128];
@@ -53,6 +56,8 @@ void sq_record_off(sq_bank *,const sq_transport *,sq_capture *,unsigned source,u
 void sq_record_finish(sq_bank *,const sq_transport *,sq_capture *,unsigned next);
 void sq_bind(sq_transport *,const sq_bank *);
 void sq_start(sq_transport *,unsigned pattern);
+void sq_request(sq_transport *,unsigned pattern,unsigned division,unsigned ticks,unsigned chain);
+void sq_cancel_queue(sq_transport *);
 void sq_stop(sq_transport *,sq_emit,void *);
 void sq_tick(sq_transport *,unsigned grid,sq_emit,void *);
 int sq_midi_export(const sq_bank *,unsigned pattern,unsigned bpm,const uint8_t channel[SQ_TRACKS],uint8_t *out,uint32_t cap);

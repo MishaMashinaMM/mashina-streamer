@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "project.h"
 #include "patterns.h"
+#include "song.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -200,6 +201,14 @@ int main(void){
     assert(!mp_decode(&seq_loaded,3,pattern_data,renamed.size)&&sq_get(&seq_loaded,3,5,63,127)->velocity==82);
     pattern_data[12]^=1;
     assert(mp_decode(&seq_loaded,3,pattern_data,renamed.size)<0&&sq_get(&seq_loaded,3,5,63,127)->velocity==82);
+    /* Song files use names, not the old project's FAT clusters. */
+    static sg_song song,song_loaded;static sg_ref refs[SG_ROWS];static uint8_t songwire[SG_WIRE_MAX];
+    sg_init(&song);assert(!sg_add(&song,"LIVE","CHORUS.MPT",2)&&!sg_add(&song,"STUDIO","PAT00001.MPT",1));
+    assert(!sg_assign(&song,10,15,1));assert(!sg_resolve(&v,pattern_root.cluster,&song,refs));
+    mf_entry songroot,songfile;
+    assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_mkdir(&v,project.cluster,"SONGS",&songroot));
+    assert(!sg_save(&v,songroot.cluster,"SON00001",&song,songwire,0,&songfile));
+    assert(!mf_write_end(&v));assert(!mp_list_scan(&v,&list,songroot.cluster,2,0)&&list.highest==1&&list.total==1);
     assert(!sp_save_sequence_from(&v,&seqcat,"SEQCLONE",0,&w,empty,wr,sync_cb,0,0,&saved_eq,&bank,&seq,"SEQTEST",1u<<7));
     assert(mf_find_dir(&v,seqcat.category[3],"SEQCLONE",&project)==1);
     assert(mf_find_dir(&v,project.cluster,"PATTERNS",&pattern_root)==1);
@@ -207,6 +216,12 @@ int main(void){
     assert(!mp_list_scan(&v,&list,bank_a.cluster,0,0)&&list.total==23&&list.highest==23);
     assert(mf_find_dir(&v,pattern_root.cluster,"STUDIO",&bank_b)==1);
     assert(!mp_list_scan(&v,&list,bank_b.cluster,0,0)&&list.total==1);
+    assert(mf_find_dir(&v,project.cluster,"SONGS",&songroot)==1);
+    assert(mf_find_file(&v,songroot.cluster,"SON00001.MSG",&songfile)==1);
+    assert(!mf_open(&v,&f,&songfile)&&!mf_read_at(&f,0,songwire,songfile.size)&&!sg_decode(&song_loaded,songwire,songfile.size));
+    uint32_t prior=refs[0].cluster;
+    assert(!sg_resolve(&v,pattern_root.cluster,&song_loaded,refs)&&refs[0].cluster!=prior&&song_loaded.key[10][15]==2);
+
     identical_fats();
     puts("pattern banks: 24+ independent files, naming, paging, rename/delete, checked decode and SAVE AS copy PASS");
     /* A new write failure leaves the previous project readable and blocks writes. */

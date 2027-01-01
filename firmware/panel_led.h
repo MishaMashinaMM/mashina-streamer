@@ -25,16 +25,17 @@ static inline unsigned panel_led_rows(unsigned col,unsigned buttons){
    is unchanged. Never hold a row on over an unbounded high-priority IRQ. */
 #define PANEL_LED_SLICE_US 6u
 typedef void (*panel_led_emit_fn)(unsigned rows,unsigned us);
-static inline void panel_led_emit(unsigned col,unsigned active,unsigned dim_us,uint32_t notes,panel_led_emit_fn emit){
-    unsigned dim=panel_led_rows(col,0x3fffu)|kb_col_leds(col,KB_MASK);
+static inline void panel_led_emit_mask(unsigned col,unsigned active,unsigned dim_us,uint32_t notes,uint32_t note_dim,panel_led_emit_fn emit){
+    unsigned dim=panel_led_rows(col,0x3fffu)|kb_col_leds(col,note_dim);
     unsigned bright=panel_led_rows(col,active)|kb_col_leds(col,notes);
-    if(!dim)return;
+    if(!dim&&!bright)return;
     if(dim_us>PANEL_LED_SLICE_US)dim_us=PANEL_LED_SLICE_US;
-    if(dim_us)emit(dim,dim_us);
+    if(dim_us&&dim)emit(dim,dim_us);
     unsigned left=bright?32u-dim_us:0u;
     while(left){
         unsigned us=left>PANEL_LED_SLICE_US?PANEL_LED_SLICE_US:left;
         emit(bright,us);left-=us;
     }
 }
+static inline void panel_led_emit(unsigned col,unsigned active,unsigned dim_us,uint32_t notes,panel_led_emit_fn emit){panel_led_emit_mask(col,active,dim_us,notes,KB_MASK,emit);}
 #endif

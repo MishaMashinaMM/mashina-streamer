@@ -875,7 +875,7 @@ static uint32_t clock_slice(pv_player *p,uint32_t frames){
     sync_refresh(p);
     unsigned seq=p->sequence&&(p->sequence->running||p->sequence->armed);
     if(!p->pending_count&&!seq)return frames;
-    if(seq&&p->clock_edge)sq_tick(p->sequence,p->clock_tick,sequence_emit,p);
+    if(seq&&(p->clock_edge||(p->sequence->armed&&!p->sequence->division&&!p->sequence->chain)))sq_tick(p->sequence,p->clock_tick,sequence_emit,p);
     grid_dispatch(p);
     if(!p->pending_count&&!seq)return frames;
     unsigned rate=clock_rate(p);

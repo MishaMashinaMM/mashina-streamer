@@ -39,13 +39,21 @@ int sq_length(sq_bank *b,unsigned p,unsigned t,unsigned length){
     b->length[p][t]=(uint8_t)length;return 0;
 }
 void sq_bind(sq_transport *q,const sq_bank *b){memset(q,0,sizeof *q);q->bank=b;}
-void sq_start(sq_transport *q,unsigned p){
-    if(!q->bank||p>=SQ_PATTERNS)return;
-    q->queued=(uint8_t)p;q->prepared=0;q->armed=1;
+void sq_request(sq_transport *q,unsigned p,unsigned division,unsigned ticks,unsigned chain){
+    if(!q->bank||p>=SQ_PATTERNS||division>64||(division&&(division&(division-1u)))||ticks>UINT16_MAX||(chain&&(!q->running||!q->finite)))return;
+    q->queued=(uint8_t)p;q->division=(uint8_t)division;q->queued_limit=(uint16_t)ticks;q->chain=(uint8_t)!!chain;q->prepared=0;q->armed=1;
 }
+void sq_start(sq_transport *q,unsigned p){sq_request(q,p,SQ_BAR,0,0);}
+void sq_cancel_queue(sq_transport *q){q->armed=q->prepared=q->chain=0;}
 void sq_stop(sq_transport *q,sq_emit emit,void *ctx){
     if(q->armed||q->running)emit(ctx,SQ_STOP,0,0,0);
-    q->armed=q->running=0;memset(q->release,0,sizeof q->release);memset(q->skip,0,sizeof q->skip);
+    q->armed=q->running=q->prepared=q->chain=q->finite=0;q->remaining=0;
+    memset(q->release,0,sizeof q->release);memset(q->skip,0,sizeof q->skip);
+}
+static void release_all(sq_transport *q,sq_emit emit,void *ctx){
+    for(unsigned t=0;t<SQ_TRACKS;t++)for(unsigned n=0;n<128;n++)if(q->release[t][n]){
+        emit(ctx,SQ_OFF,t,n,0);q->release[t][n]=0;
+    }
 }
 static void launch(sq_transport *q,sq_emit emit,void *ctx,unsigned p,unsigned t,unsigned step,unsigned prepare,unsigned *budget){
     for(unsigned i=q->bank->head[p][t][step];i;i=q->bank->event[i-1u].next){
@@ -62,15 +70,19 @@ static void launch(sq_transport *q,sq_emit emit,void *ctx,unsigned p,unsigned t,
 }
 void sq_tick(sq_transport *q,unsigned grid,sq_emit emit,void *ctx){
     if(!q->bank||(!q->running&&!q->armed))return;
-    if(q->armed&&!(grid&(SQ_BAR-1u))&&(!q->running||q->prepared)){
-        /* Pattern switch releases old gates without killing their tails.
-         * Lookahead belongs to the incoming pattern on the preceding tick. */
-        for(unsigned t=0;t<SQ_TRACKS;t++)for(unsigned n=0;n<128;n++)if(q->release[t][n]){
-            emit(ctx,SQ_OFF,t,n,0);q->release[t][n]=0;
-        }
-        q->pattern=q->queued;q->running=1;q->armed=q->prepared=0;
-        memset(q->skip,0,sizeof q->skip);
-        memset(q->next,0,sizeof q->next);
+    unsigned ending=q->running&&q->finite&&!q->remaining;
+    unsigned due=q->armed&&(q->chain?ending:(!q->division||!(grid&(q->division-1u))));
+    unsigned start=due&&(q->prepared||(!q->chain&&(!q->running||!q->division)));
+    if(start){
+        /* An immediate/unprepared launch cannot reuse old lookahead voices. */
+        if(!q->prepared)emit(ctx,SQ_CLEAR_STAGE,0,0,0);
+        release_all(q,emit,ctx);
+        q->pattern=q->queued;q->running=1;q->armed=q->prepared=q->chain=0;
+        q->remaining=q->queued_limit;q->finite=!!q->remaining;q->launch_serial++;
+        memset(q->skip,0,sizeof q->skip);memset(q->next,0,sizeof q->next);
+    }else if(ending){
+        release_all(q,emit,ctx);q->running=q->finite=0;
+        if(q->chain){sq_cancel_queue(q);q->dropped++;}
     }
     unsigned budget=SQ_EDGE_MAX;
     if(q->running){
@@ -83,13 +95,15 @@ void sq_tick(sq_transport *q,unsigned grid,sq_emit emit,void *ctx){
             launch(q,emit,ctx,q->pattern,t,step,0,&budget);
             q->next[t]=(uint8_t)(step+1u==len?0u:step+1u);
         }
+        if(q->finite&&q->remaining)q->remaining--;
     }
     memset(q->skip,0,sizeof q->skip);
     emit(ctx,SQ_CLEAR_STAGE,0,0,0);budget=SQ_EDGE_MAX;
-    if(q->armed&&((grid+1u)&(SQ_BAR-1u))==0){
+    unsigned next_due=q->armed&&(q->chain?(q->running&&q->finite&&!q->remaining):(q->division&&((grid+1u)&(q->division-1u))==0));
+    if(next_due){
         q->prepared=1;
         for(unsigned t=0;t<SQ_TRACKS;t++)launch(q,emit,ctx,q->queued,t,0,1,&budget);
-    }else if(q->running){
+    }else if(q->running&&(!q->finite||q->remaining)){
         for(unsigned t=0;t<SQ_TRACKS;t++)launch(q,emit,ctx,q->pattern,t,q->next[t],1,&budget);
     }
 }
