@@ -10,10 +10,10 @@ int mp_name(const char *base,char out[13]){
     unsigned n=(unsigned)strlen(base);memcpy(out,base,n);memcpy(out+n,".MPT",5);return 0;
 }
 static int listed_file(const char *s,unsigned kind){
-    unsigned n=(unsigned)strlen(s);return n>4&&n<=12&&s[n-4]=='.'&&up(s[n-3])=='M'&&up(s[n-2])==(kind==4?'P':kind>=2?'S':'P')&&up(s[n-1])==(kind==4?'R':kind==3?'C':kind==2?'G':'T');
+    unsigned n=(unsigned)strlen(s);if(kind==5)return n>4&&n<=12&&s[n-4]=='.'&&up(s[n-3])=='W'&&up(s[n-2])=='A'&&up(s[n-1])=='V';return n>4&&n<=12&&s[n-4]=='.'&&up(s[n-3])=='M'&&up(s[n-2])==(kind==4?'P':kind>=2?'S':'P')&&up(s[n-1])==(kind==4?'R':kind==3?'C':kind==2?'G':'T');
 }
 static uint32_t generic(const char *s,unsigned kind){
-    if(strlen(s)!=12||up(s[0])!=(kind==4?'T':kind>=2?'S':'P')||up(s[1])!=(kind==4?'A':kind==3?'C':kind==2?'O':'A')||up(s[2])!=(kind==4?'K':kind==3?'N':kind==2?'N':'T'))return 0;
+    if(strlen(s)!=12||up(s[0])!=(kind>=4?'T':kind>=2?'S':'P')||up(s[1])!=(kind>=4?'A':kind==3?'C':kind==2?'O':'A')||up(s[2])!=(kind>=4?'K':kind==3?'N':kind==2?'N':'T'))return 0;
     unsigned n=0;for(unsigned i=3;i<8;i++){if(s[i]<'0'||s[i]>'9')return 0;n=n*10u+(unsigned)(s[i]-'0');}return n;
 }
 int mp_generic(uint32_t highest,char out[9]){

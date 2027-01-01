@@ -102,7 +102,7 @@ int pr_copy_files(mf_volume *v,uint32_t source_dir,uint32_t dest){
     mf_entry root,to,e,copied;int rc=mf_find_dir(v,source_dir,"TAKES",&root);if(rc<=0)return rc;
     if(mf_mkdir(v,dest,"TAKES",&to))return -1;
     mf_dir d;if(mf_open_dir(v,root.cluster,&d))return -1;
-    while((rc=mf_next_file(&d,&e))==1){unsigned n=(unsigned)strlen(e.name);
-        if(n>4&&n<=12&&!strcmp(e.name+n-4,".MPR")&&mf_mut_copy(v,root.cluster,&e,to.cluster,e.name,0,&copied,0,0))return -1;
+    while((rc=mf_next_file(&d,&e))==1){unsigned n=(unsigned)strlen(e.name);char ext[5]={0};if(n>4&&n<=12)for(unsigned j=0;j<4;j++){char ch=e.name[n-4+j];ext[j]=ch>='a'&&ch<='z'?ch-32:ch;}
+        if((!strcmp(ext,".MPR")||!strcmp(ext,".WAV"))&&mf_mut_copy(v,root.cluster,&e,to.cluster,e.name,0,&copied,0,0))return -1;
     }return rc<0?-1:0;
 }

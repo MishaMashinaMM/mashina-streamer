@@ -620,12 +620,14 @@ int mf_record_open(mf_volume *v,mf_record *r,uint32_t parent,const char *name,ui
    allocation; never reserve allocated clusters or modify other chains. */
 static int record_grow(mf_record *r,uint32_t need){
     mf_volume *v=r->v;
-    if(r->run_count==r->run_cap)return -2;
+    if(!r->run_cap)return -2;
     uint32_t unit=v->spc>=MF_RECORD_BATCH_SECTORS?1u:MF_RECORD_BATCH_SECTORS/v->spc;
     uint32_t goal=(2u*1024u*1024u)/(v->spc*512u);
+    if(r->grow_limit&&goal>r->grow_limit)goal=r->grow_limit;
     if(goal<unit)goal=unit;
     uint32_t run=0,first=0,c=v->alloc_hint;
-    for(uint32_t i=0;i<v->max_cluster-1u;i++){
+    uint32_t scan=v->max_cluster-1u;if(r->grow_limit&&scan>256u)scan=256u;
+    for(uint32_t i=0;i<scan;i++){
         if(sector(v,v->fat_lba+c/128u,1))return write_bad(v);
         if(!(le32(v->fat+4u*(c%128u))&0x0fffffffu)){
             if(!run)first=c;
@@ -639,10 +641,12 @@ static int record_grow(mf_record *r,uint32_t need){
     }
     run-=run%unit;
     if(!run)return -2;
+    unsigned merge=r->run_count&&r->tail+1u==first;
+    if(!merge&&r->run_count==r->run_cap)return -2;
     if(record_extent(v,first,run,1))return -1;
     if(r->tail&&fat_set(v,r->tail,first))return -1;
     if(!r->first)r->first=first;
-    r->runs[r->run_count++]=(mf_record_run){first,run};
+    if(merge)r->runs[r->run_count-1u].count+=run;else r->runs[r->run_count++]=(mf_record_run){first,run};
     r->tail=first+run-1u;r->reserved+=run;
     v->alloc_hint=r->tail==v->max_cluster?2:r->tail+1u;
     if(flush(v))return -1;
@@ -849,13 +853,13 @@ int mf_record_discard_verified(mf_record *r){
     if(record_verify(r,0))return -1;
     return record_release(r);
 }
-static void recording_header(uint8_t *b,uint32_t size,uint32_t rate){
+static void recording_header(uint8_t *b,uint32_t size,uint32_t rate,unsigned channels){
     memcpy(b,"RIFF",4);put32(b+4,size-8u);memcpy(b+8,"WAVEfmt ",8);put32(b+16,16);
-    put16(b+20,1);put16(b+22,1);put32(b+24,rate);put32(b+28,2u*rate);
-    put16(b+32,2);put16(b+34,16);memcpy(b+36,"data",4);put32(b+40,size-44u);
+    put16(b+20,1);put16(b+22,channels);put32(b+24,rate);put32(b+28,2u*rate*channels);
+    put16(b+32,2u*channels);put16(b+34,16);memcpy(b+36,"data",4);put32(b+40,size-44u);
 }
-int mf_record_finish_length(mf_record *r,mf_entry *out,uint32_t keep_pcm){
-    if(!r||!r->v||!out||!r->parent)return -1;
+int mf_record_finish_header(mf_record *r,mf_entry *out,uint32_t keep_pcm,const uint8_t header[44]){
+    if(!r||!r->v||!out||!r->parent||!header)return -1;
     mf_volume *v=r->v;
     if(!v->writing||v->write_failed||r->size<=44u||!keep_pcm||(keep_pcm&1u)||keep_pcm>r->size-44u||!record_unique(v,r->parent,r->name))return -1;
     if(r->streaming&&record_validate_runs(r))return -1;
@@ -864,7 +868,7 @@ int mf_record_finish_length(mf_record *r,mf_entry *out,uint32_t keep_pcm){
     if(at){
         uint32_t padded=(at+511u)&~511u,start=(r->size-at)/512u;
         memset(r->sector+at,0,padded-at);
-        if(r->size<512u)recording_header(r->sector,keep_pcm+44u,r->rate);
+        if(r->size<512u)memcpy(r->sector,header,44);
         for(uint32_t i=0;i<padded;i+=512u){
             uint32_t tail_lba;if(record_sector_lba(r,start+i/512u,&tail_lba)||write_block(v,tail_lba,r->sector+i))return -1;
         }
@@ -881,7 +885,7 @@ int mf_record_finish_length(mf_record *r,mf_entry *out,uint32_t keep_pcm){
             if(sector(v,lba,0))return write_bad(v);
             memcpy(r->sector,v->data,512);
         }
-        recording_header(r->sector,keep_pcm+44u,r->rate);
+        memcpy(r->sector,header,44);
         if(write_block(v,lba,r->sector))return -1;
     }
     /* All original data/readback verified before shortening the chain. */
@@ -900,4 +904,10 @@ int mf_record_finish_length(mf_record *r,mf_entry *out,uint32_t keep_pcm){
     return mf_find_file(v,r->parent,r->name,out)==1?0:write_bad(v);
 }
 
+int mf_record_finish_length(mf_record *r,mf_entry *out,uint32_t keep_pcm){
+    uint8_t h[44];if(!r||keep_pcm>UINT32_MAX-44u)return -1;recording_header(h,keep_pcm+44u,r->rate,1);return mf_record_finish_header(r,out,keep_pcm,h);
+}
+int mf_record_finish_stereo(mf_record *r,mf_entry *out){
+    uint8_t h[44];if(!r||r->size<=44u||(r->size-44u)%4u)return -1;recording_header(h,r->size,r->rate,2);return mf_record_finish_header(r,out,r->size-44u,h);
+}
 int mf_record_finish(mf_record *r,mf_entry *out){return r&&r->size>=44u?mf_record_finish_length(r,out,r->size-44u):-1;}

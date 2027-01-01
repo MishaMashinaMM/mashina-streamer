@@ -83,7 +83,7 @@ typedef struct {
     uint32_t *checksums;
     uint32_t checksum_cap,checksum_count;
     unsigned verify_failed,streaming;
-    uint32_t tail,map_index,map_base,stream_crc;
+    uint32_t tail,map_index,map_base,stream_crc,grow_limit;
     mf_record_run *runs;
     unsigned run_count,run_cap;
     uint32_t parent,first,reserved,limit,rate,size;
@@ -108,6 +108,9 @@ int mf_record_set_deferred(mf_record *r,mf_record_write_fn write,mf_record_read_
                            uint32_t *checksums,uint32_t capacity,mf_verify_progress_fn progress);
 int mf_record_append(mf_record *r,const uint8_t *pcm,uint32_t n);
 int mf_record_finish(mf_record *r,mf_entry *out);
+/* Same verified append-only stream, with a caller-defined 44-byte header. */
+int mf_record_finish_header(mf_record *,mf_entry *,uint32_t,const uint8_t [44]);
+int mf_record_finish_stereo(mf_record *,mf_entry *);
 /* Verify the full accepted stream before publishing a shorter PCM prefix. */
 int mf_record_finish_length(mf_record *r,mf_entry *out,uint32_t keep_pcm);
 int mf_record_abort(mf_record *r);
