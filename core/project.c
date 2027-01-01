@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "project.h"
+#include "patterns.h"
 #include <string.h>
 #define SP_MAGIC "MSP7"
 _Static_assert(sizeof(pv_note_params)==5,"MAP parameter wire size");
@@ -51,8 +52,8 @@ static int project_dirs(mf_volume *v,uint32_t parent,st_catalog *c){
 static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,uint32_t size,st_catalog *active){
     uint8_t *b=w->bytes;
     if(size<SP_V1_HEADER+4||get32(b+4)!=size||crc(b,size-4)!=get32(b+size-4))return -1;
-    unsigned old=!memcmp(b,"MSP1",4),v2=!memcmp(b,"MSP2",4),v3=!memcmp(b,"MSP3",4),v4=!memcmp(b,"MSP4",4),v5=!memcmp(b,"MSP5",4),v6=!memcmp(b,"MSP6",4),v8=!memcmp(b,"MSP8",4),header=old?SP_V1_HEADER:v2?SP_V2_HEADER:v3?SP_V3_HEADER:v4?SP_V4_HEADER:v5?SP_V5_HEADER:v6?SP_V6_HEADER:v8?SP_SEQ_HEADER:SP_HEADER;
-    if((!old&&!v2&&!v3&&!v4&&!v5&&!v6&&!v8&&memcmp(b,SP_MAGIC,4))||size<header+4)return -1;
+    unsigned old=!memcmp(b,"MSP1",4),v2=!memcmp(b,"MSP2",4),v3=!memcmp(b,"MSP3",4),v4=!memcmp(b,"MSP4",4),v5=!memcmp(b,"MSP5",4),v6=!memcmp(b,"MSP6",4),v8=!memcmp(b,"MSP8",4),v9=!memcmp(b,"MSP9",4),header=old?SP_V1_HEADER:v2?SP_V2_HEADER:v3?SP_V3_HEADER:v4?SP_V4_HEADER:v5?SP_V5_HEADER:v6?SP_V6_HEADER:v9?SP_SEQ_HEADER:v8?SP_HEADER+2u+SQ_PATTERNS*SQ_TRACKS+1024u*6u:SP_HEADER;
+    if((!old&&!v2&&!v3&&!v4&&!v5&&!v6&&!v8&&!v9&&memcmp(b,SP_MAGIC,4))||size<header+4)return -1;
     unsigned count=(size-header-4)/SP_RECORD;
     if(count>SP_MAX||header+count*SP_RECORD+4!=size)return -1;
     st_catalog cat=*lib;if(project_dirs(v,parent,&cat))return -1;
@@ -74,7 +75,7 @@ static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,
         memcpy(p,b+SP_V5_HEADER+5u*(i*128u+n),5);
         if(!pv_note_valid(p))return -1;
     }
-    if(v8){if(sq_decode(&w->staged_seq,b+SP_HEADER))return -1;}else sq_init(&w->staged_seq);
+    if(v8||v9){if(sq_decode_size(&w->staged_seq,b+SP_HEADER,header-SP_HEADER))return -1;}else sq_init(&w->staged_seq);
     if(header>=SP_HEADER)for(unsigned i=0;i<PV_TRACKS;i++){
         const uint8_t *q=b+SP_V6_HEADER+2u*i;
         if(q[0]>PV_TIMING_MAX||q[1]>PV_TIMING_MAX)return -1;
@@ -205,7 +206,7 @@ static int copy_record(mf_volume *v,uint32_t dest,const uint8_t *r,const st_trac
     file.cluster=ref.cluster;file.size=ref.size;memcpy(file.name,r+27,23);
     return copy_wav(v,target.cluster,&file,ctx);
 }
-int sp_save_sequence(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_work *w,st_track *tracks,mf_sector_fn write,int (*sync)(void *),sp_progress progress,void *ctx,const fx_eq *eq,const cc_bank *cc,const sq_bank *seq){
+int sp_save_sequence_from(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_work *w,st_track *tracks,mf_sector_fn write,int (*sync)(void *),sp_progress progress,void *ctx,const fx_eq *eq,const cc_bank *cc,const sq_bank *seq,const char *from,unsigned mask){
     if(!sp_name_ok(name))return -1;
     mf_entry projects,dir,e;char filename[13];manifest_name(name,filename);
     int rc=mf_find_dir(v,cat->root,"PROJECTS",&projects);if(rc<0)return -1;
@@ -219,9 +220,9 @@ int sp_save_sequence(mf_volume *v,st_catalog *cat,const char *name,int replace,s
         if(sp_load(v,cat,name,w,w->staged,&saved))return -1;
         for(unsigned i=0;i<PV_TRACKS;i++)if(w->staged[i].instrument)lock_folder(&cp,w->staged[i].instrument);
     }
-    memset(w->bytes,0,sizeof w->bytes);memcpy(w->bytes,seq?"MSP8":SP_MAGIC,4);
+    memset(w->bytes,0,sizeof w->bytes);memcpy(w->bytes,seq?"MSP9":SP_MAGIC,4);
     unsigned header=seq?SP_SEQ_HEADER:SP_HEADER;
-    if(seq&&sq_encode(seq,w->bytes+SP_HEADER))return -1;/* Bytes 8-11 reserved; physical MASTER is never restored from a project. */
+    if(seq&&sq_encode_mask(seq,w->bytes+SP_HEADER,mask))return -1;/* Bytes 8-11 reserved; physical MASTER is never restored from a project. */
     fx_eq eqa=eq?*eq:(fx_eq){0};if(!fx_eq_valid(&eqa))return -1;
     w->bytes[216]=(uint8_t)(eqa.low+15);w->bytes[217]=(uint8_t)(eqa.mid+15);w->bytes[218]=(uint8_t)(eqa.high+15);w->bytes[219]=eqa.on;
     if(cc){if(!cc_valid(cc))return -1;memcpy(w->bytes+220,cc,sizeof *cc);}else w->bytes[220]=120;
@@ -272,6 +273,9 @@ int sp_save_sequence(mf_volume *v,st_catalog *cat,const char *name,int replace,s
         r[3]=0;
     }
     if(cp.done!=cp.total)goto done;
+    if(!replace&&from&&from[0]){
+        mf_entry old;if(mf_find_dir(v,projects.cluster,from,&old)!=1||mp_copy_banks(v,old.cluster,dir.cluster))goto done;
+    }
     if(progress)progress(ctx,SP_FINALIZING,99);
     uint32_t len=header+count*SP_RECORD+4;
     put32(w->bytes+4,len);put32(w->bytes+len-4,crc(w->bytes,len-4));
@@ -292,6 +296,9 @@ done:
     return result;
 }
 
+int sp_save_sequence(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_work *w,st_track *tracks,mf_sector_fn write,int (*sync)(void *),sp_progress progress,void *ctx,const fx_eq *eq,const cc_bank *cc,const sq_bank *seq){
+    return sp_save_sequence_from(v,cat,name,replace,w,tracks,write,sync,progress,ctx,eq,cc,seq,0,(1u<<SQ_PATTERNS)-1u);
+}
 int sp_save_full(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_work *w,st_track *tracks,mf_sector_fn write,int (*sync)(void *),sp_progress progress,void *ctx,const fx_eq *eq,const cc_bank *cc){return sp_save_sequence(v,cat,name,replace,w,tracks,write,sync,progress,ctx,eq,cc,0);}
 int sp_save_fx(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_work *w,st_track *tracks,mf_sector_fn write,int (*sync)(void *),sp_progress progress,void *ctx,const fx_eq *eq){return sp_save_full(v,cat,name,replace,w,tracks,write,sync,progress,ctx,eq,0);}
 int sp_save(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_work *w,st_track *tracks,mf_sector_fn write,int (*sync)(void *),sp_progress progress,void *ctx){return sp_save_fx(v,cat,name,replace,w,tracks,write,sync,progress,ctx,0);}

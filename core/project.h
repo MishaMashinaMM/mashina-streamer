@@ -29,5 +29,6 @@ int sp_load_full(mf_volume *v,const st_catalog *library,const char *name,sp_work
 int sp_save_full(mf_volume *v,st_catalog *catalog,const char *name,int replace,sp_work *w,st_track *tracks,mf_sector_fn write,int (*sync)(void *),sp_progress progress,void *ctx,const fx_eq *eq,const cc_bank *cc);
 int sp_load_sequence(mf_volume *,const st_catalog *,const char *,sp_work *,st_track *,st_catalog *,fx_eq *,cc_bank *,sq_bank *);
 int sp_save_sequence(mf_volume *,st_catalog *,const char *,int,sp_work *,st_track *,mf_sector_fn,int (*)(void *),sp_progress,void *,const fx_eq *,const cc_bank *,const sq_bank *);
+int sp_save_sequence_from(mf_volume *,st_catalog *,const char *,int,sp_work *,st_track *,mf_sector_fn,int (*)(void *),sp_progress,void *,const fx_eq *,const cc_bank *,const sq_bank *,const char *,unsigned);
 int sp_export_midi(mf_volume *,const st_catalog *,const char *,const sq_bank *,unsigned pattern,unsigned bpm,const uint8_t channels[SQ_TRACKS],uint8_t *scratch,uint32_t capacity,mf_sector_fn,int (*)(void *),char filename[13]);
 #endif

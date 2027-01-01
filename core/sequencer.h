@@ -5,24 +5,25 @@
 #define SQ_PATTERNS 8u
 #define SQ_TRACKS 6u
 #define SQ_STEPS 64u
-#define SQ_EVENTS 1024u
+#define SQ_EVENTS 1024u /* per saved pattern */
+#define SQ_POOL_EVENTS (3u*SQ_EVENTS)
 #define SQ_BAR 16u
 #define SQ_EDGE_MAX 17u /* physical simultaneous voice limit */
-#define SQ_WIRE_SIZE (2u+SQ_PATTERNS*SQ_TRACKS+SQ_EVENTS*6u)
+#define SQ_WIRE_SIZE (2u+SQ_PATTERNS*SQ_TRACKS+SQ_POOL_EVENTS*6u)
 /* 1-based event indices, zero is empty. Fixed shared polyphonic event pool,
  * no per-step chord cap; all unused events available to any pattern. */
 typedef struct {uint16_t next;uint8_t note,velocity,duration;} sq_note;
 typedef struct {
     uint16_t head[SQ_PATTERNS][SQ_TRACKS][SQ_STEPS];
-    sq_note event[SQ_EVENTS];
-    uint16_t free,count;
+    sq_note event[SQ_POOL_EVENTS];
+    uint16_t free,count,used[SQ_PATTERNS];
     uint8_t length[SQ_PATTERNS][SQ_TRACKS];
 } sq_bank;
 enum {SQ_OFF,SQ_ON,SQ_PREPARE,SQ_CLEAR_STAGE,SQ_STOP};
 typedef void (*sq_emit)(void *,unsigned kind,unsigned track,unsigned note,unsigned velocity);
 typedef struct {
     const sq_bank *bank;
-    volatile uint8_t running,armed,pattern,queued;
+    volatile uint8_t running,armed,pattern,queued,prepared;
     volatile uint8_t step[SQ_TRACKS];
     uint8_t next[SQ_TRACKS];
     uint8_t release[SQ_TRACKS][128];
@@ -40,7 +41,9 @@ int sq_length(sq_bank *,unsigned pattern,unsigned track,unsigned length);
  * Start/change pattern on global bar boundaries; independent track lengths.
  * Release before retrigger; lookahead does not emit audio or touch USB. */
 int sq_encode(const sq_bank *,uint8_t out[SQ_WIRE_SIZE]);
+int sq_encode_mask(const sq_bank *,uint8_t out[SQ_WIRE_SIZE],unsigned);
 int sq_decode(sq_bank *,const uint8_t in[SQ_WIRE_SIZE]);
+int sq_decode_size(sq_bank *,const uint8_t *,unsigned);
 typedef struct {uint32_t serial;uint8_t pattern,track,step,active;} sq_capture_note;
 typedef struct {sq_capture_note note[2][128];volatile uint32_t dropped;} sq_capture;
 /* Quantized overdub: keep original source/track/step through note-off.

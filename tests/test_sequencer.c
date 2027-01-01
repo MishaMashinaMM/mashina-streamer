@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "sequencer.h"
+#include "patterns.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -72,7 +73,15 @@ int main(void){
     assert(occurred(SQ_OFF,0,60,19)==1&&occurred(SQ_ON,1,50,18)==1&&occurred(SQ_ON,1,50,23)==1);
     assert(occurred(SQ_PREPARE,0,70,31)==1);
     grid=32;sq_tick(&t,grid,emit,0);assert(t.pattern==1&&occurred(SQ_ON,0,70,32)==1);
-    sq_stop(&t,emit,0);assert(!t.running&&!t.armed);
+    sq_stop(&t,emit,0);assert(!t.running&&!t.armed);assert(occurred(SQ_STOP,0,0,32)==1);
+    /* A request arriving after the preceding lookahead waits a full bar. */
+    sq_bind(&t,&bank);sq_start(&t,0);count=0;
+    for(grid=0;grid<=15;grid++)sq_tick(&t,grid,emit,0);
+    sq_start(&t,1);grid=16;sq_tick(&t,grid,emit,0);assert(t.pattern==0&&t.armed);
+    for(grid=17;grid<=32;grid++)sq_tick(&t,grid,emit,0);
+    assert(t.pattern==1&&!t.armed);
+    grid=32;sq_stop(&t,emit,0);
+
     assert(occurred(SQ_STOP,0,0,32)==1);
     sq_init(&bank);sq_bind(&t,&bank);sq_start(&t,0);grid=0;sq_tick(&t,0,emit,0);
     static sq_capture rec;
@@ -88,12 +97,21 @@ int main(void){
     sq_stop(&t,emit,0);
     sq_init(&bank);
     for(unsigned i=0;i<SQ_EVENTS;i++)assert(sq_put(&bank,0,0,i/128,i%128,127,1)==1);
-    assert(sq_put(&bank,7,5,63,127,1,1)==0);
+    assert(sq_put(&bank,0,5,63,127,1,1)==0);
     assert(sq_remove(&bank,0,0,0,1)==1&&sq_put(&bank,7,5,63,127,1,1)==1);
     assert(!sq_encode(&bank,wire)&&!sq_decode(&decoded,wire)&&decoded.count==SQ_EVENTS);
     count=0;sq_bind(&t,&bank);sq_start(&t,0);grid=0;sq_tick(&t,0,emit,0);
     assert(t.dropped==127-17); /* note 1 was removed */
     unsigned ons=0;for(unsigned i=0;i<count;i++)ons+=logbuf[i].kind==SQ_ON;assert(ons==SQ_EDGE_MAX);
+    sq_init(&bank);
+    for(unsigned p=0;p<3;p++)for(unsigned i=0;i<SQ_EVENTS;i++)assert(sq_put(&bank,p,0,i/128,i%128,127,1)==1);
+    assert(bank.count==SQ_POOL_EVENTS&&sq_put(&bank,3,0,0,60,100,1)==0);
+    static uint8_t one[MP_WIRE_MAX];int n=mp_encode(&bank,1,one,sizeof one);
+    assert(n==(int)MP_WIRE_MAX&&mp_validate(one,(unsigned)n)==SQ_EVENTS);
+    mp_clear(&bank,2);assert(!mp_decode(&bank,3,one,(unsigned)n)&&bank.count==SQ_POOL_EVENTS);
+    assert(sq_get(&bank,0,0,0,60)&&sq_get(&bank,3,0,0,60));
+    assert(!sq_encode(&bank,wire)&&!sq_decode(&decoded,wire)&&decoded.count==SQ_POOL_EVENTS);
+    assert(!sq_encode_mask(&bank,wire,1u<<3)&&!sq_decode(&decoded,wire)&&decoded.count==SQ_EVENTS&&decoded.used[3]==SQ_EVENTS&&!decoded.used[0]);
     midi_test();
     puts("sequencer: SMF1 tempo, channels, polyrhythm and clipped note-off PASS");
     puts("sequencer: shared pool, polyphonic steps, lengths, lookahead, bar switch, gate order, overflow and wire validation PASS");

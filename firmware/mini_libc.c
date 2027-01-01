@@ -3,3 +3,6 @@
 void *memset(void *dst,int value,size_t n){unsigned char *p=dst;while(n--)*p++=(unsigned char)value;return dst;}
 void *memcpy(void *dst,const void *src,size_t n){unsigned char *p=dst;const unsigned char *s=src;while(n--)*p++=*s++;return dst;}
 int memcmp(const void *a,const void *b,size_t n){const unsigned char *p=a,*q=b;while(n--){if(*p!=*q)return (int)*p-(int)*q;++p;++q;}return 0;}
+
+size_t strlen(const char *s){const char *p=s;while(*p)p++;return (size_t)(p-s);}
+int strcmp(const char *a,const char *b){while(*a&&*a==*b){a++;b++;}return (int)(unsigned char)*a-(int)(unsigned char)*b;}

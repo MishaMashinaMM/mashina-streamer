@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "project.h"
+#include "patterns.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -168,6 +169,46 @@ int main(void){
     assert(sp_load_sequence(&v,&seqcat,"SEQTEST",&w,loaded,&active,&loaded_eq,&loaded_bank,&seq_loaded)<0&&seq_loaded.count==1);
     image[DATA+e.cluster-2][0]^=1;
     assert(!sp_load_sequence(&v,&fresh,"EMPTY",&w,loaded,&active,&loaded_eq,&loaded_bank,&seq_loaded)&&!seq_loaded.count);
+    /* Independent pattern banks exceed cache slots, preserve highest default
+       numbering across gaps and names, and copy with project SAVE AS. */
+    mf_entry pattern_root,bank_a,bank_b,entry;
+    static uint8_t pattern_data[MP_WIRE_MAX];
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!mf_mkdir(&v,project.cluster,"PATTERNS",&pattern_root));
+    assert(!mf_mkdir(&v,pattern_root.cluster,"LIVE",&bank_a));
+    assert(!mf_mkdir(&v,pattern_root.cluster,"STUDIO",&bank_b));
+    char generic[9];mp_list list;
+    for(unsigned i=0;i<23;i++){
+        assert(!mp_list_scan(&v,&list,bank_a.cluster,0,0)&&list.total==i);
+        assert(!mp_generic(list.highest,generic));
+        assert(!mp_save(&v,bank_a.cluster,generic,&seq,7,pattern_data,0,&entry));
+    }
+    assert(!mp_save(&v,bank_a.cluster,"VERSE",&seq,7,pattern_data,0,&entry));
+    assert(mp_save(&v,bank_a.cluster,"VERSE",&seq,7,pattern_data,0,&entry)<0);
+    assert(!mp_save(&v,bank_b.cluster,"PAT00001",&seq,7,pattern_data,0,&entry));
+    assert(mf_find_file(&v,bank_a.cluster,"PAT00002.MPT",&entry)==1);
+    assert(!mf_mut_remove(&v,bank_a.cluster,&entry,0));
+    assert(mf_find_file(&v,bank_a.cluster,"VERSE.MPT",&entry)==1);
+    mf_entry renamed;
+    assert(!mf_mut_rename(&v,bank_a.cluster,&entry,0,"CHORUS.MPT",&renamed));
+    assert(!mf_write_end(&v));
+    assert(!mp_list_scan(&v,&list,bank_a.cluster,0,16)&&list.total==23&&list.count==7&&list.highest==23);
+    assert(!mp_generic(list.highest,generic)&&!strcmp(generic,"PAT00024"));
+    assert(!mp_list_focus(&v,&list,renamed.cluster)&&list.row[list.selected].cluster==renamed.cluster);
+    assert(!mf_open(&v,&f,&renamed)&&!mf_read_at(&f,0,pattern_data,renamed.size));
+    assert(mp_validate(pattern_data,renamed.size)==1);
+    assert(!mp_decode(&seq_loaded,3,pattern_data,renamed.size)&&sq_get(&seq_loaded,3,5,63,127)->velocity==82);
+    pattern_data[12]^=1;
+    assert(mp_decode(&seq_loaded,3,pattern_data,renamed.size)<0&&sq_get(&seq_loaded,3,5,63,127)->velocity==82);
+    assert(!sp_save_sequence_from(&v,&seqcat,"SEQCLONE",0,&w,empty,wr,sync_cb,0,0,&saved_eq,&bank,&seq,"SEQTEST",1u<<7));
+    assert(mf_find_dir(&v,seqcat.category[3],"SEQCLONE",&project)==1);
+    assert(mf_find_dir(&v,project.cluster,"PATTERNS",&pattern_root)==1);
+    assert(mf_find_dir(&v,pattern_root.cluster,"LIVE",&bank_a)==1);
+    assert(!mp_list_scan(&v,&list,bank_a.cluster,0,0)&&list.total==23&&list.highest==23);
+    assert(mf_find_dir(&v,pattern_root.cluster,"STUDIO",&bank_b)==1);
+    assert(!mp_list_scan(&v,&list,bank_b.cluster,0,0)&&list.total==1);
+    identical_fats();
+    puts("pattern banks: 24+ independent files, naming, paging, rename/delete, checked decode and SAVE AS copy PASS");
     /* A new write failure leaves the previous project readable and blocks writes. */
     fail_at=writes+8;memset(&log,0,sizeof log);
     assert(sp_save(&v,&cat,"PUNKY03",0,&w,tracks,wr,sync_cb,progress,&log)<0&&v.write_failed&&!log.complete);
