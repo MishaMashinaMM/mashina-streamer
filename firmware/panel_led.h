@@ -7,7 +7,7 @@
 #define STREAMER_PANEL_LED_H
 #include <stdint.h>
 #include "keyboard.h"
-enum {LED_OCT_DOWN=0,LED_OCT_UP=1,LED_FX=2,LED_SEL=3,LED_ENV=4,LED_LFO=5,LED_EDIT=6,LED_GLO=7,LED_HOME=8,LED_SAVE=9,LED_PLAY=12,LED_REC=13};
+enum {LED_OCT_DOWN=0,LED_OCT_UP=1,LED_FX=2,LED_SEL=3,LED_ENV=4,LED_LFO=5,LED_EDIT=6,LED_GLO=7,LED_HOME=8,LED_SAVE=9,LED_SEQ=11,LED_PLAY=12,LED_REC=13};
 #define LED_BIT(id) (1u<<(id))
 /* PA5/PA6/PA8 key rows map to LED outputs PA9/PA10/PH9 respectively.
    PA7 and the remaining PA6/PA8 positions are piano keys. */

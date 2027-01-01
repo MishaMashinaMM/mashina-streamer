@@ -49,6 +49,7 @@ static void ui_stream_yield(void);
 #define BOTH (PREV|NEXT)
 #define KEY_OCT_UP (1u<<12)
 #define KEY_ASSIGN (1u<<13)
+#define KEY_DELETE_STEP (1u<<15)
 #define WHITE 0xffffu
 #define BLUE 0x5e9fu
 #define GREEN 0x07e0u
@@ -83,9 +84,10 @@ static char pattern_name[9],pattern_label[13];
 static mf_file pattern_reader;
 static uint32_t pattern_offset,pattern_target_parent;
 static unsigned pattern_target;
-enum {MP_LOAD,MP_NEW,MP_SAVE,MP_SAVE_AS,MP_RENAME,MP_DELETE,MP_BANK_NEW,MP_REFRESH,MP_SAVE_LANE,MP_OPS};
-static const char *const pattern_ops[]={"LOAD","NEW","SAVE","SAVE AS","RENAME","DELETE","NEW BANK","REFRESH","SAVE LANE"};
+enum {MP_LOAD,MP_NEW,MP_SAVE,MP_SAVE_AS,MP_RENAME,MP_DELETE,MP_BANK_NEW,MP_REFRESH,MP_SAVE_LANE,MP_CLEAR_RAM,MP_OPS};
+static const char *const pattern_ops[]={"LOAD","NEW","SAVE","SAVE AS","RENAME","DELETE","NEW BANK","REFRESH","SAVE LANE","CLEAR RAM"};
 static void pattern_reset(void);
+static void pattern_refresh(void);
 /* Songs store portable names and a compact resolved RAM index. No
  * filesystem access on either interrupt. The wire scratch is idle-only. */
 static sg_song song;
@@ -129,11 +131,13 @@ static void scene_led_update(void);
 static sq_transport sequence_transport;
 static sq_capture sequence_capture;
 static uint8_t sequence_capture_owner[2][128];
-static volatile unsigned sequence_record;
+static volatile unsigned sequence_record,sequence_step_keys,sequence_step_route;
 static volatile uint32_t sequence_revision;
-static unsigned sequence_pattern,sequence_step,sequence_note=60,sequence_velocity=100,sequence_duration=1;
+static unsigned sequence_pattern;
+static volatile unsigned sequence_step,sequence_note=60,sequence_velocity=100,sequence_duration=1;
 static const char *sequence_status="OCT+: ADD | OCT-: DELETE";
-static unsigned sequence_export_confirm;
+static unsigned sequence_export_confirm,sequence_drag,sequence_drag_start,sequence_delete_pending;
+static uint32_t sequence_delete_at;
 static char sequence_filename[13];
 
 /* Persistent markers survive audition; detection scratch reuses the idle arena.
@@ -183,7 +187,7 @@ static unsigned auto_pending,prepared_mask;
 static uint32_t auto_at;
 static volatile unsigned panel_raw,panel_page_led=LED_BIT(LED_HOME);
 static stream_encoder knob_encoder[7];
-static unsigned home_page,glo_page,fx_page,env_page,hold_setting=1,knob_speed=1,led_setting=1;
+static unsigned home_page,seq_page=2,glo_page,fx_page,env_page,hold_setting=1,knob_speed=1,led_setting=1;
 static unsigned calibration,cal_index,about;
 static uint32_t hold_at;
 static unsigned hold_armed;
@@ -239,7 +243,7 @@ static void master_refresh(unsigned immediate){
     gain=stream_master_sample(&master,fm1_adc_read(FM1_ADC_MASTER),immediate);
 }
 static void close_gate(void){
-    render_gate=0;keyboard_epoch++;lazy_armed=0;pattern_loading=0;song_interrupt();
+    render_gate=0;sequence_step_route=0;keyboard_epoch++;lazy_armed=0;pattern_loading=0;song_interrupt();
     if(sequence_transport.running||sequence_transport.armed)sequence_status="SEQUENCE STOPPED";
     if(sequence_record){sq_record_finish(&sequence_bank,&sequence_transport,&sequence_capture,0);sequence_record=0;}
     __asm__ volatile("" ::: "memory");
@@ -350,6 +354,19 @@ static void midi_dispatch(unsigned gated){
                     }
                 }
             }
+            if(sequence_step_route&&!sequence_record&&!sequence_transport.running&&!sequence_transport.armed&&!sequence_transport.scene){
+                unsigned type=e>>11,ch=(e>>7)&15u,note=e&127u,local=type==PV_LOCAL_ON;
+                if((type==PV_ON&&ch==tracks[active_slot].channel)||(local&&ch==active_slot)){
+                    unsigned step=sequence_step,len=sequence_bank.length[sequence_pattern][active_slot],duration=sequence_duration;
+                    if(step<len){
+                        if(duration>len-step)duration=len-step;
+                        unsigned velocity=local?127u:packed>>16;
+                        if(sq_put(&sequence_bank,sequence_pattern,active_slot,step,note,velocity,duration)==1){
+                            sequence_note=note;sequence_velocity=velocity;pattern_dirty|=1u<<sequence_pattern;sequence_revision++;
+                        }else sequence_capture.dropped++;
+                    }
+                }
+            }
             pv_event_mask(&player,e,gate_mask);
         }
         r++;
@@ -408,7 +425,7 @@ static void key_service(void){
     uint32_t now=fm1_ticks();if(now-scan_at<5u*TICKS_MS)return;scan_at=now;
     unsigned raw=panel_raw;
     if(raw==raw_prev&&raw!=stable){
-        unsigned press=raw&~stable;stable=raw;
+        unsigned press=raw&~stable;stable=raw;if(!(stable&NEXT))sequence_drag=0;
         if(press&PLAY){
             if(screen==HOME&&calibration){if(calibration==1){hold_at=now;hold_armed=1;}}
             else if(preview&&(playing||buffering)&&!pending_stop){pending_stop=1;close_gate();}
@@ -419,7 +436,15 @@ static void key_service(void){
         if(!buffering&&!record_active&&screen==ENV&&!env_page&&tracks[active_slot].mode!=ST_MULTI&&(press&NEXT)){
             octave_hold=(kb_hold){now,1};press&=~NEXT;
         }
+        if(!buffering&&screen==SEQ&&seq_page==2&&(press&PREV)){
+            sequence_delete_pending=1;sequence_delete_at=now;press&=~PREV;
+        }
         if(!buffering)button_events|=press&~PLAY;
+    }
+    if(sequence_delete_pending){
+        if(screen!=SEQ||seq_page!=2||buffering||record_active)sequence_delete_pending=0;
+        else if(!(stable&PREV)){sequence_delete_pending=0;button_events|=PREV;}
+        else if(now-sequence_delete_at>=(300u+100u*hold_setting)*TICKS_MS){sequence_delete_pending=0;button_events|=KEY_DELETE_STEP;}
     }
     if(octave_hold.pending){
         unsigned action=kb_hold_step(&octave_hold,now,stable&NEXT,
@@ -793,7 +818,7 @@ static int enter_screen(unsigned s){
     unsigned old_screen=screen;
     if(old_screen==SEL&&s!=SEL){sel_modal=sel_clip_op=sel_refresh_pending=0;sel_status=0;}
     if(s==SEL&&sel_modal)ui_modal_clear(38,184);
-    octave_hold.pending=0;sequence_export_confirm=pattern_confirm=song_confirm=song_assign=0;scene_confirm=scene_assign=0;if(!song_run&&!scene_mode)pattern_loading=0;
+    octave_hold.pending=0;sequence_drag=sequence_delete_pending=0;sequence_export_confirm=pattern_confirm=song_confirm=song_assign=0;scene_confirm=scene_assign=0;if(!song_run&&!scene_mode)pattern_loading=0;
     play_events=0;perf_write_confirm=0; /* Do not apply a pending PLAY to a different page. */
     if(preview)request_prepare();
     unsigned from_rec=0;
@@ -804,7 +829,7 @@ static int enter_screen(unsigned s){
     if(old_screen==REC&&s!=REC)wifi_stop();
     dismiss_save_result();if(s!=LFO){rec_delete=0;if(rec_wait==1||(rec_wait==2&&s!=FX&&s!=GLO))rec_wait=0;}screen=s;env_page=0;calibration=about=hold_armed=0;song_routes();
     ui_edit_mode_set(s==EDIT);
-    panel_page_led=LED_BIT(s==HOME?LED_HOME:s==SEL?LED_SEL:s==ENV?LED_ENV:s==GLO?LED_GLO:s==FX?LED_FX:s==LFO?LED_LFO:s==REC?LED_REC:s==EDIT?LED_EDIT:LED_SAVE);dirty=1;
+    panel_page_led=LED_BIT(s==HOME?LED_HOME:s==SEQ?LED_SEQ:s==SEL?LED_SEL:s==ENV?LED_ENV:s==GLO?LED_GLO:s==FX?LED_FX:s==LFO?LED_LFO:s==REC?LED_REC:s==EDIT?LED_EDIT:LED_SAVE);dirty=1;
     if(s==EDIT){
         edit_page=edit_confirm=edit_saved_valid=edit_cursor=0;se_defaults(&edit_params);
         chop_method=SC_MANUAL;chop_target=chop_multi=0;sc_reset(&chop,0,0);lazy_rd=lazy_wr=lazy_overflow=0;
@@ -816,8 +841,9 @@ static int enter_screen(unsigned s){
         }
         int rc=edit_open();if(!editor.valid)edit_status=status;else {chop_reset();edit_cursor=editor.start;}return rc;
     }
-    if(s==HOME&&home_page>=2)sequence_pick();
-    if(s==HOME&&home_page==8&&!scene_indexed)scene_prepare();
+    if(s==SEQ&&seq_page>=2)sequence_pick();
+    if(s==SEQ&&seq_page==8&&!scene_indexed)scene_prepare();
+    if(s==SEQ){if(!mounted)mount_usb();if(seq_page==4&&!pattern_initialized)pattern_refresh();if(seq_page==6&&!song_indexed)song_prepare();if(seq_page==7&&!song_files_ready)song_file_refresh();if(seq_page==10&&!scene_files_ready)scene_file_refresh();return 0;}
     if(s==LFO||s==HOME||s==FX||(s==GLO&&rec_wait==2&&!mounted))return 0;
     if(!mounted)mount_usb();
     if(s==REC){
@@ -891,8 +917,20 @@ static unsigned sequence_busy(void){return sequence_transport.running||sequence_
 static void sequence_pick(void){
     unsigned len=sequence_bank.length[sequence_pattern][active_slot];
     if(sequence_step>=len)sequence_step=len-1u;
-    const sq_note *n=sq_get(&sequence_bank,sequence_pattern,active_slot,sequence_step,sequence_note);
+    unsigned onset;
+    const sq_note *n=sq_cover(&sequence_bank,sequence_pattern,active_slot,sequence_step,sequence_note,&onset);
     if(n){sequence_velocity=n->velocity;sequence_duration=n->duration;}
+}
+static void sequence_insert(void){
+    unsigned start=sequence_step;
+    const sq_note *n=sq_cover(&sequence_bank,sequence_pattern,active_slot,sequence_step,sequence_note,&start);
+    if(!n){
+        unsigned len=sequence_bank.length[sequence_pattern][active_slot];
+        unsigned dur=sequence_duration;if(dur>len-start)dur=len-start;
+        if(sq_put(&sequence_bank,sequence_pattern,active_slot,start,sequence_note,sequence_velocity,dur)!=1){sequence_status="PATTERN MEMORY FULL";return;}
+        pattern_dirty|=1u<<sequence_pattern;sequence_duration=dur;
+    }else{sequence_velocity=n->velocity;sequence_duration=n->duration;}
+    sequence_drag=1;sequence_drag_start=start;sequence_status="NOTE SET | HOLD OCT+ K1: EXTEND";
 }
 static void sequence_knobs(const int32_t k[7]){
     if(scene_mode){sequence_status="STOP SCENE FIRST";dirty=1;return;}
@@ -901,29 +939,65 @@ static void sequence_knobs(const int32_t k[7]){
     if(pattern_loading){sequence_status="LOADING PATTERN";dirty=1;return;}
     uint32_t ie=fm1_icfg();fm1_irq_off();
     unsigned old=sequence_pattern,track=active_slot;
-    if(k[0]){
-        unsigned p=sequence_pattern;
-        do {unsigned next=clamped(p,k[0]>0?1:-1,SQ_PATTERNS-1u);if(next==p)break;p=next;
-            if(pattern_cache[p].parent||(pattern_dirty&(1u<<p))){sequence_pattern=p;break;}
-        }while(1);
-    }
-    if(k[4])active_slot=clamped(active_slot,k[4],PV_TRACKS-1u);
-    if(old!=sequence_pattern&&sequence_busy())sq_start(&sequence_transport,sequence_pattern);
-    if(old!=sequence_pattern||track!=active_slot)sequence_pick();
-    if(home_page==2){
-        if(k[1]){sequence_step=clamped(sequence_step,k[1],sequence_bank.length[sequence_pattern][active_slot]-1u);sequence_pick();}
-        if(k[2]){sequence_note=clamped(sequence_note,k[2],127);sequence_pick();}
-        if(k[3])sequence_velocity=1u+clamped(sequence_velocity-1u,k[3],126);
-        if(k[6])sequence_duration=1u+clamped(sequence_duration-1u,k[6],SQ_STEPS-1u);
+    if(seq_page==2){
+        if(!(stable&NEXT))sequence_drag=0;
+        if(k[6]){active_slot=clamped(active_slot,k[6],PV_TRACKS-1u);sequence_drag=0;}
+        if(k[2]||k[3])sequence_drag=0;
+        if(k[1]){sequence_note=clamped(sequence_note,k[1],127);sequence_drag=0;}
+        unsigned len=sequence_bank.length[sequence_pattern][active_slot];
+        if(sequence_step>=len)sequence_step=len-1u;
+        if(k[4]){
+            unsigned page=clamped(sequence_step/16u,k[4]>0?1:-1,(len-1u)/16u);
+            sequence_step=page*16u+sequence_step%16u;if(sequence_step>=len)sequence_step=len-1u;
+            sequence_drag=0;
+        }
+        sequence_pick();
+        if(k[0]){
+            if((stable&NEXT)&&!sequence_busy()){
+                if(!sequence_drag){sequence_insert();button_events&=~NEXT;}
+                if(sequence_drag){
+                    unsigned start=sequence_drag_start;
+                    const sq_note *n=sq_get(&sequence_bank,sequence_pattern,active_slot,start,sequence_note);
+                    if(n){
+                        unsigned end=clamped(start+n->duration-1u,k[0],len-1u);if(end<start)end=start;
+                        unsigned duration=end-start+1u;
+                        if(sq_put(&sequence_bank,sequence_pattern,active_slot,start,sequence_note,n->velocity,duration)==1){
+                            sequence_step=end;sequence_duration=duration;pattern_dirty|=1u<<sequence_pattern;
+                        }
+                    }
+                }
+            }else{sequence_step=clamped(sequence_step,k[0],len-1u);sequence_pick();}
+        }
+        unsigned start=sequence_step;
+        const sq_note *n=sq_cover(&sequence_bank,sequence_pattern,active_slot,sequence_step,sequence_note,&start);
+        if(k[2]||k[3]){
+            if(n&&sequence_busy())sequence_status="STOP TO EDIT NOTE";
+            else{
+                unsigned v=1u+clamped(sequence_velocity-1u,k[2],126),d=1u+clamped(sequence_duration-1u,k[3],SQ_STEPS-1u);
+                if((k[3]||!n)&&d>len-start)d=len-start;
+                if(n){if(sq_put(&sequence_bank,sequence_pattern,active_slot,start,sequence_note,v,d)==1)pattern_dirty|=1u<<sequence_pattern;}
+                sequence_velocity=v;sequence_duration=d;
+            }
+        }
     }else{
+        if(k[0]){
+            unsigned p=sequence_pattern;
+            do {unsigned next=clamped(p,k[0]>0?1:-1,SQ_PATTERNS-1u);if(next==p)break;p=next;
+                if(pattern_cache[p].parent||(pattern_dirty&(1u<<p))){sequence_pattern=p;break;}
+            }while(1);
+        }
+        if(k[4])active_slot=clamped(active_slot,k[4],PV_TRACKS-1u);
+        if(old!=sequence_pattern&&sequence_busy())sq_start(&sequence_transport,sequence_pattern);
+        if(old!=sequence_pattern||track!=active_slot)sequence_pick();
         if(k[1]){
             if(sequence_busy())sequence_status="STOP TO EDIT LENGTH";
             else{unsigned len=1u+clamped(sequence_bank.length[sequence_pattern][active_slot]-1u,k[1],SQ_STEPS-1u);
                 sq_length(&sequence_bank,sequence_pattern,active_slot,len);pattern_dirty|=1u<<sequence_pattern;sequence_pick();}
         }
         if(k[2]){
-            if(k[2]<0&&sequence_record)sq_record_finish(&sequence_bank,&sequence_transport,&sequence_capture,0);
-            sequence_record=k[2]>0;
+            unsigned current=sequence_record?2u:sequence_step_keys?1u:0u,mode=clamped(current,k[2],2u);
+            if(mode!=2u&&sequence_record){sq_record_finish(&sequence_bank,&sequence_transport,&sequence_capture,0);sequence_revision++;}
+            sequence_record=mode==2u;sequence_step_keys=mode==1u;
         }
         if(k[3]){macros.bpm=(uint8_t)(40u+clamped(macros.bpm-40u,k[3],200));effects.bpm=macros.bpm;pv_set_bpm(&player,macros.bpm);}
     }
@@ -932,17 +1006,18 @@ static void sequence_knobs(const int32_t k[7]){
 static void sequence_edit(unsigned b){
     if(scene_mode){sequence_status="STOP SCENE FIRST";dirty=1;return;}
     if(pattern_loading||song_run)return;
-    uint32_t ie=fm1_icfg();fm1_irq_off();
-    if(sequence_step>=sequence_bank.length[sequence_pattern][active_slot])sequence_step=sequence_bank.length[sequence_pattern][active_slot]-1u;
-    if(sequence_busy())sequence_status="STOP TO EDIT STEPS";
-    else if(b&NEXT){
-        int rc=sq_put(&sequence_bank,sequence_pattern,active_slot,sequence_step,sequence_note,sequence_velocity,sequence_duration);
-        if(rc==1)pattern_dirty|=1u<<sequence_pattern;
-        sequence_status=rc==1?"NOTE WRITTEN":"PATTERN MEMORY FULL";
+    uint32_t ie=fm1_icfg();fm1_irq_off();sequence_pick();
+    if(sequence_busy())sequence_status="STOP TO EDIT NOTES";
+    else if(b&NEXT)sequence_insert();
+    else if(b&KEY_DELETE_STEP){
+        unsigned p=sequence_pattern,t=active_slot,s=sequence_step;
+        while(sequence_bank.head[p][t][s]){unsigned note=sequence_bank.event[sequence_bank.head[p][t][s]-1u].note;sq_remove(&sequence_bank,p,t,s,note);pattern_dirty|=1u<<p;}
+        sequence_drag=0;sequence_status="STEP CLEARED";
     }else if(b&PREV){
-        int rc=sq_remove(&sequence_bank,sequence_pattern,active_slot,sequence_step,sequence_note);
+        unsigned start=sequence_step;const sq_note *n=sq_cover(&sequence_bank,sequence_pattern,active_slot,sequence_step,sequence_note,&start);
+        int rc=n?sq_remove(&sequence_bank,sequence_pattern,active_slot,start,sequence_note):0;
         if(rc>0)pattern_dirty|=1u<<sequence_pattern;
-        sequence_status=rc>0?"NOTE REMOVED":"NO NOTE HERE";
+        sequence_drag=0;sequence_status=rc>0?"NOTE REMOVED":"NO NOTE HERE";
     }
     fm1_icfg_set(ie);fm1_irq_on();dirty=1;
 }
@@ -967,7 +1042,7 @@ static void sequence_export(unsigned b){
 static const mf_entry *pattern_selected(const mp_list *l){return l->count?&l->row[l->selected]:0;}
 static void pattern_reset(void){
     memset(pattern_cache,0,sizeof pattern_cache);memset(&pattern_banks,0,sizeof pattern_banks);memset(&pattern_files,0,sizeof pattern_files);
-    pattern_dirty=pattern_loading=pattern_initialized=pattern_confirm=pattern_root=pattern_age=0;scene_reset();song_reset();
+    pattern_dirty=pattern_loading=pattern_initialized=pattern_confirm=pattern_root=pattern_age=0;pattern_op=MP_NEW;sequence_step_keys=sequence_step_route=0;scene_reset();song_reset();
     for(unsigned p=0;p<SQ_PATTERNS;p++){
         if(sequence_bank.used[p])pattern_dirty|=1u<<p;
         for(unsigned t=0;t<SQ_TRACKS;t++)if(sequence_bank.length[p][t]!=16)pattern_dirty|=1u<<p;
@@ -1096,16 +1171,22 @@ static void pattern_service(void){
 static void pattern_action(unsigned b){
     dirty=1;if(song_run||scene_mode){sequence_status="STOP SONG/SCENE FIRST";return;}if(b&PREV){pattern_confirm=pattern_loading=0;sequence_status="CANCELLED";return;}
     if(pattern_loading)return;
-    if(!mounted||!project_name[0]){sequence_status="SAVE PROJECT FIRST";return;}
-    if(!pattern_initialized){pattern_refresh();return;}
-    if(pattern_op==MP_REFRESH){pattern_refresh();return;}
-    if(pattern_op==MP_LOAD){pattern_load();return;}
     if(pattern_op==MP_NEW){
-        if(sequence_busy()){sequence_status="STOP SEQUENCE FIRST";return;}
+        if(sequence_busy()||sequence_record){sequence_status="STOP SEQ / REC FIRST";return;}
         int p=pattern_victim();if(p<0){sequence_status="SAVE PATTERNS FIRST";return;}
         uint32_t ie=fm1_icfg();fm1_irq_off();mp_clear(&sequence_bank,(unsigned)p);memset(&pattern_cache[p],0,sizeof pattern_cache[0]);pattern_dirty|=1u<<(unsigned)p;fm1_icfg_set(ie);fm1_irq_on();
-        pattern_select_slot((unsigned)p);sequence_status="NEW UNSAVED PATTERN";return;
+        pattern_select_slot((unsigned)p);sequence_step=sequence_drag=pattern_confirm=0;seq_page=2;song_routes();sequence_status="NEW PATTERN | OCT+: ADD";return;
     }
+    if(pattern_op==MP_CLEAR_RAM){
+        if(sequence_busy()||sequence_record){sequence_status="STOP SEQ / REC FIRST";return;}
+        if(!pattern_confirm){pattern_confirm=2;sequence_status="CLEAR WORKING PATTERN? OCT+ YES";return;}
+        uint32_t ie=fm1_icfg();fm1_irq_off();mp_clear(&sequence_bank,sequence_pattern);memset(&pattern_cache[sequence_pattern],0,sizeof pattern_cache[0]);pattern_dirty&=~(1u<<sequence_pattern);
+        sequence_step=sequence_drag=pattern_confirm=0;sequence_pick();fm1_icfg_set(ie);fm1_irq_on();sequence_status="WORKING PATTERN CLEARED";return;
+    }
+    if(!mounted||!project_name[0]){sequence_status="SAVE PROJECT FIRST";return;}
+    if(!pattern_initialized){pattern_refresh();if(!pattern_initialized)return;}
+    if(pattern_op==MP_REFRESH){pattern_refresh();return;}
+    if(pattern_op==MP_LOAD){pattern_load();return;}
     if(!sel_quiet()){pattern_confirm=0;sequence_status="STOP SOUND FIRST";return;}
     const mf_entry *bank=pattern_selected(&pattern_banks),*e=pattern_selected(&pattern_files);
     if(pattern_op!=MP_BANK_NEW&&!bank){sequence_status="CREATE BANK FIRST";return;}
@@ -1150,7 +1231,7 @@ static void pattern_action(unsigned b){
         song_indexed=song_prefetch=scene_indexed=0;
         if(op==MP_RENAME||op==MP_DELETE){
                 if(!rc)for(unsigned p=0;p<SQ_PATTERNS;p++)if(pattern_equal(&pattern_cache[p],pattern_files.parent,e)){
-                    if(op==MP_DELETE){memset(&pattern_cache[p],0,sizeof pattern_cache[0]);pattern_dirty|=1u<<p;}
+                    if(op==MP_DELETE){mp_clear(&sequence_bank,p);memset(&pattern_cache[p],0,sizeof pattern_cache[0]);pattern_dirty&=~(1u<<p);if(p==sequence_pattern)sequence_pick();}
                     else pattern_cache[p].file=saved;
                 }
         }else if(op==MP_SAVE||op==MP_SAVE_AS){
@@ -1188,8 +1269,9 @@ enum {SG_FILE_LOAD,SG_FILE_NEW,SG_FILE_SAVE,SG_FILE_SAVE_AS,SG_FILE_DELETE,SG_FI
 static const char *const song_file_actions[]={"LOAD","NEW","SAVE","SAVE AS","DELETE","REFRESH"};
 static const char *const song_quant_names[]={"NOW","BEAT","1 BAR","2 BARS","4 BARS"};
 static void song_routes(void){
-    unsigned slocal=screen==HOME&&home_page==6&&!calibration&&!about;
-    unsigned clocal=screen==HOME&&home_page==8&&!calibration&&!about;
+    unsigned slocal=screen==SEQ&&seq_page==6&&!calibration&&!about;
+    unsigned clocal=screen==SEQ&&seq_page==8&&!calibration&&!about;
+    sequence_step_route=screen==SEQ&&seq_page==2&&sequence_step_keys&&!pattern_loading&&!song_run&&!scene_mode;
     unsigned local=slocal||clocal, route=clocal||(scene_mode&&!slocal);
     if(local!=song_local_route||route!=scene_trigger_route)song_trigger_rd=song_trigger_wr;
     scene_trigger_route=route;song_local_route=local;live_note_mode=local;song_midi_route=local||song_run==2||scene_mode;
@@ -1415,7 +1497,7 @@ static void song_file_action(unsigned b){
     buffering=0;if(!vol.write_failed)resume_performance(paused);else request_prepare();
 }
 static void song_knobs(const int32_t k[7]){
-    if(home_page==5){
+    if(seq_page==5){
         if(k[0])song_row=clamped(song_row,k[0],song.count?song.count-1u:0u);
         if(k[2])song_action=clamped(song_action,k[2],4);
         if(k[1]&&song.count&&!song_run&&!sequence_busy()){
@@ -1423,7 +1505,7 @@ static void song_knobs(const int32_t k[7]){
         }
         if(k[3]){macros.bpm=(uint8_t)(40u+clamped(macros.bpm-40u,k[3],200));effects.bpm=macros.bpm;pv_set_bpm(&player,macros.bpm);}
         if(k[4]&&!song_run){song.base=(uint8_t)clamped(song.base,k[4],101);song_dirty=1;song_routes();}
-    }else if(home_page==6){
+    }else if(seq_page==6){
         if(k[0])song_row=clamped(song_row,k[0],song.count?song.count-1u:0u);
         if(k[1]){song_bank=clamped(song_bank,k[1],SG_BANKS-1);song_prefetch=0;}
         if(k[2])song_key=clamped(song_key,k[2],SG_KEYS-1);
@@ -1441,8 +1523,8 @@ static void song_knobs(const int32_t k[7]){
     }dirty=1;
 }
 static void song_buttons(unsigned b){
-    if(home_page==5)song_arr_action(b);
-    else if(home_page==7)song_file_action(b);
+    if(seq_page==5)song_arr_action(b);
+    else if(seq_page==7)song_file_action(b);
     else{
         if(song_run||sequence_busy()){song_status="STOP SONG TO ASSIGN";dirty=1;return;}
         if(b&NEXT){if(song.count){song_assign=1;song_status="BLACK BANK THEN WHITE KEY";}else song_status="ADD PATTERN TO SONG";}
@@ -1453,8 +1535,8 @@ static void song_buttons(unsigned b){
 }
 static void song_play(void){
     if(scene_mode){scene_stop();return;}if(song_run||sequence_busy()){song_stop();return;}
-    if(home_page==5)song_begin(1,0);
-    else if(home_page==6){unsigned row=song.key[song_bank][song_key];if(row)song_begin(2,row-1u);else{song_status="PRESS ASSIGNED WHITE KEY";dirty=1;}}
+    if(seq_page==5)song_begin(1,0);
+    else if(seq_page==6){unsigned row=song.key[song_bank][song_key];if(row)song_begin(2,row-1u);else{song_status="PRESS ASSIGNED WHITE KEY";dirty=1;}}
     else{song_status="USE ARRANGE OR LIVE PAGE";dirty=1;}
 }
 /* Scene assignments are disk references; two independently cached lane sets
@@ -1464,7 +1546,7 @@ static void scene_interrupt(void){
     if(scene_mode)for(unsigned p=0;p<2;p++)for(unsigned t=0;t<6;t++)mp_lane_clear(&sequence_bank,SQ_SCENE_FIRST+p,t);
     scene_mode=scene_want_mask=scene_ready_mask=scene_queued=scene_assign=0;
     memset(scene_resident,255,sizeof scene_resident);
-    scene_trigger_route=screen==HOME&&home_page==8;
+    scene_trigger_route=screen==SEQ&&seq_page==8;
 }
 static void scene_reset(void){
     scene_interrupt();sl_init(&scene);memset(scene_refs,0,sizeof scene_refs);memset(&scene_files,0,sizeof scene_files);
@@ -1641,14 +1723,14 @@ static void scene_file_action(unsigned b){
     song_routes();scene_status=rc?"SCENE FILE ACTION FAILED":"SCENE READY";buffering=0;if(!vol.write_failed)resume_performance(paused);else request_prepare();
 }
 static void scene_knobs(const int32_t k[7]){
-    if(home_page==8){
+    if(seq_page==8){
         if(k[0])scene_src_lane=clamped(scene_src_lane,k[0],5);
         if(k[1]){scene_track=clamped(scene_track,k[1],5);scene_bank_mode=0;}
         if(k[2]){scene_key=clamped(scene_key,k[2],15);if(scene_bank_mode)scene_combo=16*scene_preset_bank+scene_key;}
         if(k[3]){scene.quant=(uint8_t)clamped(scene.quant,k[3],4);scene_dirty=1;}
         if(k[4]){scene.channel=(uint8_t)clamped(scene.channel,k[4],15);scene_dirty=1;song_routes();}
         if(k[6]){if(k[6]>0)scene.once|=1u<<scene_track;else scene.once&=~(1u<<scene_track);scene_dirty=1;}
-    }else if(home_page==9){
+    }else if(seq_page==9){
         if(k[0])scene_combo=clamped(scene_combo,k[0],47);
         if(k[1])scene_combo_track=clamped(scene_combo_track,k[1],5);
         if(k[2]){
@@ -1665,8 +1747,8 @@ static void scene_knobs(const int32_t k[7]){
     }dirty=1;
 }
 static void scene_buttons(unsigned b){
-    if(home_page==10){scene_file_action(b);return;}
-    if(home_page==9){
+    if(seq_page==10){scene_file_action(b);return;}
+    if(seq_page==9){
         if(b&NEXT){uint32_t ie=fm1_icfg();fm1_irq_off();for(unsigned t=0;t<6;t++)scene.combo[scene_combo][t]=(sequence_transport.scene_active&(1u<<t))?SL_PLAY+sequence_transport.scene_key[t]:SL_STOP;fm1_icfg_set(ie);fm1_irq_on();scene_status="COMBINATION CAPTURED";}
         else{memset(scene.combo[scene_combo],SL_KEEP,6);scene_status="COMBINATION CLEARED";}
         scene_dirty=1;dirty=1;return;
@@ -1679,21 +1761,27 @@ static void scene_buttons(unsigned b){
 }
 static void scene_play(void){
     if(scene_mode){scene_stop();return;}
-    if(home_page==8)scene_launch_selected();
-    else if(home_page==9){scene_bank_mode=1;scene_preset_bank=scene_combo/16;scene_key=scene_combo%16;scene_launch_selected();}
+    if(seq_page==8)scene_launch_selected();
+    else if(seq_page==9){scene_bank_mode=1;scene_preset_bank=scene_combo/16;scene_key=scene_combo%16;scene_launch_selected();}
     else{scene_status="USE SCENE LIVE OR COMBOS";dirty=1;}
 }
 
+static void seq_knobs(const int32_t k[7]){
+    if(k[5]){
+        sequence_export_confirm=pattern_confirm=song_confirm=song_assign=scene_confirm=scene_assign=0;sequence_drag=sequence_delete_pending=0;
+        unsigned page=seq_page-2u;
+        if(ui_page_turn(&page,k[5],9)){seq_page=page+2u;song_routes();if(seq_page<=4)sequence_pick();if(seq_page==4&&!pattern_initialized)pattern_refresh();if(seq_page==6&&!song_indexed)song_prepare();if(seq_page==7&&!song_files_ready)song_file_refresh();if(seq_page==8&&!scene_indexed)scene_prepare();if(seq_page==10&&!scene_files_ready)scene_file_refresh();dirty=1;}
+        return;
+    }
+    if(seq_page>=8){scene_knobs(k);return;}
+    if(seq_page>=5){song_knobs(k);return;}
+    if(seq_page==4){pattern_knobs(k);return;}
+    sequence_knobs(k);
+}
 static void home_knobs(const int32_t k[7]){
     if(about){if(k[3]<0||k[5]){about=0;dirty=1;}return;}
-    if(calibration==1){
-        if(k[3]<0||k[5]){calibration=hold_armed=0;dirty=1;}return;
-    }
-    if(k[5]){sequence_export_confirm=pattern_confirm=song_confirm=song_assign=scene_confirm=scene_assign=0;if(ui_page_turn(&home_page,k[5],11)){song_routes();if(home_page>=2&&home_page<=4)sequence_pick();if(home_page==4&&!pattern_initialized)pattern_refresh();if(home_page==6&&!song_indexed)song_prepare();if(home_page==7&&!song_files_ready)song_file_refresh();if(home_page==8&&!scene_indexed)scene_prepare();if(home_page==10&&!scene_files_ready)scene_file_refresh();dirty=1;}return;}
-    if(home_page>=8){scene_knobs(k);return;}
-    if(home_page>=5){song_knobs(k);return;}
-    if(home_page==4){pattern_knobs(k);return;}
-    if(home_page>=2){sequence_knobs(k);return;}
+    if(calibration==1){if(k[3]<0||k[5]){calibration=hold_armed=0;dirty=1;}return;}
+    if(k[5]){if(ui_page_turn(&home_page,k[5],2))dirty=1;return;}
     if(!home_page){
         if(k[0]){hold_setting=clamped(hold_setting,k[0],3);dirty=1;}
         if(k[1]){knob_speed=k[1]>0;dirty=1;}
@@ -2027,7 +2115,7 @@ static int knob_service(void){
         }
         return 0;
     }
-    if(screen!=LFO&&screen!=SEL&&!(screen==HOME&&(home_page==2||home_page==6||home_page==8))&&!(screen==EDIT&&(edit_page==0||edit_page==2||edit_page==4))){unsigned any=0;for(unsigned i=0;i<6;i++)if(k[i])any=1;if(!any)return 0;}
+    if(screen!=LFO&&screen!=SEL&&!(screen==SEQ&&(seq_page==2||seq_page==6||seq_page==8))&&!(screen==EDIT&&(edit_page==0||edit_page==2||edit_page==4))){unsigned any=0;for(unsigned i=0;i<6;i++)if(k[i])any=1;if(!any)return 0;}
     uint32_t now=fm1_ticks();
     for(unsigned i=0;i<6;i++)if(k[i]){
         k[i]*=knob_direction[i];
@@ -2038,6 +2126,7 @@ static int knob_service(void){
         knob_last[i]=now;
     }
     if(screen==HOME){home_knobs(k);return 0;}
+    if(screen==SEQ){seq_knobs(k);return 0;}
     if(screen==GLO){glo_knobs(k);return 0;}
     if(screen==FX){effect_knobs(k);return 0;}
     if(screen==LFO){rec_knobs(k);return 0;}
@@ -2513,9 +2602,9 @@ static void play_action(void){
         if(!mounted){mount_usb();if(mounted&&enter_screen(screen))disconnect("DIRECTORY ERROR");return;}
         start_audio(1);return;
     }
-    if(screen==HOME&&home_page>=8){scene_play();return;}
-    if(screen==HOME&&home_page>=5){song_play();return;}
-    if(screen==HOME&&home_page>=2){
+    if(screen==SEQ&&seq_page>=8){scene_play();return;}
+    if(screen==SEQ&&seq_page>=5){song_play();return;}
+    if(screen==SEQ&&seq_page>=2){
         if(scene_mode){scene_stop();return;}
         if(song_run){song_stop();return;}
         sequence_export_confirm=0;
@@ -2555,14 +2644,14 @@ static void ui_timing_status(void){
 static void ui_status(void){
     char s[40]={0};unsigned n=0;
     if(screen==SAVE&&save_done)return;
-    ui_timing_status();
-    if(screen==HOME&&home_page>=8&&!calibration&&!about){textline(226,scene_status,scene_mode?GREEN:WHITE,1);return;}
-    if(screen==HOME&&home_page>=5&&!calibration&&!about){
+    if(screen!=SEQ||seq_page>=5)ui_timing_status();
+    if(screen==SEQ&&seq_page>=8&&!calibration&&!about){textline(226,scene_status,scene_mode?GREEN:WHITE,1);return;}
+    if(screen==SEQ&&seq_page>=5&&!calibration&&!about){
         if(song_run&&song_current<song.count){str_add(s,&n,song_run==1?"ARR ":"LIVE ");name_add(s,&n,song.row[song_current].name,8);if(song_pending<song.count){str_add(s,&n," > ");name_add(s,&n,song.row[song_pending].name,8);}str_add(s,&n," X:");count_add(s,&n,player.sequence_misses+sequence_transport.dropped+song_trigger_drops,999);}
         else str_add(s,&n,song_status);
         textline(226,s,song_run?GREEN:WHITE,1);return;
     }
-    if(screen==HOME&&home_page>=2&&!calibration&&!about){
+    if(screen==SEQ&&seq_page>=2&&!calibration&&!about){
         if(scene_mode){textline(226,"SCENE ACTIVE | PLAY TO STOP",GREEN,1);return;}
         if(sequence_transport.running){
             unsigned p=sequence_transport.pattern;if(pattern_cache[p].parent)name_add(s,&n,pattern_cache[p].file.name,(unsigned)strlen(pattern_cache[p].file.name)-4u);else{str_add(s,&n,"RAM");num_add(s,&n,p+1u);}str_add(s,&n," STEP ");num_add(s,&n,sequence_transport.step[active_slot]+1u);
@@ -2750,9 +2839,27 @@ static void ui_home(void){
         textline(115,"6 TRACKS / PCM16 MONO WAV",WHITE,1);
         textline(145,"SELECT: BACK",BLUE,1);return;
     }
-    if(home_page>=8){
+    textline(31,home_page?"HOME | AUDIO 2/2":"HOME | CONTROLS 1/2",BLUE,1);
+    if(!home_page){
+        static const char *const holds[]={"0.3 S","0.4 S","0.5 S","0.6 S"};
+        static const char *const leds[]={"OFF","DIM","HIGH"};
+        home_cell(0,"K1 HOLD TIME",holds[hold_setting]);
+        home_cell(1,"K2 KNOB SPEEDUP",knob_speed?"ON":"OFF");
+        home_cell(2,"K3 LED GLOW",leds[led_setting]);
+        home_cell(3,"K4 CALIBRATION",calibration?"HOLD PLAY":"OPEN");
+    }else{
+        static const char *const eq[]={"FLAT","LOWCUT","BASS+"};
+        static const char *const lim[]={"OFF","LITE","FULL"};
+        home_cell(0,"K1 AUDIO OUT",audio_mono?"MONO":"STEREO");
+        home_cell(1,"K2 SPEAKER EQ",eq[speaker_eq]);
+        home_cell(2,"K3 MIX GAIN",lim[mix_gain]);
+        home_cell(3,"K4 ABOUT","OPEN");
+    }
+}
+static void ui_sequence(void){
+    if(seq_page>=8){
         char s[40]={0};unsigned n=0;
-        if(home_page==8){
+        if(seq_page==8){
             textline(31,"SCENE 1/3 | LIVE",BLUE,1);
             num_add(s,&n,scene_src_lane+1);pattern_cell(0,"K1 SOURCE LANE",s);
             n=0;s[0]=0;num_add(s,&n,scene_track+1);pattern_cell(1,"K2 TRACK",s);
@@ -2763,7 +2870,7 @@ static void ui_home(void){
             n=0;s[0]=0;const mf_entry *e=pattern_selected(&pattern_files);str_add(s,&n,"SOURCE: ");str_add(s,&n,e?e->name:"SELECT PATTERN");textline(173,s,WHITE,1);
             n=0;s[0]=0;str_add(s,&n,"PRESETS: CH ");num_add(s,&n,scene.channel+1);str_add(s,&n," | ALGO: ONCE/LOOP");textline(185,s,BLUE,1);
             textline(201,"BLACK 1-6 TRACK | 7/8 STOP",BLUE,1);textline(213,scene_assign?"PRESS BLACK THEN WHITE":"9-11 COMBO | OCT+ ASSIGN",WHITE,1);
-        }else if(home_page==9){
+        }else if(seq_page==9){
             textline(31,"SCENE 2/3 | COMBINATIONS",BLUE,1);
             s[n++]=(char)('A'+scene_combo/16);num_add(s,&n,scene_combo%16+1);pattern_cell(0,"K1 COMBO",s);
             n=0;s[0]=0;num_add(s,&n,scene_combo_track+1);pattern_cell(1,"K2 TRACK",s);
@@ -2782,9 +2889,9 @@ static void ui_home(void){
             textline(201,"OCT+ ACTION / CONFIRM",BLUE,1);textline(213,"OCT- CANCEL",WHITE,1);
         }return;
     }
-    if(home_page>=5){
+    if(seq_page>=5){
         char s[40]={0};unsigned n=0;
-        if(home_page==5){
+        if(seq_page==5){
             textline(31,"SONG 1/3 | ARRANGE",BLUE,1);
             if(song.count){num_add(s,&n,song_row+1u);str_add(s,&n,"/");num_add(s,&n,song.count);}else str_add(s,&n,"EMPTY");
             pattern_cell(0,"K1 ROW",s);n=0;s[0]=0;if(song.count)num_add(s,&n,song.row[song_row].repeat);else str_add(s,&n,"--");pattern_cell(1,"K2 REPEATS",s);
@@ -2793,7 +2900,7 @@ static void ui_home(void){
             n=0;s[0]=0;str_add(s,&n,"ADD: ");const mf_entry *bank=pattern_selected(&pattern_banks),*e=pattern_selected(&pattern_files);
             if(bank&&e){name_add(s,&n,bank->name,8);str_add(s,&n," / ");name_add(s,&n,e->name,(unsigned)strlen(e->name)-4u);}else str_add(s,&n,"SELECT IN PATTERN BANKS");textline(155,s,WHITE,1);
             n=0;s[0]=0;str_add(s,&n,"PRESETS: MIDI BASE ");num_add(s,&n,song.base);textline(201,s,BLUE,1);textline(213,"PLAY: RUN/STOP | OCT+ APPLY",WHITE,1);
-        }else if(home_page==6){
+        }else if(seq_page==6){
             textline(31,"SONG 2/3 | LIVE",BLUE,1);
             pattern_cell(0,"K1 ASSIGN ROW",song.count?song.row[song_row].name:"NONE");
             num_add(s,&n,song_bank+1u);pattern_cell(1,"K2 BLACK BANK",s);
@@ -2813,65 +2920,57 @@ static void ui_home(void){
         }
         textline(173,song_status,WHITE,1);return;
     }
-    if(home_page==4){
-        const mf_entry *bank=pattern_selected(&pattern_banks),*e=pattern_selected(&pattern_files);
+    if(seq_page==4){
+        const mf_entry *bank=pattern_selected(&pattern_banks);
         char s[40]={0};unsigned n=0;
         textline(31,"SEQ 3/3 | PATTERN BANKS",BLUE,1);
-        char bank_label[9]={0};if(bank)for(unsigned i=0;i<8&&bank->name[i];i++)bank_label[i]=bank->name[i];
-        pattern_cell(0,"K1 BANK",bank?bank_label:"NONE");
-        memset(pattern_label,0,sizeof pattern_label);if(e)memcpy(pattern_label,e->name,strlen(e->name)-4u);
-        pattern_cell(1,"K2 PATTERN",e?pattern_label:"NONE");
-        pattern_cell(2,"K3 ACTION",pattern_ops[pattern_op]);
-        pattern_cell(3,"K4 NAME",pattern_confirm==1?pattern_name:"--");
-        str_add(s,&n,"PATTERNS: ");num_add(s,&n,pattern_files.total);
-        str_add(s,&n," | BANKS: ");num_add(s,&n,pattern_banks.total);textline(141,s,WHITE,1);
-        n=0;s[0]=0;str_add(s,&n,"WORKING: ");if(pattern_cache[sequence_pattern].parent)name_add(s,&n,pattern_cache[sequence_pattern].file.name,(unsigned)strlen(pattern_cache[sequence_pattern].file.name)-4u);else str_add(s,&n,"UNSAVED");
+        str_add(s,&n,"K1 BANK: ");str_add(s,&n,bank?bank->name:"NONE");str_add(s,&n," (");num_add(s,&n,pattern_files.total);str_add(s,&n,")");textline(43,s,WHITE,1);
+        n=0;s[0]=0;str_add(s,&n,"RAM ");num_add(s,&n,sequence_pattern+1u);str_add(s,&n," : ");if(pattern_cache[sequence_pattern].parent)name_add(s,&n,pattern_cache[sequence_pattern].file.name,8);else str_add(s,&n,"UNSAVED");
         if(pattern_dirty&(1u<<sequence_pattern))str_add(s,&n," *");
-        textline(156,s,GREEN,1);
-        textline(174,sequence_status,WHITE,1);
-        if(pattern_confirm==1){n=0;s[0]=0;str_add(s,&n,"PRESETS: CHAR ");num_add(s,&n,pattern_char+1);textline(201,s,BLUE,1);}
-        else textline(201,"PLAY: RUN/STOP | SELECT: PAGE",BLUE,1);
-        textline(213,"OCT+ ACTION | OCT- CANCEL",WHITE,1);return;
-    }
-    if(home_page>=2){
-        char s[40]={0};unsigned n=0;
-        str_add(s,&n,home_page==2?"SEQ 1/3 STEPS | T":"SEQ 2/3 LENGTH | T");num_add(s,&n,active_slot+1u);textline(31,s,BLUE,1);
-        n=0;s[0]=0;
-        if(pattern_cache[sequence_pattern].parent)name_add(s,&n,pattern_cache[sequence_pattern].file.name,(unsigned)strlen(pattern_cache[sequence_pattern].file.name)-4u);
-        else{str_add(s,&n,"RAM ");num_add(s,&n,sequence_pattern+1);}
-        if(pattern_dirty&(1u<<sequence_pattern))str_add(s,&n,"*");
-        home_cell(0,"K1 CACHED PAT",s);
-        n=0;s[0]=0;num_add(s,&n,home_page==2?sequence_step+1u:sequence_bank.length[sequence_pattern][active_slot]);home_cell(1,home_page==2?"K2 STEP":"K2 LENGTH",s);
-        if(home_page==2){
-            n=0;s[0]=0;num_add(s,&n,sequence_note);home_cell(2,"K3 MIDI NOTE",s);
-            n=0;s[0]=0;num_add(s,&n,sequence_velocity);home_cell(3,"K4 VELOCITY",s);
-            n=0;s[0]=0;str_add(s,&n,"ALGO GATE: ");num_add(s,&n,sequence_duration);
-            if(sq_get(&sequence_bank,sequence_pattern,active_slot,sequence_step,sequence_note))str_add(s,&n," | NOTE SET");
-            textline(201,s,BLUE,1);textline(213,"OCT+ ADD | OCT- DEL | PLAY",WHITE,1);
-        }else{
-            /* Compact 64-step overview for selected track. No full-page
-               transfers on length/track changes. */
-            n=0;s[0]=0;str_add(s,&n,sequence_record?"K3 REC: ON":"K3 REC: OFF");str_add(s,&n," | K4 BPM: ");num_add(s,&n,macros.bpm);textline(126,s,BLUE,1);
-            ui_seq_overview(&sequence_bank,sequence_pattern,active_slot,WHITE);
-            textline(201,"PRESETS: TRACK | SELECT: PAGE",BLUE,1);textline(213,"PLAY: RUN | OCT+: EXPORT MIDI",WHITE,1);
+        textline(55,s,GREEN,1);
+        unsigned first=pattern_files.selected&~3u;
+        for(unsigned r=0;r<4;r++){n=0;s[0]=0;unsigned i=first+r;
+            if(i<pattern_files.count){str_add(s,&n,i==pattern_files.selected?"> ":"  ");num_add(s,&n,pattern_files.first+i+1u);str_add(s,&n," ");str_add(s,&n,pattern_files.row[i].name);}
+            else if(!r)str_add(s,&n,"NO SAVED PATTERNS");
+            textline_bg(69+r*12u,s,i==pattern_files.selected?WHITE:BLUE,i==pattern_files.selected?BG:0,1);
         }
-        return;
+        textline(116,"K2 FILE | K3 ACTION | OCT+ APPLY",BLUE,1);
+        /* All operations visible together, instead of a hidden cycle. */
+        for(unsigned r=0;r<5;r++){
+            n=0;s[0]=0;unsigned l=2*r,rr=l+1u;
+            str_add(s,&n,pattern_op==l?">":" ");str_add(s,&n,pattern_ops[l]);while(n<20)s[n++]=' ';s[n]=0;
+            str_add(s,&n,pattern_op==rr?">":" ");str_add(s,&n,pattern_ops[rr]);textline(128+12u*r,s,pattern_op/2u==r?GREEN:WHITE,1);
+        }
+        n=0;s[0]=0;
+        if(pattern_confirm==1){str_add(s,&n,pattern_name);str_add(s,&n," | PRESETS CHAR ");num_add(s,&n,pattern_char+1u);str_add(s,&n," K4 EDIT");}
+        else str_add(s,&n,sequence_status);
+        textline(191,s,GREEN,1);textline(213,"OCT+ ACTION/CONFIRM | OCT- CANCEL",WHITE,1);return;
     }
-    textline(31,home_page?"HOME | AUDIO 2/11":"HOME | CONTROLS 1/11",BLUE,1);
-    if(!home_page){
-        static const char *const holds[]={"0.3 S","0.4 S","0.5 S","0.6 S"};
-        static const char *const leds[]={"OFF","DIM","HIGH"};
-        home_cell(0,"K1 HOLD TIME",holds[hold_setting]);
-        home_cell(1,"K2 KNOB SPEEDUP",knob_speed?"ON":"OFF");
-        home_cell(2,"K3 LED GLOW",leds[led_setting]);
-        home_cell(3,"K4 CALIBRATION",calibration?"HOLD PLAY":"OPEN");
-    }else{
-        static const char *const eq[]={"FLAT","LOWCUT","BASS+"};
-        static const char *const lim[]={"OFF","LITE","FULL"};
-        home_cell(0,"K1 AUDIO OUT",audio_mono?"MONO":"STEREO");
-        home_cell(1,"K2 SPEAKER EQ",eq[speaker_eq]);
-        home_cell(2,"K3 MIX GAIN",lim[mix_gain]);
-        home_cell(3,"K4 ABOUT","OPEN");
+    if(seq_page==2){
+        char s[40]={0};unsigned n=0;
+        str_add(s,&n,"T");num_add(s,&n,active_slot+1u);str_add(s,&n," ");
+        if(pattern_cache[sequence_pattern].parent)name_add(s,&n,pattern_cache[sequence_pattern].file.name,(unsigned)strlen(pattern_cache[sequence_pattern].file.name)-4u);
+        else{str_add(s,&n,"RAM ");num_add(s,&n,sequence_pattern+1u);}
+        if(pattern_dirty&(1u<<sequence_pattern))str_add(s,&n,"*");
+        str_add(s,&n," | ");num_add(s,&n,sequence_step/16u+1u);str_add(s,&n,"/");num_add(s,&n,(sequence_bank.length[sequence_pattern][active_slot]+15u)/16u);
+        if(sequence_record)str_add(s,&n," REC");else if(sequence_step_keys)str_add(s,&n," STEP KEYS");
+        textline(31,s,sequence_record?RED:BLUE,1);
+        unsigned playhead=sequence_transport.running&&!sequence_transport.scene&&sequence_transport.pattern==sequence_pattern?sequence_transport.step[active_slot]:UINT32_MAX;
+        ui_piano_roll(&sequence_bank,sequence_pattern,active_slot,sequence_step,sequence_note,playhead,sequence_record?&sequence_capture:0,sequence_transport.serial);
+        unsigned start=sequence_step;const sq_note *note=sq_cover(&sequence_bank,sequence_pattern,active_slot,sequence_step,sequence_note,&start);
+        char pitch[6];ui_roll_name(pitch,sequence_note);n=0;s[0]=0;str_add(s,&n,"STEP ");num_add(s,&n,sequence_step+1u);str_add(s,&n," NOTE ");str_add(s,&n,pitch);str_add(s,&n,note?" SET":" EMPTY");
+        textline(185,s,WHITE,1);n=0;s[0]=0;str_add(s,&n,"K3 VEL ");num_add(s,&n,note?note->velocity:sequence_velocity);str_add(s,&n," | K4 LEN ");num_add(s,&n,note?note->duration:sequence_duration);
+        textline(196,s,GREEN,1);textline(207,"K1 STEP K2 PITCH | PRESET PAGE",BLUE,1);textline(216,"ALGO TRACK | OCT+ ADD / OCT- DEL",WHITE,1);return;
+    }
+    if(seq_page==3){
+        char s[40]={0};unsigned n=0;
+        str_add(s,&n,"SEQ 2/3 SETUP | T");num_add(s,&n,active_slot+1u);textline(31,s,BLUE,1);
+        n=0;s[0]=0;if(pattern_cache[sequence_pattern].parent)name_add(s,&n,pattern_cache[sequence_pattern].file.name,(unsigned)strlen(pattern_cache[sequence_pattern].file.name)-4u);else{str_add(s,&n,"RAM ");num_add(s,&n,sequence_pattern+1u);}
+        if(pattern_dirty&(1u<<sequence_pattern))str_add(s,&n,"*");
+        pattern_cell(0,"K1 PATTERN",s);n=0;s[0]=0;num_add(s,&n,sequence_bank.length[sequence_pattern][active_slot]);pattern_cell(1,"K2 LENGTH",s);
+        pattern_cell(2,"K3 ENTRY",sequence_record?"REALTIME":sequence_step_keys?"STEP KEYS":"OFF");n=0;s[0]=0;num_add(s,&n,macros.bpm);pattern_cell(3,"K4 BPM",s);
+        ui_seq_overview(&sequence_bank,sequence_pattern,active_slot,WHITE);
+        textline(201,"PRESETS: TRACK | SELECT: PAGE",BLUE,1);textline(213,"PLAY: RUN | OCT+: EXPORT MIDI",WHITE,1);return;
     }
 }
 static void fx_value(unsigned cell,const char *label,unsigned value,const char *suffix){
@@ -3280,10 +3379,10 @@ static void edit_save_action(void){
 }
 static void ui_draw(void){
     static unsigned last_view=UINT32_MAX,last_save_op=UINT32_MAX;
-    unsigned view=ui_view_key(screen,screen==GLO?glo_page:screen==FX?fx_page:screen==REC?record_page:screen==ENV?env_page:screen==HOME?(calibration==2?11:about?12:home_page):0u);
+    unsigned view=ui_view_key(screen,screen==GLO?glo_page:screen==FX?fx_page:screen==REC?record_page:screen==ENV?env_page:screen==HOME?(calibration==2?11:about?12:home_page):screen==SEQ?seq_page-2u:0u);
     if(ui_begin_view(&last_view,view)){
         for(unsigned i=0;i<4;i++)eq_old[i]=127;
-        last_save_op=UINT32_MAX;record_meter_init=0;if(screen==EDIT)editor.plot_dirty=1;
+        last_save_op=UINT32_MAX;record_meter_init=0;ui_roll_reset();if(screen==EDIT)editor.plot_dirty=1;
         if(screen!=ENV)textline(5,"MASHINA STREAMER",BLUE,2);
     }
     /* K1 changes only the operation body, never the page/header/frame. */
@@ -3296,6 +3395,7 @@ static void ui_draw(void){
     else if(screen==SEL)ui_sel();
     else if(screen==ENV)ui_browser();
     else if(screen==HOME)ui_home();
+    else if(screen==SEQ)ui_sequence();
     else if(screen==GLO)ui_glo();
     else if(screen==FX)ui_fx();
     else if(screen==LFO)ui_rec();
@@ -3357,6 +3457,7 @@ void fm1_cstart(void){
         if(button_events){
             unsigned b=button_events;button_events=0;
             if(b&KEY_HOME){if(enter_screen(HOME))disconnect("DIRECTORY ERROR");}
+            else if(b&KEY_SEQ){if(enter_screen(SEQ))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_SEL){if(enter_screen(SEL))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_ENV){if(enter_screen(ENV))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_SAVE){if(screen==EDIT)edit_save_action();else if(enter_screen(SAVE))disconnect("DIRECTORY ERROR");}
@@ -3366,11 +3467,11 @@ void fm1_cstart(void){
             else if(b&KEY_REC){if(screen==REC)record_action();else if(enter_screen(REC))disconnect("USB ERROR");}
             else if(b&KEY_LFO){if(screen==LFO&&rec_wait){rec_wait=0;dirty=1;}else if(enter_screen(LFO))disconnect("DIRECTORY ERROR");}
             else if(screen==LFO&&(b&(PREV|NEXT)))rec_buttons(b);
-            else if(screen==HOME&&home_page==2&&(b&(PREV|NEXT)))sequence_edit(b);
-            else if(screen==HOME&&home_page==3&&(b&(PREV|NEXT)))sequence_export(b);
-            else if(screen==HOME&&home_page==4&&(b&(PREV|NEXT)))pattern_action(b);
-            else if(screen==HOME&&home_page>=8&&(b&(PREV|NEXT)))scene_buttons(b);
-            else if(screen==HOME&&home_page>=5&&(b&(PREV|NEXT)))song_buttons(b);
+            else if(screen==SEQ&&seq_page==2&&(b&(PREV|NEXT|KEY_DELETE_STEP)))sequence_edit(b);
+            else if(screen==SEQ&&seq_page==3&&(b&(PREV|NEXT)))sequence_export(b);
+            else if(screen==SEQ&&seq_page==4&&(b&(PREV|NEXT)))pattern_action(b);
+            else if(screen==SEQ&&seq_page>=8&&(b&(PREV|NEXT)))scene_buttons(b);
+            else if(screen==SEQ&&seq_page>=5&&(b&(PREV|NEXT)))song_buttons(b);
             else if(screen==EDIT&&(edit_page==0||edit_page==4)&&(b&NEXT)){
                 if(editor.valid&&mounted&&(stable&NEXT)){
                     if(preview)request_prepare();
@@ -3406,6 +3507,7 @@ void fm1_cstart(void){
         song_service();
         scene_service();
         pattern_service();
+        sequence_step_route=screen==SEQ&&seq_page==2&&sequence_step_keys&&!pattern_loading&&!song_run&&!scene_mode;
         cc_service();
         master_refresh(0);
         uint32_t now=fm1_ticks();perf_service(now);
@@ -3413,7 +3515,9 @@ void fm1_cstart(void){
             media_at=now;if(!us_media_present())disconnect("USB REMOVED");
         }
         static uint32_t seen_sequence_revision;
-        if(screen==HOME&&home_page>=2&&seen_sequence_revision!=sequence_revision){seen_sequence_revision=sequence_revision;dirty=1;}
+        static unsigned seen_playhead=UINT32_MAX;
+        if(screen==SEQ&&seq_page==2){unsigned head=sequence_transport.running&&!sequence_transport.scene&&sequence_transport.pattern==sequence_pattern?sequence_transport.step[active_slot]:UINT32_MAX;if(head!=seen_playhead){seen_playhead=head;dirty=1;}}
+        if(screen==SEQ&&seq_page>=2&&seen_sequence_revision!=sequence_revision){seen_sequence_revision=sequence_revision;dirty=1;}
         ui_refill_state=1;
         if(dirty&&(!playing||pv_headroom(&player))){dirty=0;ui_draw();}
         else if(playing&&pv_headroom(&player)&&now-screen_at>=250u*TICKS_MS){screen_at=now;ui_status();}

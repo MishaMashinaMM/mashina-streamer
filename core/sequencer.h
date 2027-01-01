@@ -44,6 +44,8 @@ void sq_init(sq_bank *);
 int sq_put(sq_bank *,unsigned pattern,unsigned track,unsigned step,unsigned note,unsigned velocity,unsigned duration);
 int sq_remove(sq_bank *,unsigned pattern,unsigned track,unsigned step,unsigned note);
 const sq_note *sq_get(const sq_bank *,unsigned pattern,unsigned track,unsigned step,unsigned note);
+/* Find the most recent onset at or before the selected cell, including held bodies. */
+const sq_note *sq_cover(const sq_bank *,unsigned pattern,unsigned track,unsigned step,unsigned note,unsigned *start);
 int sq_length(sq_bank *,unsigned pattern,unsigned track,unsigned length);
 /* All edits and transport operations belong to the audio owner, or
  * foreground with audio IRQ excluded. Clock edge is a sixteenth (0..127).

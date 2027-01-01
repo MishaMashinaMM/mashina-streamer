@@ -25,6 +25,7 @@ int main(void){
     assert(panel_led_rows(7,LED_BIT(LED_HOME))==2);
     assert(panel_led_rows(10,LED_BIT(LED_PLAY))==4);
     assert(panel_led_rows(2,LED_BIT(LED_ENV))==2);
+    assert(panel_led_rows(1,LED_BIT(LED_SEQ))==2);
     assert(panel_led_rows(9,LED_BIT(LED_EDIT))==4);
     assert(panel_led_rows(4,LED_BIT(LED_SEL))==2);
     assert(panel_led_rows(5,LED_BIT(LED_SAVE))==2);

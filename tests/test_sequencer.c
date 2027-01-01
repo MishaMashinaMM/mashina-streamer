@@ -112,6 +112,17 @@ int main(void){
     assert(sq_get(&bank,0,0,0,60)&&sq_get(&bank,3,0,0,60));
     assert(!sq_encode(&bank,wire)&&!sq_decode(&decoded,wire)&&decoded.count==SQ_POOL_EVENTS);
     assert(!sq_encode_mask(&bank,wire,1u<<3)&&!sq_decode(&decoded,wire)&&decoded.count==SQ_EVENTS&&decoded.used[3]==SQ_EVENTS&&!decoded.used[0]);
+    sq_init(&bank);sq_length(&bank,0,0,32);
+    assert(sq_put(&bank,0,0,14,60,90,5)==1);
+    assert(sq_put(&bank,0,0,14,64,100,3)==1);
+    assert(sq_put(&bank,0,0,16,60,80,2)==1);
+    unsigned onset=99;const sq_note *body=sq_cover(&bank,0,0,15,60,&onset);
+    assert(body&&onset==14&&body->duration==5);
+    body=sq_cover(&bank,0,0,17,60,&onset);assert(body&&onset==16&&body->velocity==80);
+    assert(sq_remove(&bank,0,0,onset,60)==1);
+    body=sq_cover(&bank,0,0,17,60,&onset);assert(body&&onset==14);
+    assert(sq_cover(&bank,0,0,15,64,&onset)&&onset==14);
+    assert(!sq_cover(&bank,0,0,19,60,&onset));
     midi_test();
     puts("sequencer: SMF1 tempo, channels, polyrhythm and clipped note-off PASS");
     puts("sequencer: shared pool, polyphonic steps, lengths, lookahead, bar switch, gate order, overflow and wire validation PASS");

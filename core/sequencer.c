@@ -34,6 +34,11 @@ const sq_note *sq_get(const sq_bank *b,unsigned p,unsigned t,unsigned s,unsigned
         if(a->note>n)break;
     }return 0;
 }
+const sq_note *sq_cover(const sq_bank *b,unsigned p,unsigned t,unsigned s,unsigned n,unsigned *start){
+    if(!valid(p,t,s,n)||s>=b->length[p][t])return 0;
+    for(unsigned j=s+1u;j;){unsigned at=--j;const sq_note *a=sq_get(b,p,t,at,n);if(a&&at+a->duration>s){if(start)*start=at;return a;}}
+    return 0;
+}
 int sq_length(sq_bank *b,unsigned p,unsigned t,unsigned length){
     if(p>=SQ_STORAGE_PATTERNS||t>=SQ_TRACKS||!length||length>SQ_STEPS)return -1;
     b->length[p][t]=(uint8_t)length;return 0;

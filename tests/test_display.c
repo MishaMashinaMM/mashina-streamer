@@ -369,6 +369,19 @@ int main(void){
     assert(transfers==1&&area==6u*8u&&min_y==156&&max_y==164);
     reset_counts();ui_seq_overview(&sequence,0,0,0xffff);assert(!transfers);
     puts("SEQ overview retained single-step patch PASS");
+    /* Piano-roll note bodies cross batches; cursor and playhead changes
+       patch cells only and unchanged frames transmit nothing. */
+    memset(&sequence,0,sizeof sequence);sequence.length[0][0]=32;
+    sequence.head[0][0][14]=1;sequence.event[0]=(sq_note){.note=60,.velocity=100,.duration=4,.next=2};
+    sequence.event[1]=(sq_note){.note=64,.velocity=80,.duration=2};
+    ui_roll_reset();reset_counts();ui_piano_roll(&sequence,0,0,14,60,UINT32_MAX,0,0);
+    assert((roll_old[11][14]&3u)==1u&&(roll_old[11][15]&3u)==2u&&(roll_old[7][14]&3u)==1u);
+    reset_counts();ui_piano_roll(&sequence,0,0,14,60,UINT32_MAX,0,0);assert(!transfers);
+    reset_counts();ui_piano_roll(&sequence,0,0,15,60,UINT32_MAX,0,0);assert(transfers==2&&area==2*ROLL_W*ROLL_H);
+    reset_counts();ui_piano_roll(&sequence,0,0,16,60,UINT32_MAX,0,0);assert((roll_old[11][0]&3u)==2u&&(roll_old[11][1]&3u)==2u);
+    reset_counts();ui_piano_roll(&sequence,0,0,16,60,16,0,0);assert(transfers==ROLL_ROWS);
+    reset_counts();ui_piano_roll(&sequence,0,0,16,60,16,0,0);assert(!transfers);
+    puts("piano roll: polyphony, long note across viewport, cursor/playhead local patches PASS");
     puts("display retained FX pages, bounded transfers, clamped SELECT and dirty-region checks PASS");
     return 0;
 }
