@@ -33,6 +33,9 @@ int main(void){
     int32_t pcm[VB_TX_HALF*2]={0};assert(vb_tx_push_half(&q,pcm)<0&&q.fault&&q.wr-q.rd==VB_TX_RING);
     for(unsigned j=0;j<VB_TX_RING;j++){check(7+j,j);assert(!vb_tx_consume(&q));}
     assert(!vb_tx_peek(&q)&&vb_tx_push_half(&q,pcm)<0);
+    /* A user STOP with a half in progress completes that packet only. */
+    vb_tx_init(&q,0);half(1234,0);assert(q.half==1&&!vb_tx_peek(&q));
+    half(1234,1);assert(!q.half);check(0,1234);assert(!vb_tx_consume(&q));
     vb_tx_init(&q,1);pcm[0]=8388608;pcm[1]=-8388609;pcm[2]=-1;pcm[3]=255;
     assert(!vb_tx_push_half(&q,pcm)&&vb_tx_push_half(&q,pcm)==1);
     const uint8_t *p=vb_tx_peek(&q)+VB_HEADER;

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="firmware-version" content="0.21.1">
-<title>MASHINA STREAMER v0.21.1 — User Manual</title>
+<meta name="firmware-version" content="0.22.0">
+<title>MASHINA STREAMER v0.22.0 — User Manual</title>
 <style>
 :root{color-scheme:light;--ink:#18252a;--muted:#52646b;--accent:#096750;--blue:#285c82;--paper:#fff;--line:#d7e1e3;--wash:#f2f7f6}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:1rem}body{margin:0;background:#eaf0ef;color:var(--ink);font:16px/1.63 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}a{color:var(--accent);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}a:focus-visible{outline:3px solid #2a9074;outline-offset:3px}.layout{max-width:1340px;margin:auto;display:grid;grid-template-columns:245px minmax(0,1fr);gap:30px;padding:25px}.toc{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto;padding:15px 17px 20px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}.toc strong{display:block;font-size:13px;letter-spacing:.08em;margin:4px 0 12px}.toc a{display:block;padding:5px 0;text-decoration:none;color:var(--ink);font-size:14px}.toc a:hover{color:var(--accent);text-decoration:underline}.toc .sub{padding-left:17px;color:var(--muted)}main{min-width:0;background:var(--paper);padding:clamp(20px,4vw,55px);border:1px solid var(--line);border-radius:12px}.hero{border-bottom:4px solid var(--accent);padding:0 0 25px;margin-bottom:28px}.eyebrow{font:700 12px/1.5 system-ui;letter-spacing:.13em;color:var(--accent);text-transform:uppercase}h1{font-size:clamp(30px,5vw,50px);letter-spacing:-.045em;line-height:1.05;margin:10px 0 8px}h2{font-size:28px;line-height:1.2;letter-spacing:-.025em;margin:43px 0 12px;border-bottom:1px solid var(--line);padding-bottom:10px}h3{font-size:20px;line-height:1.3;margin:26px 0 8px}h4{margin:17px 0 4px;font-size:16px}p{margin:8px 0 14px}.lead{font-size:19px;color:var(--muted);max-width:760px}.version{font-weight:750;color:var(--accent);font-size:16px}ul,ol{padding-left:24px}li{margin:5px 0}kbd,code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.91em;overflow-wrap:anywhere}kbd{background:#e8f2ef;color:#154b3c;padding:1px 5px;border:1px solid #c4d9d2;border-radius:4px;font-weight:700;white-space:nowrap}code{background:#f1f5f5;padding:1px 4px;border-radius:3px}pre{font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;background:#f2f6f6;padding:16px;border-radius:7px;border:1px solid var(--line);overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;margin:14px 0 20px;font-size:.94em}caption{text-align:left;font-weight:700;margin-bottom:5px}th,td{text-align:left;vertical-align:top;padding:9px 11px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{background:#e9f2ef;color:#184639}tbody tr:nth-child(even){background:#f7f9f9}.scroll{overflow-x:auto}.note,.warning{padding:13px 16px;margin:17px 0;border-left:4px solid var(--accent);background:var(--wash);border-radius:0 6px 6px 0}.warning{background:#fff6e7;border-color:#ae6413}.small{font-size:14px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:15px 0}.card{border:1px solid var(--line);border-radius:8px;padding:14px}.card strong{color:var(--accent)}.card p{margin:5px 0 0}.matrix{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:12px 0}.key{background:#203239;color:white;border-radius:5px;text-align:center;padding:8px 4px;font-size:13px;line-height:1.4}.key b{display:block;color:#b8e8d4;font-size:16px}.key.white{background:#eaf3ef;border:1px solid #c8d9d1;color:#172d27}.key.white b{color:var(--accent)}footer{margin-top:45px;border-top:1px solid var(--line);padding-top:16px;color:var(--muted);font-size:14px}
@@ -44,7 +44,7 @@
 <header class="hero" id="top">
 <div class="eyebrow">FM1 performance sampler · User manual</div>
 <h1>MASHINA<br>STREAMER</h1>
-<p class="version">Firmware v0.21.1</p>
+<p class="version">Firmware v0.22.0</p>
 <p class="lead">Six-track USB-streaming sampler, recorder and live MIDI sequencer. A complete guide to the controls, sounds, USB library, recordings, patterns, songs and scenes.</p>
 <p class="small">Standalone manual · Works offline · Use the contents links or your browser's Find command. The browser's Print option can create a PDF.</p>
 </header>
@@ -118,23 +118,23 @@
 <div class="warning"><strong>Protect your data.</strong> Stop sound before directory changes or writes. Never unplug during recording, export, file management, project saving, verification or the USB write test. Use only the safe-removal message after a successful save, or wait until the unit is idle. Back up the whole STREAMER tree; FAT32 is not journaled.</div>
 </section>
 <section id="home">
-<h2>4. HOME — 3 pages</h2>
-<p>HOME contains device settings in four readable rows, one per K knob. The status bar on every page shows the keyboard octave, actual audio processing duty cycle (CPU, green below 70%, yellow at 70–89%, red at 90% or more) and battery level (0–3 bars from the FM1 battery sensor; ? if unavailable). CPU is audio deadline utilization, not an estimate of all foreground USB/Wi-Fi work. During exclusive audio recording the last battery reading is retained to avoid ADC interference. Turn SELECT to switch between CONTROLS, AUDIO and METRONOME. Use the physical SEQ button to open the piano roll, pattern banks, songs and scenes.</p>
-<h3>HOME 1/3 — CONTROLS</h3>
+<h2>4. HOME — 4 pages</h2>
+<p>HOME contains device settings in four readable rows, one per K knob. The status bar on every page shows the keyboard octave, actual audio processing duty cycle (CPU, green below 70%, yellow at 70–89%, red at 90% or more) and battery level (0–3 bars from the FM1 battery sensor; ? if unavailable). CPU is audio deadline utilization, not an estimate of all foreground USB/Wi-Fi work. During exclusive audio recording the last battery reading is retained to avoid ADC interference. Turn SELECT to switch between CONTROLS, AUDIO, METRONOME and WIFI OUT. Use the physical SEQ button to open the piano roll, pattern banks, songs and scenes.</p>
+<h3>HOME 1/4 — CONTROLS</h3>
 <table><thead><tr><th>Knob</th><th>Function</th></tr></thead><tbody>
 <tr><td>K1 HOLD TIME</td><td>0.3, 0.4, 0.5 or 0.6 seconds for long-press actions.</td></tr>
 <tr><td>K2 KNOB SPEED</td><td>ON/OFF: accelerate continuous knob turns.</td></tr>
 <tr><td>K3 LED GLOW</td><td>OFF, DIM or HIGH for idle buttons and note keys. Active/pressed controls use bright indications.</td></tr>
 <tr><td>K4 CALIBRATE</td><td>Turn clockwise to open. Hold PLAY, then turn each indicated knob clockwise in turn. HOME cancels; K4 left or SELECT exits the initial prompt.</td></tr>
 </tbody></table>
-<h3>HOME 2/3 — AUDIO</h3>
+<h3>HOME 2/4 — AUDIO</h3>
 <table><thead><tr><th>Knob</th><th>Function</th></tr></thead><tbody>
 <tr><td>K1 AUDIO OUT</td><td>STEREO or MONO. Use MONO for a summed output when listening through a single channel.</td></tr>
 <tr><td>K2 SPEAKER EQ</td><td>FLAT, LOWCUT or BASS+; applies to the shared analog output.</td></tr>
 <tr><td>K3 MIX GAIN</td><td>OFF: no dynamic gain control; LITE/FULL: increasingly strong linked stereo peak control to manage combined track levels. This can affect perceived loudness.</td></tr>
 <tr><td>K4 ABOUT</td><td>Turn clockwise to view firmware version; SELECT or K4 left returns.</td></tr>
 </tbody></table>
-<h3>HOME 3/3 — METRONOME</h3>
+<h3>HOME 3/4 — METRONOME</h3>
 <table><thead><tr><th>Control</th><th>Function</th></tr></thead><tbody>
 <tr><td>K1 CLICK VOL</td><td>0–100%. Twice the v0.19 click amplitude at the same setting (50% matches the old 100%). Zero is silent, including during count-in. Clicks use the shared output and hardware MASTER, not a sampler voice or USB stream.</td></tr>
 <tr><td>K2 NUMERATOR</td><td>1–16 beats per bar.</td></tr>
@@ -144,7 +144,17 @@
 </tbody></table>
 <p>For example, 4/4 is 16 sixteenth steps per bar, 5/4 is 20, and 7/8 is 14. The first beat is accented. Release notes and stop the transport before changing meter. Pattern lanes keep their individual lengths (1–64 steps); beats and bar lines on the piano roll follow the meter, and bar-based quantization, loop sync, song repeats, scene launches and MIDI export use it. The time signature is saved with the project; older projects default to 4/4.</p>
 <p>With count-in enabled, choose OVERDUB or REPLACE on SEQ SETUP and press PLAY. REC ONLY starts the count immediately if the engine is silent; otherwise the count starts at the next shared downbeat. The status shows the countdown in bars and beats. MIDI is monitored but not written during count-in; recording starts on the downbeat after the selected number of complete bars. PLAY again cancels before recording or stops recording afterward. With count-in OFF, recording starts at the next downbeat without extra bars. At volume 0 the countdown is visual only.</p>
-<p>Other HOME device preferences, including click volume, click mode and count-in, are session-only. PLAY acts as PANIC on HOME.</p>
+<p>Other HOME device preferences, including click volume, click mode and count-in, are session-only. PLAY acts as PANIC on the first three HOME pages.</p>
+<h3>HOME 4/4 — WIFI OUT</h3>
+<p>Send the actual stereo final digital mix (44.1 kHz, 16-bit PCM) to a computer or compatible VBAN receiver over the direct local Wi-Fi network. FM1 still plays locally and reads samples from USB; the receiver writes the WAV. All tracks, FX, mixer, hardware MASTER level, manually played notes, sequenced patterns and metronome are included. There is no lower-rate output setting.</p>
+<ol>
+<li>Prepare the samples and saved patterns, song or scene before starting. Stop sound and transport; ensure the USB stick is mounted and MIDI ready. Select HOME WIFI OUT with SELECT and press PLAY to enable the hotspot.</li>
+<li>Join the displayed Wi-Fi network using its password. Keep the computer/phone connected even without internet. Turn K1 to choose an authenticated receiver's IP if more than one device is connected.</li>
+<li>Arm your receiver on UDP port 6980 with stream name <code>STREAMER-OUT</code> (44.1 kHz stereo PCM16), before starting FM1 transmission. For a computer, the repository includes a dependency-free Python program: <code>python tools/vban_record.py performance.wav</code>. Choose a new output filename; allow local UDP through the computer firewall if needed.</li>
+<li>Press PLAY again on WIFI OUT to start sending audio. Use HOME, FX, LFO, GLO routing/mixer/EQ and SEQ pattern/song/scene playback as normal. Use REC anywhere or PLAY on WIFI OUT to finish. The hotspot closes after the last complete packet; on the computer press Ctrl+C to finalize the WAV, or the receiver will finalize it after the stream disconnects.</li>
+</ol>
+<p>TX counts completed radio DMA submissions (not confirmed packet delivery), QUEUE shows pending full packets. If receiver, radio, USB audio timing or queue errors occur, OUT stops without deliberately interrupting local playback. The computer recorder detects missing sequences, repairs small reordering and preserves only the exact contiguous prefix, without inserting silence. Network delivery and recording quality must be verified in actual use.</p>
+<div class="warning">WIFI OUT and microphone/Wi-Fi input REC, MPR TAKE, sample/project/library edits, file operations and pattern writing are mutually exclusive. Stop OUT before using those facilities. The initial 44.1 kHz hardware implementation needs physical validation with real FM1 sample playback; keep another recording method available until tested.</div>
 </section>
 <section id="sel">
 <h2>5. SEL — USB file browser</h2>
@@ -535,7 +545,8 @@
 <tr><td>SAVE PATTERNS FIRST / CACHE FULL / CLIP LOAD FAILED</td><td>Persist unsaved working patterns and leave enough shared event memory. Simplify dense patterns/combinations; retry with fewer simultaneous active lanes. Ensure the selected source file exists and is valid.</td></tr>
 <tr><td>CHAIN STOPPED / PATTERN NOT READY</td><td>The next pattern was not ready for its boundary. Use a faster compatible USB stick, less dense patterns or a slower BPM; restart arrangement.</td></tr>
 <tr><td>Audible dropouts, increasing U/D, misses</td><td>Reduce simultaneous voices, use 22.05 or 11.025 kHz PCM16 mono samples, simplify FX/overlaps, test USB throughput and check fragmentation. Report the exact counters and workload.</td></tr>
-<tr><td>No Wi-Fi audio</td><td>REC 3/4 WIFI; join the displayed hotspot, stay connected without internet, confirm VBAN sender IP/port/name/PCM16 and start sender after FM1 REC. Check source audio and gain/threshold. Rejoin after leaving REC.</td></tr>
+<tr><td>No Wi-Fi OUT audio</td><td>HOME 4/4 WIFI OUT: enable hotspot, join, select a connected receiver, arm UDP 6980 STREAMER-OUT, then PLAY. Stop OUT if status reports a deadline or queue issue.</td></tr>
+<tr><td>No Wi-Fi input audio</td><td>REC 3/4 WIFI; join the displayed hotspot, stay connected without internet, confirm VBAN sender IP/port/name/PCM16 and start sender after FM1 REC. Check source audio and gain/threshold. Rejoin after leaving REC.</td></tr>
 <tr><td>USB audio input missing</td><td>Connect a compatible full-speed UAC1 device and FAT32 stick through a powered hub before mounting. Some hubs/interfaces are incompatible; try another.</td></tr>
 <tr><td>INTERRUPTED – WAV SAVED</td><td>Audition the shorter verified contiguous take. Reduce capture strain or try different storage/hub; report the retained reason and latency. No missing audio has been fabricated.</td></tr>
 <tr><td>USB DIRTY / CHECK STICK</td><td>Stop writes. Disconnect when safe, back up the stick and check/repair FAT32 on a computer. Do not repeatedly retry failed writes.</td></tr>
@@ -557,6 +568,6 @@
 <tr><td>.FWSC</td><td>Audited firmware package for MASHINA LOADER; not a project, song or sample. Keep a recovery package and verified backup.</td></tr>
 </tbody></table>
 </section>
-<footer><strong>MASHINA STREAMER v0.21.1</strong> · FM1 user manual<br>Matches the v0.21.1 firmware controls. Development guide; physical testing of MPR capture and MAP controls remains necessary. <a href="#top">Back to top</a></footer>
+<footer><strong>MASHINA STREAMER v0.22.0</strong> · FM1 user manual<br>Matches the v0.22.0 firmware controls. Development guide; physical testing of Wi-Fi OUT, MPR capture and MAP controls remains necessary. <a href="#top">Back to top</a></footer>
 </main></div>
 </body></html>

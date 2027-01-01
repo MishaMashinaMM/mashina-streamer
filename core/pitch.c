@@ -499,6 +499,20 @@ int pv_headroom(const pv_player *p){
         if(!all_read(a,s)&&available(a,s)<PV_PAGE/2u)return 0;
     }return 1;
 }
+int pv_headroom_frames(const pv_player *p,unsigned frames){
+    for(unsigned i=0;i<p->capacity;i++){
+        const pv_voice *a=&p->voice[i];if(!a->active)continue;
+        const pv_sample *s=sample_of(p,a);
+        if(all_read(a,s))continue;
+        /* Ceiling of Q16 source consumption plus interpolation lookahead.
+           Keep at least the existing byte-based margin as well. */
+        uint64_t needed=(((uint64_t)a->step*frames+65535u)>>16)+2u;
+        if(needed*2u>UINT32_MAX)return 0;
+        unsigned bytes=(unsigned)needed*2u;if(bytes<PV_PAGE/2u)bytes=PV_PAGE/2u;
+        if(available(a,s)<bytes)return 0;
+    }
+    return 1;
+}
 /* Loop positions remain in source coordinates. The logical ring already
    includes blended overlap frames, so its reader never seeks or requests USB.
    Snapshot the FAT cursor at the loop start on the first pass, including

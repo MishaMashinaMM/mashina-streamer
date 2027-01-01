@@ -28,10 +28,10 @@ def parse(data):
 
 class Recorder:
     """Preserve exact contiguous PCM; never substitute missing audio."""
-    def __init__(self, wav):
+    def __init__(self, wav, initial_sequence=None):
         self.wav = wav
         wav.setparams((2, 2, RATE, 0, "NONE", "not compressed"))
-        self.expected = None
+        self.expected = initial_sequence
         self.pending = {}
         self.gap_since = None
         self.last = None
@@ -100,7 +100,7 @@ def main():
                 if rec is None:
                     f = output.open("xb")
                     wav = wave.open(f, "wb")
-                    rec = Recorder(wav)
+                    rec = Recorder(wav, initial_sequence=0)
                     print("Recording", flush=True)
                 rec.push(packet, time.monotonic())
     except KeyboardInterrupt:

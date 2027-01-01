@@ -31,3 +31,13 @@ with wave.open(buf, "rb") as r:
     assert (r.getframerate(), r.getnchannels(), r.getsampwidth(), r.getnframes()) == (44100, 2, 2, 768)
     assert r.readframes(768) == bytes([34]) * PCM_BYTES + bytes([45]) * PCM_BYTES + bytes([56]) * PCM_BYTES
 print("44.1 kHz stereo WAV, sequence wrap/reorder/duplicates, gap stops and exact prefix PASS")
+
+# The actual firmware starts each OUT session at sequence zero.
+buf2 = io.BytesIO()
+with wave.open(buf2, "wb") as w:
+    r = Recorder(w, initial_sequence=0)
+    r.push(parse(packet(1, 1)), 0)
+    assert r.frames == 0
+    r.push(parse(packet(0, 0)), 0.001)
+    assert r.frames == 512
+print("Armed receiver detects missing initial packet and handles initial reorder PASS")

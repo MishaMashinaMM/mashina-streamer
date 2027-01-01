@@ -28,6 +28,7 @@ static void ui_stream_yield(void);
 #include "scene.h"
 #include "performance.h"
 #include "live_take.h"
+#include "vban_tx.h"
 #include "keys.h"
 #include "encoder.h"
 #include "fm1_adc.h"
@@ -179,6 +180,17 @@ static void ui_take(void);
 static unsigned take_active(void){return take_recording||take_playing||take_finalize;}
 static unsigned take_arranging(void){return take_recording;}
 static unsigned take_page(void);
+/* OUT and arrangement/CHOP/undo use the same idle workspace, exclusively. */
+enum {WO_OFF,WO_AP,WO_RUN,WO_DRAIN,WO_ABORT};
+static unsigned wifi_out_mode;
+static volatile unsigned wifi_out_capture,wifi_out_irq_fault;
+static unsigned wifi_out_active(void){return wifi_out_mode!=WO_OFF;}
+static const char *wifi_out_status="PLAY: ENABLE WIFI";
+static void wifi_out_service(void);
+static void wifi_out_stop(const char *);
+static int wifi_out_control(const uint8_t *,unsigned,unsigned);
+static void wifi_out_irq(const int32_t *,unsigned);
+static void wifi_out_hard_stop(const char *);
 static sqe_work *sequence_tools;
 static unsigned step_history_session,tool_scope,tool_action,tool_last;
 static uint32_t step_history_revision,record_history_revision;
@@ -189,6 +201,7 @@ enum {TOOL_UNDO,TOOL_REDO,TOOL_COPY,TOOL_PASTE,TOOL_DUPLICATE,TOOL_TRANSPOSE,TOO
 static const char *const tool_actions[]={"UNDO","REDO","COPY","PASTE","DUPLICATE","TRANSPOSE","VELOCITY","RAND VEL","DELETE","MUTE","SOLO","ALL ON","QUANT","SWING"};
 static const char *const tool_scopes[]={"NOTE","STEP","RANGE","TRACK"};
 static sqe_work *tools_lease(void){
+    if(wifi_out_active())return 0;
     if(take_work){if(take_dirty||take_active())return 0;take_release();}
     if(!sequence_tools&&((uintptr_t)_chop_end-(uintptr_t)_chop_start)>=sizeof(sqe_work)){
         sequence_tools=(sqe_work *)(void *)_chop_start;sqe_init(sequence_tools);
@@ -325,6 +338,7 @@ static void master_refresh(unsigned immediate){
     gain=stream_master_sample(&master,fm1_adc_read(FM1_ADC_MASTER),immediate);
 }
 static void close_gate(void){
+    if(wifi_out_capture){wifi_out_capture=0;wifi_out_irq_fault=1;}
     take_cancel("TAKE INTERRUPTED");
     render_gate=0;sequence_step_route=0;keyboard_epoch++;lazy_armed=0;pattern_loading=0;song_interrupt();
     if(sequence_transport.running||sequence_transport.armed)sequence_status="SEQUENCE STOPPED";
@@ -333,6 +347,7 @@ static void close_gate(void){
     pv_stop(&player);scene_interrupt();
 }
 #include "wifi_record.h"
+
 /* LCD transfers are synchronous and share the foreground with USB refill.
    One regular refill opportunity per completed stripe; never in an IRQ or
    in probe/progress UI nested inside another USB operation. */
@@ -341,7 +356,7 @@ static void ui_stream_yield(void){
     if(ui_refill_state!=1u||!playing||buffering||pending_stop||!render_gate)return;
     ui_refill_state=0; /* Suppress nested status/probe yields during the USB transaction. */
     if(pv_service(&player)<0){ui_refill_state=2;close_gate();}
-    else{take_drain_live();ui_refill_state=1;}
+    else{take_drain_live();wifi_out_service();ui_refill_state=1;}
 }
 /* Editing a source or sharing the arena with project IO/preview invalidates
    the prepared performance. Coalesce rotary edits, resume automatically. */
@@ -485,6 +500,7 @@ void fm1_alnk0_irq(void){
     if(replace_pending&&sequence_transport.launch_serial!=launch_before&&sequence_transport.replace_count){pattern_dirty|=1u<<sequence_transport.pattern;sequence_revision++;}
     unsigned late=fm1_audio_free_half()!=half;if(late)audio_late++;
     take_capture_irq(launch_before);
+    wifi_out_irq(abuf+half*HALF_WORDS,late||gated!=1u);
     if(!late&&fm1_audio_free_half()!=half)audio_late++;
     uint32_t elapsed=fm1_ticks()-t;audio_busy_ticks+=elapsed;
     if(elapsed>audio_max_ticks)audio_max_ticks=elapsed;
@@ -549,6 +565,7 @@ static int usb_cancel_requested(void){
 }
 static void probe_status(const char *s){textline(226,s,WHITE,1);}
 #include "usb.h"
+#include "wifi_out.h"
 static uint32_t ticks_cb(void *ctx){(void)ctx;return fm1_ticks();}
 static int read_sector(void *ctx,uint32_t lba,uint8_t *dst){
     (void)ctx;
@@ -570,7 +587,7 @@ static void reset_tracks(void){
 }
 static void disconnect(const char *why){
     env_assign_feedback=0;env_map_name[0]=0;
-    wifi_stop();wifi_identity_ready=0;
+    wifi_out_hard_stop("USB DISCONNECTED");wifi_stop();wifi_identity_ready=0;
     close_gate();playing=buffering=pending_stop=mounted=preview=auto_pending=prepared_mask=0;player.mask=0;
     perf_ready=perf_live=perf_write_ready=perf_write_confirm=0;perf_write_status="READY";perf_live_stats=(up_stats){0};perf_live_result=(up_result){0};
     record_last=(mf_entry){0};record_last_folder=0;
@@ -896,7 +913,7 @@ static void record_wifi_ready(void){
    active voices and queued note events under the audio IRQ mask, then
    exclude the producer before any library read or write. */
 static int sel_quiet(void){
-    return !take_active()&&!sequence_transport.running&&!sequence_transport.armed&&sel_usb_idle(buffering,record_active,preview,pv_active(&player),midi_wr!=midi_rd||pv_pending(&player),abuf,2u*HALF_WORDS);
+    return !wifi_out_active()&&!take_active()&&!sequence_transport.running&&!sequence_transport.armed&&sel_usb_idle(buffering,record_active,preview,pv_active(&player),midi_wr!=midi_rd||pv_pending(&player),abuf,2u*HALF_WORDS);
 }
 static int sel_lock(unsigned *paused){
     uint32_t ie=fm1_icfg();fm1_irq_off();
@@ -915,6 +932,11 @@ static int sel_refresh(void){
     sel_refresh_pending=0;sel_status=0;sel_warning=0;dirty=1;return rc;
 }
 static int enter_screen(unsigned s){
+    if(wifi_out_active()&&s!=HOME&&s!=FX&&s!=GLO&&s!=LFO&&s!=SEQ){
+        wifi_out_status="REC: STOP WIFI OUT FIRST";dirty=1;return 0;
+    }
+    if(wifi_out_active()&&s==SEQ&&(take_page()||seq_page==SEQ_TOOLS_PAGE||seq_page==4||seq_page==7||seq_page==10))seq_page=2;
+    if(wifi_out_active()&&s==GLO&&glo_page>2)glo_page=1;
     if(take_active()&&s!=SEQ){take_status="STOP TAKE FIRST";dirty=1;return 0;}
     if(s==EDIT&&take_work){if(take_dirty){status="SAVE / CLOSE TAKE FIRST";dirty=1;return 0;}take_release();}
     if(s==EDIT&&screen==EDIT)return 0;
@@ -1043,6 +1065,9 @@ static unsigned sequence_insert(void){
     sequence_drag=1;sequence_drag_start=start;sequence_status="NOTE SET | HOLD OCT+ K1: EXTEND";return changed;
 }
 static void sequence_knobs(const int32_t k[7]){
+    if(wifi_out_active()&&((seq_page==2&&(k[2]||k[3]||(k[0]&&(stable&NEXT))))||(seq_page==3&&(k[1]||k[2])))){
+        sequence_status="STOP WIFI OUT TO EDIT";dirty=1;return;
+    }
     if(scene_mode){sequence_status="STOP SCENE FIRST";dirty=1;return;}
     sequence_export_confirm=0;
     if(song_run){sequence_status="STOP SONG FIRST";dirty=1;return;}
@@ -1126,6 +1151,7 @@ static void sequence_knobs(const int32_t k[7]){
     dirty=1;
 }
 static void sequence_edit(unsigned b){
+    if(wifi_out_active()){sequence_status="STOP WIFI OUT TO EDIT";dirty=1;return;}
     if(scene_mode){sequence_status="STOP SCENE FIRST";dirty=1;return;}
     if(pattern_loading||song_run)return;
     unsigned history=!sequence_busy()&&tools_begin(),changed=0;
@@ -1981,6 +2007,12 @@ static void seq_knobs(const int32_t k[7]){
         unsigned page=0;while(page+1u<sizeof seq_pages&&seq_pages[page]!=seq_page)page++;
         if(ui_page_turn(&page,k[5],sizeof seq_pages)){
             if(take_playing)return;
+            if(wifi_out_active()){
+                int direction=k[5]>0?1:-1;
+                while(seq_pages[page]==SEQ_TOOLS_PAGE||seq_pages[page]==4||seq_pages[page]==7||seq_pages[page]==10||seq_pages[page]==TAKE_ARR_PAGE||seq_pages[page]==TAKE_FILE_PAGE){
+                    int next=(int)page+direction;if(next<0||next>=(int)sizeof seq_pages)return;page=(unsigned)next;
+                }
+            }
             if(take_arranging()){
                 if(take_page())seq_page=take_source==PR_SONG?6u:8u;
                 else if(take_source==PR_SCENE&&seq_page==8&&k[5]>0)seq_page=9;
@@ -2002,12 +2034,13 @@ static void seq_knobs(const int32_t k[7]){
 static void home_knobs(const int32_t k[7]){
     if(about){if(k[3]<0||k[5]){about=0;dirty=1;}return;}
     if(calibration==1){if(k[3]<0||k[5]){calibration=hold_armed=0;dirty=1;}return;}
-    if(k[5]){if(ui_page_turn(&home_page,k[5],3)){meter_rejected=0;dirty=1;}return;}
+    if(k[5]){if(ui_page_turn(&home_page,k[5],4)){meter_rejected=0;dirty=1;}return;}
+    if(home_page==3){if(k[0]&&wifi_out_mode<=WO_AP)wifi_out_select(k[0]);return;}
     if(!home_page){
         if(k[0]){hold_setting=clamped(hold_setting,k[0],3);dirty=1;}
         if(k[1]){knob_speed=k[1]>0;dirty=1;}
         if(k[2]){led_setting=clamped(led_setting,k[2],2);led_dim_us=led_setting*3u;dirty=1;}
-        if(k[3]>0){calibration=1;dirty=1;}
+        if(k[3]>0&&!wifi_out_active()){calibration=1;dirty=1;}
     }else if(home_page==1){
         if(k[0]){audio_mono=k[0]>0;dirty=1;}
         if(k[1]){speaker_eq=clamped(speaker_eq,k[1],2);dirty=1;}
@@ -2020,7 +2053,7 @@ static void home_knobs(const int32_t k[7]){
             unsigned unit=macros.meter_unit,idx=unit==2u?0u:unit==4u?1u:unit==8u?2u:3u;
             unit=2u<<clamped(idx,k[2],3u);
             uint32_t ie=fm1_icfg();fm1_irq_off();
-            if(take_active()||sequence_busy()||song_run||scene_mode||pattern_loading||preview||buffering||!pv_set_meter(&player,beats,unit))meter_rejected=1;
+            if(wifi_out_active()||take_active()||sequence_busy()||song_run||scene_mode||pattern_loading||preview||buffering||!pv_set_meter(&player,beats,unit))meter_rejected=1;
             else{macros.meter_beats=(uint8_t)beats;macros.meter_unit=(uint8_t)unit;meter_rejected=0;}
             fm1_icfg_set(ie);fm1_irq_on();dirty=1;
         }
@@ -2086,6 +2119,7 @@ static void rec_buttons(unsigned b){
     dirty=1;
 }
 static void glo_knobs(const int32_t k[6]){
+    if(wifi_out_active()&&k[5]){glo_page=clamped(glo_page,k[5],2);dirty=1;return;}
     if(take_recording){if(glo_page<1||glo_page>2)glo_page=1;if(k[5]){glo_page=k[5]>0?2:1;dirty=1;return;}}
     if(k[5]){if(ui_page_turn(&glo_page,k[5],5)){perf_write_confirm=0;dirty=1;}return;}
     if(glo_page==4){if(k[3]&&rec_wait!=2){perf_write_confirm=k[3]>0;dirty=1;}return;}
@@ -2814,6 +2848,7 @@ static void start_audio(unsigned audition){
     playing=1;pending_stop=0;if(screen!=SAVE)status=audition?"PREVIEW PLAYING":"MIDI READY";dirty=1;
 }
 static void play_action(void){
+    if(screen==HOME&&home_page==3){wifi_out_action();return;}
     if(take_active()){take_play_action();return;}
     if(screen==REC){
         if(preview){request_prepare();return;}
@@ -2938,6 +2973,9 @@ static void ui_header(unsigned force){
 static void ui_status(void){
     char s[40]={0};unsigned n=0;
     if(screen==SAVE&&save_done)return;
+    if(screen==HOME&&home_page==3){textline(226,wifi_out_status,wifi_out_mode==WO_RUN?GREEN:WHITE,1);return;}
+    if(wifi_out_notice){if(fm1_ticks()-wifi_out_notice_at<3000u*TICKS_MS){textline(226,wifi_out_status,WHITE,1);return;}wifi_out_notice=0;}
+    if(wifi_out_active()&&screen!=SEQ){textline(226,wifi_out_mode==WO_RUN?"WIFI OUT | REC: STOP":wifi_out_status,GREEN,1);return;}
     if(screen==ENV&&!env_page&&env_assign_feedback){textline(226,env_assign_feedback,env_assign_feedback[0]=='A'?GREEN:RED,1);return;}
     if(screen==SEQ&&take_page()){textline(226,take_status,take_active()?GREEN:WHITE,1);return;}
     if(take_recording){textline(226,"LIVE MPR | PLAY/REC: FINISH",GREEN,1);return;}
@@ -3140,6 +3178,25 @@ static void home_row(unsigned k,const char *label,const char *value){
     /* The widest labels and values do not overlap: use compact names. */
     text_region(160,y+8,72,value,GREEN,0,2,0);
 }
+static void ui_wifi_out(void){
+    char line[40]={0};unsigned n=0;
+    text_region(0,25,240,"WIFI OUT 4/4",BLUE,0,2,1);
+    textline(47,"44.1 KHZ / STEREO PCM16",WHITE,1);
+    textline(63,"WIFI NETWORK",BLUE,1);
+    text_region(0,76,240,wifi_out_active()?wifi_ssid:"---",GREEN,0,2,1);
+    textline(98,"PASSWORD",BLUE,1);
+    text_region(0,111,240,wifi_out_active()?wifi_pass:"---",GREEN,0,2,1);
+    str_add(line,&n,"K1 RECEIVER: ");
+    if(wifi_out_active()&&wifi_out_peer_slot(wifi_out_peer)>=0){str_add(line,&n,"192.168.4.");num_add(line,&n,wifi_out_peer+2u);}
+    else str_add(line,&n,"NONE");
+    textline(139,line,WHITE,1);textline(153,"UDP 6980 | STREAMER-OUT",BLUE,1);
+    n=0;line[0]=0;
+    str_add(line,&n,"TX: ");num_add(line,&n,wifi_out_work?wifi_out_work->sent:0);
+    str_add(line,&n," | QUEUE: ");num_add(line,&n,wifi_out_work?wifi_out_work->audio.wr-wifi_out_work->audio.rd:0);
+    textline(169,line,WHITE,1);
+    textline(194,wifi_out_mode==WO_OFF?"PLAY: ENABLE WIFI":wifi_out_mode==WO_AP?"PLAY: START AUDIO":wifi_out_mode==WO_RUN?"PLAY: STOP AUDIO":"FINISHING...",GREEN,1);
+    textline(214,"REC: STOP | SELECT: PAGE",BLUE,1);
+}
 static void ui_home(void){
     if(calibration==2){
         static const char *const names[]={"K1","K2","K3","K4","PRESETS","SELECT"};
@@ -3154,7 +3211,8 @@ static void ui_home(void){
         textline(115,"6 TRACKS / PCM16 MONO WAV",WHITE,1);
         textline(145,"SELECT: BACK",BLUE,1);return;
     }
-    text_region(0,25,240,home_page==2?"METRONOME 3/3":home_page?"AUDIO 2/3":"CONTROLS 1/3",BLUE,0,2,1);
+    if(home_page==3){ui_wifi_out();return;}
+    text_region(0,25,240,home_page==2?"METRONOME 3/4":home_page?"AUDIO 2/4":"CONTROLS 1/4",BLUE,0,2,1);
     if(!home_page){
         static const char *const holds[]={"0.3 S","0.4 S","0.5 S","0.6 S"};
         static const char *const leds[]={"OFF","DIM","HIGH"};
@@ -3823,7 +3881,7 @@ void fm1_cstart(void){
             else if(b&KEY_GLO){if(enter_screen(GLO))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_FX){if(enter_screen(FX))disconnect("DIRECTORY ERROR");}
             else if(b&KEY_EDIT){if(screen==EDIT&&(edit_page==0||edit_page==4)){if(edit_snap_action())disconnect("SNAP READ ERROR");}else if(screen==EDIT&&edit_page==2){if(chop_generate())disconnect("SLICE READ ERROR");}else if(enter_screen(EDIT))disconnect("WAVEFORM READ ERROR");}
-            else if(b&KEY_REC){if(take_active())take_finish("TAKE STOPPED");else if(screen==REC)record_action();else if(enter_screen(REC))disconnect("USB ERROR");}
+            else if(b&KEY_REC){if(wifi_out_active())wifi_out_stop("WIFI OUT STOPPED");else if(take_active())take_finish("TAKE STOPPED");else if(screen==REC)record_action();else if(enter_screen(REC))disconnect("USB ERROR");}
             else if(b&KEY_LFO){if(screen==LFO&&rec_wait){rec_wait=0;dirty=1;}else if(enter_screen(LFO))disconnect("DIRECTORY ERROR");}
             else if(screen==LFO&&(b&(PREV|NEXT)))rec_buttons(b);
             else if(screen==SEQ&&seq_page==2&&(b&(PREV|NEXT|KEY_DELETE_STEP))&&!take_active())sequence_edit(b);
@@ -3868,14 +3926,15 @@ void fm1_cstart(void){
         scene_service();
         pattern_service();
         take_service();
-        unsigned step_route=screen==SEQ&&seq_page==2&&sequence_step_keys&&!pattern_loading&&!song_run&&!scene_mode&&!sequence_busy()&&!take_active();
+        wifi_out_service();
+        unsigned step_route=screen==SEQ&&seq_page==2&&sequence_step_keys&&!pattern_loading&&!song_run&&!scene_mode&&!sequence_busy()&&!take_active()&&!wifi_out_active();
         if(step_route&&!step_history_session){if(tools_begin()){step_history_revision=sequence_revision;step_history_session=1;}else step_history_session=2;}
         if(!step_route){tools_flush_step();step_history_session=0;}
         sequence_step_route=step_route;
         cc_service();
         master_refresh(0);
         uint32_t now=fm1_ticks();perf_service(now);telemetry_service(now,1);
-        if(mounted&&!buffering&&!take_active()&&!pv_active(&player)&&!pv_pending(&player)&&now-media_at>=(us_devices.hub_address?500u:100u)*TICKS_MS){
+        if(mounted&&!buffering&&!wifi_out_active()&&!take_active()&&!pv_active(&player)&&!pv_pending(&player)&&now-media_at>=(us_devices.hub_address?500u:100u)*TICKS_MS){
             media_at=now;if(!us_media_present())disconnect("USB REMOVED");
         }
         static uint32_t seen_sequence_revision;

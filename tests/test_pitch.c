@@ -765,8 +765,19 @@ static void metronome_test(void){
     pv_seq_stop(&p);assert(pv_set_meter(&p,5,4));
     puts("sample-accurate accented 7/8 click across clock wrap, 5/4, FX output, mute and counted recording start PASS");
 }
+static void rate_headroom_test(void){
+    static pv_player p;static pv_sample sample;
+    memset(&p,0,sizeof p);sample.samples=65536;sample.rate=44100;p.capacity=1;
+    pv_voice *v=&p.voice[0];v->active=1;v->source=&sample;v->step=65536;v->produced=2048;
+    assert(pv_headroom(&p)&&pv_headroom_frames(&p,256));
+    v->step=8u*65536u;assert(pv_headroom(&p)&&!pv_headroom_frames(&p,256));
+    v->produced=8192;assert(pv_headroom_frames(&p,256));
+    v->produced=0;sample.cached=0;assert(!pv_headroom_frames(&p,256));
+    v->active=0;assert(pv_headroom_frames(&p,256));
+    puts("pitch-aware optional foreground service headroom PASS");
+}
 int main(void){
-    metronome_test();sequence_clock();sequence_microtiming();timed_take();sequence_streamed();
+    rate_headroom_test();metronome_test();sequence_clock();sequence_microtiming();timed_take();sequence_streamed();
     preview_region();looping();quantize();synced_loops();
     stereo_controls();mix_levels();parser();exact(44100,6,60,65536);exact(22050,6,72,65536);
     exact(44100,1,72,131072);exact(44100,1,48,32768);

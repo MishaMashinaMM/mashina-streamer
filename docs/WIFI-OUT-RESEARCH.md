@@ -36,3 +36,10 @@ Host 32-bit ABI sizes: queue 8,436 B + existing v0.21.1 MPR workspace 26,784 B =
 - Existing WPA2/DHCP receive path + outgoing fixed-quality encrypted-unicast frame construction, rejects unauthenticated/missing/broadcast peers; native and target feature-guard syntax-mode tests PASS. Actual radio encrypt/transmit/ACK not tested.
 - Python receiver exact stereo WAV, sequence wrap/reorder/duplicate and gap/prefix tests PASS; real paced localhost UDP, 172 packets and exact WAV bytes PASS. This is not FM1 RF throughput evidence.
 - No firmware UI or actual radio behavior modified; no new target/FWSC generated. v0.21.1 hardware-fix branch remains intact.
+
+
+## v0.22.0 implementation checkpoint
+
+The subsequent implementation adds HOME 4/4 WIFI OUT with authenticated receiver selection, actual DMA half capture, split foreground TX/RX DMA ownership and a separate bounded management queue. Each session borrows CHOP exclusively (20,796 B on measured 32-bit ABI), so MPR recording/playback and sample EDIT are unavailable while OUT is on. The previous nominal simultaneous-workspace estimate is historical; the user explicitly does not require concurrent MPR capture. Radio control Tx remains at 1 Mbps, 44.1 kHz stereo data at 6 Mbps OFDM. AP startup is quiet; ready while connected, PLAY captures, REC anywhere or PLAY on page 4 finishes the packet and shuts down the hotspot. Sample refill wins; the headroom gate includes source pitch/rate. Full queues, audio deadline changes, disconnected peer or radio DMA timeout stop OUT, not local playback. Existing Wi-Fi REC is still synchronous/exclusive and cannot access the radio DMA during OUT. No new flash scope.
+
+Host sender, receiver, radio framing, source-headroom and existing playback/MPR/REC regressions pass. The split hardware DMA path still needs physical testing and target cross-link/guard verification; neither local host tests nor a radio DMA DONE flag proves packet delivery. The updated HTML manual describes the real product workflow.
