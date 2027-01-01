@@ -27,6 +27,47 @@ static void render_motion(void *ctx,unsigned kind,unsigned t,unsigned id,unsigne
 static int point(unsigned p,unsigned t,unsigned s,unsigned id,unsigned v,unsigned linear){
     return sq_put_timed(&b,p,t,s,SQ_AUTO_FIRST+id,v,1+linear,0);
 }
+static const unsigned edges[]={3,5,6,24,27,93,94,95,96,150};
+static unsigned edge_count,calls,all_ticks,base_tick;
+static void sparse_clock(void *ctx,uint32_t now){
+    pv_player *p=ctx;calls++;
+    if((int32_t)(now-p->motion_deadline)<0)return;
+    assert(now==p->motion_deadline);
+    unsigned tick=now-base_tick;
+    unsigned phase=p->clock_phase/(PV_GRID_DEN/SQ_PHASES);
+    assert(p->clock_phase-phase*(PV_GRID_DEN/SQ_PHASES)<4u*p->bpm);
+    if(all_ticks){
+        edge_count++;if(edge_count==150){p->motion_grid=0;return;}
+        p->motion_deadline=now+1u;
+    }else{
+        assert(tick==edges[edge_count++]);
+        if(edge_count==sizeof edges/sizeof edges[0]){p->motion_grid=0;return;}
+        p->motion_deadline=base_tick+edges[edge_count];
+    }
+}
+static unsigned clock_check(unsigned bpm,unsigned dense){
+    memset(&player,0,sizeof player);player.bpm=player.clock_bpm=(uint8_t)bpm;
+    /* Start near 32-bit PPQN wrap; both sides must keep exact sample edges. */
+    player.clock_steps=UINT32_MAX/SQ_PHASES;player.clock_phase=0;
+    player.motion_grid=1;player.motion_tick=sparse_clock;base_tick=pv_clock_time(&player);
+    edge_count=calls=0;all_ticks=dense;
+    player.motion_deadline=base_tick+(dense?1u:edges[0]);
+    pv_output output={0};int32_t pcm[256];
+    for(unsigned j=0;player.motion_grid&&j<5000;j++)pv_render_stereo(&player,pcm,128,&output,0,0,0,0);
+    assert(!player.motion_grid&&edge_count==(dense?150u:sizeof edges/sizeof edges[0]));
+    return calls;
+}
+static void relink_check(void){
+    sq_init(&b);assert(!sq_length(&b,0,0,SQ_STEPS));unsigned seed=831u;
+    for(unsigned i=0;i<1000;i++){
+        seed=seed*1664525u+1013904223u;
+        unsigned step=(seed>>20)%SQ_STEPS,id=(seed>>12)%SQ_AUTO_TARGETS,n=SQ_AUTO_FIRST+id;
+        if(seed&8u)(void)sq_remove(&b,0,0,step,n);
+        else {unsigned v=(seed&16u)?0u:SQ_AUTO_RELEASE;assert(sq_put_timed(&b,0,0,step,n,v,v==SQ_AUTO_RELEASE?1u:1u+(seed&1u),0)==1);}
+        copy=b;sq_auto_relink(&copy,0,0);
+        assert(!memcmp(&b,&copy,sizeof b));
+    }
+}
 int main(void){
     sq_init(&b);sq_bind(&q,&b);sqe_init(&edit);
     assert(!sq_length(&b,0,0,4));
@@ -88,5 +129,10 @@ int main(void){
     sq_init(&b);for(unsigned i=0;i<SQ_EVENTS;i++)assert(sq_put(&b,0,0,i/128u,i%128u,100,1)==1);
     assert(point(0,0,0,CT_VOLUME,20,0)==0&&b.used[0]==SQ_EVENTS);
     assert(sq_remove(&b,0,0,0,0)==1&&point(0,0,0,CT_VOLUME,20,0)==1&&point(0,0,0,CT_VOLUME,80,1)==1&&b.used[0]==SQ_EVENTS);
+    relink_check();
+    for(unsigned bpm=120;bpm<=240;bpm+=120){
+        unsigned sparse=clock_check(bpm,0),dense=clock_check(bpm,1);assert(sparse<dense);
+        printf("96 PPQN at %u BPM: sparse vs every-tick render callbacks %u vs %u; exact edges PASS\n",bpm,sparse,dense);
+    }
     puts("pattern automation: hold/linear, zero/full values, loop/stop/bypass, scene lane remap, MPT3/project, REPLACE, edit/copy/duplicate and MIDI isolation PASS");
 }

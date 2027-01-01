@@ -66,11 +66,11 @@ int main(void){
     assert(sg_motion_step(&bank.event[cursor-1])==50001);
     n=sg_motion_encode(&s,&motion,&bank,motion_wire,sizeof motion_wire);assert(n>0&&!memcmp(motion_wire,"MSG2",4));
     assert(sg_motion_clear(&motion,&bank,0,SG_AUTO_KEYS,UINT32_MAX)==4&&bank.count==2);
-    assert(!sg_motion_decode(&decoded,&motion,&bank,motion_wire,n,wire)&&motion.count==4&&decoded.count==SG_ROWS);
+    assert(!sg_motion_decode(&decoded,&motion,&bank,motion_wire,n)&&motion.count==4&&decoded.count==SG_ROWS);
     assert(sg_motion_get(&motion,&bank,0,50002)->velocity==SG_AUTO_RELEASE&&bank.count==6);
-    motion_wire[n-5]^=1;assert(sg_motion_decode(&decoded,&motion,&bank,motion_wire,n,wire)<0&&motion.count==4&&bank.count==6);motion_wire[n-5]^=1;
+    motion_wire[n-5]^=1;assert(sg_motion_decode(&decoded,&motion,&bank,motion_wire,n)<0&&motion.count==4&&bank.count==6);motion_wire[n-5]^=1;
     assert(sg_motion_clear(&motion,&bank,0,1,50001)==1&&motion.count==3&&bank.count==5);
-    n=sg_encode(&s,wire,sizeof wire);assert(!sg_motion_decode(&decoded,&motion,&bank,wire,n,motion_wire)&&!motion.count&&bank.count==2);
+    n=sg_encode(&s,wire,sizeof wire);assert(!sg_motion_decode(&decoded,&motion,&bank,wire,n)&&!motion.count&&bank.count==2);
     puts("MSG2 song motion, shared pool, absolute steps, release, CRC and legacy PASS");
     puts("odd-meter arrangement rounding, beat/bar divisions and exact chain PASS");
     puts("song: 256 rows, 176 latched key assignments, CRC, reorder/delete, repeat lengths, exact chaining and live launch PASS");

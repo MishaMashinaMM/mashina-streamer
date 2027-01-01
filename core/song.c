@@ -76,8 +76,8 @@ int sg_encode(const sg_song *s,uint8_t *out,uint32_t cap){
     }
     uint32_t c=crc(out,at);for(unsigned j=0;j<4;j++)out[at++]=(uint8_t)(c>>(8*j));return (int)size;
 }
-int sg_decode(sg_song *s,const uint8_t *in,uint32_t size){
-    if(size<12u+SG_BANKS*SG_KEYS*2u+4u||size>SG_WIRE_MAX||memcmp(in,"MSG1",4)||in[10]||in[11]||crc(in,size-4)!=get32(in+size-4))return -1;
+static int sg_decode_rows(sg_song *s,const uint8_t *in,uint32_t size){
+    if(size<12u+SG_BANKS*SG_KEYS*2u+4u||size>SG_WIRE_MAX)return -1;
     unsigned count=get16(in+4);
     if(!settings(count,in[6],in[7],in[8],in[9])||size!=12u+SG_BANKS*SG_KEYS*2u+count*19u+4u)return -1;
     unsigned at=12;
@@ -88,19 +88,23 @@ int sg_decode(sg_song *s,const uint8_t *in,uint32_t size){
     for(unsigned i=0;i<count;i++,at+=19){memcpy(s->row[i].bank,in+at,9);memcpy(s->row[i].name,in+at+9,9);s->row[i].repeat=in[at+18];}
     return 0;
 }
+int sg_decode(sg_song *s,const uint8_t *in,uint32_t size){
+    if(size<SG_WIRE_MAX-SG_ROWS*19u||size>SG_WIRE_MAX||memcmp(in,"MSG1",4)||in[10]||in[11]||crc(in,size-4)!=get32(in+size-4))return -1;
+    return sg_decode_rows(s,in,size);
+}
 /* Resolve portable names only while the file system is idle. Invalid
  * references remain empty, never use stale clusters after a rename. */
-int sg_resolve(mf_volume *v,uint32_t root,const sg_song *s,sg_ref *refs){
-    unsigned missing=0;memset(refs,0,SG_ROWS*sizeof *refs);
+int sg_resolve(mf_volume *v,uint32_t root,const sg_song *s,sg_index *refs){
+    unsigned missing=0;memset(refs,0,sizeof *refs);
     for(unsigned i=0;i<s->count;i++){
         const sg_row *r=&s->row[i];mf_entry bank,e;char file[13];
-        unsigned j=0;for(;j<i;j++)if(!strcmp(s->row[j].bank,r->bank)&&!strcmp(s->row[j].name,r->name)){refs[i]=refs[j];break;}
-        if(j<i){if(!refs[i].cluster)missing++;continue;}
+        unsigned j=0;for(;j<i;j++)if(!strcmp(s->row[j].bank,r->bank)&&!strcmp(s->row[j].name,r->name)){refs->parent[i]=refs->parent[j];refs->cluster[i]=refs->cluster[j];refs->size[i]=refs->size[j];break;}
+        if(j<i){if(!refs->cluster[i])missing++;continue;}
         int rc=root?mf_find_dir(v,root,r->bank,&bank):0;if(rc<0)return -1;
         if(!rc||mp_name(r->name,file)){missing++;continue;}
         rc=mf_find_file(v,bank.cluster,file,&e);if(rc<0)return -1;
         if(!rc||e.size<16||e.size>MP_WIRE_MAX){missing++;continue;}
-        refs[i]=(sg_ref){bank.cluster,e.cluster,e.size};
+        refs->parent[i]=bank.cluster;refs->cluster[i]=e.cluster;refs->size[i]=(uint16_t)e.size;
     }return (int)missing;
 }
 static int source(void *ctx,uint32_t off,uint8_t *out,uint32_t n){memcpy(out,(uint8_t *)ctx+off,n);return 0;}
@@ -163,7 +167,7 @@ int sg_motion_encode(const sg_song *s,const sg_motion *m,const sq_bank *b,uint8_
     if(count!=m->count)return -1;
     uint32_t c=crc(out,at);for(unsigned j=0;j<4;j++)out[at++]=(uint8_t)(c>>(8*j));return (int)at;
 }
-int sg_motion_decode(sg_song *s,sg_motion *m,sq_bank *b,const uint8_t *in,uint32_t size,uint8_t *base){
+int sg_motion_decode(sg_song *s,sg_motion *m,sq_bank *b,const uint8_t *in,uint32_t size){
     if(size>=4&&!memcmp(in,"MSG1",4)){
         if(sg_decode(s,in,size))return -1;
         sg_motion_clear(m,b,0,SG_AUTO_KEYS,UINT32_MAX);return 0;
@@ -177,16 +181,89 @@ int sg_motion_decode(sg_song *s,sg_motion *m,sq_bank *b,const uint8_t *in,uint32
         if(!motion_value_valid(k,a[4])||(a[4]==SG_AUTO_RELEASE&&(a[3]&128u))||(j&&(k<prev_key||(k==prev_key&&step<=prev_step))))return -1;
         prev_key=k;prev_step=step;
     }
-    memcpy(base,in,at);memcpy(base,"MSG1",4);base[10]=base[11]=0;
-    uint32_t c=crc(base,at);for(unsigned j=0;j<4;j++)base[at+j]=(uint8_t)(c>>(8*j));
-    if(sg_decode(s,base,at+4u))return -1;
+    if(sg_decode_rows(s,in,at+4u))return -1;
     sg_motion_clear(m,b,0,SG_AUTO_KEYS,UINT32_MAX);
+    uint16_t cursor=0;unsigned key=SG_AUTO_KEYS;
     for(unsigned j=0;j<count;j++){
         const uint8_t *a=in+at+5u*j;unsigned step=a[1]|((unsigned)a[2]<<8)|((unsigned)(a[3]&127u)<<16);
-        if(sg_motion_put(m,b,a[0],step,a[4],a[3]>>7)!=1)return -1;
+        if(key!=a[0]){key=a[0];cursor=0;}
+        if(sg_motion_put_cursor(m,b,key,step,a[4],a[3]>>7,&cursor)!=1)return -1;
     }return 0;
 }
 int sg_motion_save(mf_volume *v,uint32_t parent,const char *name,const sg_song *s,const sg_motion *m,const sq_bank *b,uint8_t *scratch,int replace,mf_entry *e){
     char file[13];if(song_name(name,file))return -1;
     int n=sg_motion_encode(s,m,b,scratch,SG_MOTION_MAX);return n<0?-1:mf_put(v,parent,file,(uint32_t)n,source,scratch,replace,e);
+}
+
+_Static_assert(MP_WIRE_MAX<=UINT16_MAX,"song reference size bound");
+_Static_assert(sizeof(sg_index)==SG_ROWS*10u,"song reference padding removed");
+
+static unsigned unique_row(const sg_song *s,unsigned row){
+    for(unsigned j=0;j<row;j++)
+        if(!strcmp(s->row[j].bank,s->row[row].bank)&&!strcmp(s->row[j].name,s->row[row].name))return j;
+    return row;
+}
+static int used_name(const sg_song *s,unsigned before,const char *name){
+    for(unsigned i=0;i<before;i++)if(!strcmp(s->row[i].name,name))return 1;
+    return 0;
+}
+static int dup_source(mf_volume *v,const sg_song *s,const sg_index *idx,unsigned i,mf_entry *e,uint8_t *wire){
+    sg_ref ref=sg_index_ref(idx,i);
+    if(!ref.parent||!ref.cluster||ref.size<16||ref.size>MP_WIRE_MAX)return -1;
+    char file[13];if(mp_name(s->row[i].name,file)||mf_find_file(v,ref.parent,file,e)!=1||
+      e->cluster!=ref.cluster||e->size!=ref.size||mf_mut_validate(v,ref.parent,e,0))return -1;
+    mf_file f;if(mf_open(v,&f,e)||mf_read_at(&f,0,wire,e->size)||mp_validate(wire,e->size)<0)return -1;
+    return 0;
+}
+int sg_duplicate(mf_volume *v,uint32_t songs,uint32_t patterns,const char *name,
+                 const sg_song *original,const sg_motion *m,const sq_bank *b,const sg_index *deep,
+                 sg_dup_work *w,uint8_t pattern[MP_WIRE_MAX],mf_entry *saved,
+                 void (*yield)(void *),void *ctx){
+    char file[13];mf_entry e,bank;unsigned dir;
+    if(!v->writing||v->write_failed||song_name(name,file)||w==0||&w->song==original)return -1;
+    int found=mf_mut_find(v,songs,file,&e,&dir);if(found)return found>0?SG_DUP_EXISTS:-1;
+    w->song=*original;
+    /* Validate the song and motion before allocating anything. */
+    if(sg_motion_encode(&w->song,m,b,w->wire,SG_MOTION_MAX)<0)return SG_DUP_SOURCE;
+    if(!deep||!original->count)return sg_motion_save(v,songs,name,&w->song,m,b,w->wire,0,saved);
+    if(!patterns||!pattern)return SG_DUP_SOURCE;
+    found=mf_mut_find(v,patterns,name,&e,&dir);if(found)return found>0?SG_DUP_EXISTS:-1;
+    unsigned generic=0;
+    /* Resolve every distinct reference and validate pattern CRC before the
+       first destination allocation. Repeated rows share just one copy. */
+    for(unsigned i=0;i<original->count;i++){
+        sg_row *d=&w->song.row[i];unsigned j=unique_row(original,i);
+        if(j<i){memcpy(d->bank,w->song.row[j].bank,9);memcpy(d->name,w->song.row[j].name,9);continue;}
+        if(dup_source(v,original,deep,i,&e,pattern))return SG_DUP_SOURCE;
+        memset(d->bank,0,9);memcpy(d->bank,name,strlen(name));
+        if(used_name(&w->song,i,d->name)){
+            do {if(mp_generic(generic++,d->name))return -1;}while(used_name(&w->song,i,d->name));
+        }
+        if(yield)yield(ctx);
+    }
+    /* Encode once, after all destination names are known. */
+    int len=sg_motion_encode(&w->song,m,b,w->wire,SG_MOTION_MAX);if(len<0)return -1;
+    if(mf_mkdir(v,patterns,name,&bank))return -1;
+    unsigned i=0;int rc=-1;
+    for(;i<original->count;i++){
+        if(unique_row(original,i)!=i)continue;
+        char dest[13];mf_entry copied;
+        if(dup_source(v,original,deep,i,&e,pattern)||mp_name(w->song.row[i].name,dest)||
+            mf_put(v,bank.cluster,dest,e.size,source,pattern,0,&copied))goto rollback;
+        if(yield)yield(ctx);
+    }
+    /* Publish the song last: a valid visible clone never references a
+       partially copied bank. Existing files are always create-only. */
+    if(!mf_put(v,songs,file,(unsigned)len,source,w->wire,0,saved))return 0;
+rollback:
+    if(v->write_failed)return SG_DUP_CLEANUP;
+    /* Only this call's brand-new bank is eligible for cleanup. If media
+       failed, leave the dirty-volume guard intact and do not touch it. */
+    for(unsigned j=0;j<i;j++)if(unique_row(original,j)==j){
+        char dest[13];if(mp_name(w->song.row[j].name,dest)||mf_find_file(v,bank.cluster,dest,&e)!=1||
+            mf_mut_remove(v,bank.cluster,&e,0))return SG_DUP_CLEANUP;
+        if(yield)yield(ctx);
+    }
+    if(mf_mut_remove(v,patterns,&bank,1))return SG_DUP_CLEANUP;
+    return rc;
 }

@@ -941,9 +941,15 @@ static uint32_t clock_slice(pv_player *p,uint32_t frames){
         }
     }
     if(p->motion_grid){
-        unsigned phase=p->clock_phase/(PV_GRID_DEN/SQ_PHASES)+1u;
-        uint32_t boundary=PV_GRID_DEN*phase/SQ_PHASES;
-        uint32_t sub=(boundary-p->clock_phase+rate-1u)/rate;if(sub<n)n=sub;
+        int32_t left=(int32_t)(p->motion_deadline-now);
+        unsigned phase=p->clock_phase/(PV_GRID_DEN/SQ_PHASES);
+        /* Sparse holds need no subdivisions until the next required edge.
+           A live ramp requests the very next tick. Never round to block
+           boundaries; retain the same integer sample-clock edge. */
+        if(left>0&&left<(int32_t)(SQ_PHASES-phase)){
+            uint32_t boundary=PV_GRID_DEN*(phase+(unsigned)left)/SQ_PHASES;
+            uint32_t sub=(boundary-p->clock_phase+rate-1u)/rate;if(sub<n)n=sub;
+        }
     }
     return n<frames?n:frames;
 }

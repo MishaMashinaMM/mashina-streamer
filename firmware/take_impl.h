@@ -52,37 +52,52 @@ static void take_motion_reset(void){
     uint32_t *mask=take_recording?take_work->cap.motion_mask:take_work->edit.motion_mask;
     for(unsigned t=0;t<SQ_TRACKS;t++){
         uint32_t old=mask[t];mask[t]=0;
-        for(unsigned id=0;id<SQ_AUTO_TARGETS;id++)if(old&(1u<<id))motion_apply(t,id);
+        for(;old;old&=old-1u)motion_apply(t,sq_first_bit(old));
     }
 }
 static void take_motion_tick(uint32_t now){
     if(!take_playing||!take_clock_started||!take_work||take_fault)return;
     lt_edit *w=&take_work->edit;
-    if(!w->info.type||(int32_t)(now-take_play_origin)<0)return;
+    if(!w->info.type)return;
+    if((int32_t)(now-take_play_origin)<0){player.motion_deadline=take_play_origin;return;}
     uint32_t at=now-take_play_origin;
     if(at>=w->info.end){take_motion_reset();return;}
-    if(!w->motion_eof&&w->motion_horizon<=at){take_fault=5;return;}
+    if(!w->motion_eof&&w->motion_horizon<=at){take_fault=5;player.motion_grid=0;return;}
     uint32_t rd=w->motion_rd;
     while(rd!=w->motion_wr){
         __asm__ volatile("" ::: "memory");
         lt_motion_point a=w->motion[rd&(LT_MOTION_QUEUE-1u)];
         if(a.at>at)break;
-        if(a.at<at){take_fault=5;return;}
+        if(a.at<at){take_fault=5;player.motion_grid=0;return;}
         unsigned t=a.key/SQ_AUTO_TARGETS,id=a.key%SQ_AUTO_TARGETS;
         w->ramp_mask[t]&=~(1u<<id);
         if(a.length){w->ramp[a.key]=(lt_ramp){a.at,a.length,a.value,a.end_value};w->ramp_mask[t]|=1u<<id;}
         if(a.value==SG_AUTO_RELEASE)w->motion_mask[t]&=~(1u<<id);
         else{w->motion_mask[t]|=1u<<id;w->motion_value[a.key]=a.value;}
         motion_apply(t,id);rd++;w->motion_rd=rd;
-        if((screen==FX&&active_slot==t)||screen==GLO)dirty=1;
     }
-    for(unsigned t=0;t<SQ_TRACKS;t++)if(w->ramp_mask[t])for(unsigned id=0;id<SQ_AUTO_TARGETS;id++)if(w->ramp_mask[t]&(1u<<id)){
-        unsigned key=t*SQ_AUTO_TARGETS+id;lt_ramp *r=&w->ramp[key];
-        unsigned elapsed=at-r->at,value=r->last;
-        if(elapsed>=r->length)w->ramp_mask[t]&=~(1u<<id);
-        else value=(unsigned)((int)r->first+((int)r->last-(int)r->first)*(int)elapsed/(int)r->length);
-        if(value!=w->motion_value[key]){w->motion_value[key]=(uint8_t)value;motion_apply(t,id);}
+    unsigned ramps=0;
+    for(unsigned t=0;t<SQ_TRACKS;t++){
+        for(uint32_t bits=w->ramp_mask[t];bits;bits&=bits-1u){
+            unsigned id=sq_first_bit(bits),key=t*SQ_AUTO_TARGETS+id;
+            lt_ramp *r=&w->ramp[key];unsigned elapsed=at-r->at,value=r->last;
+            if(elapsed>=r->length)w->ramp_mask[t]&=~(1u<<id);
+            else value=(unsigned)((int)r->first+((int)r->last-(int)r->first)*(int)elapsed/(int)r->length);
+            if(value!=w->motion_value[key]){w->motion_value[key]=(uint8_t)value;motion_apply(t,id);}
+        }
+        ramps|=w->ramp_mask[t];
     }
+    /* The read-ahead horizon is also a deadline. No unseen event can be
+       earlier than this monotonically published timestamp. If foreground
+       prefetch stalls, fail at that edge, not one block later. */
+    uint32_t next=w->info.end;
+    if(!w->motion_eof&&w->motion_horizon<next)next=w->motion_horizon;
+    if(rd!=w->motion_wr){
+        __asm__ volatile("" ::: "memory");
+        uint32_t point=w->motion[rd&(LT_MOTION_QUEUE-1u)].at;if(point<next)next=point;
+    }
+    if(ramps&&at+1u<next)next=at+1u;
+    player.motion_deadline=take_play_origin+next;
 }
 /* A separate sequential reader gives automation lookahead even when the
  * launch reader is waiting for a scheduled pattern. No USB in the IRQ. */
@@ -276,7 +291,7 @@ static void take_lane_loaded(void){
 static void take_schedule(const lt_row *event){
     lt_edit *w=&take_work->edit;uint32_t ie=fm1_icfg();fm1_irq_off();uint32_t now=pv_clock_time(&player);
     if(!take_clock_started&&w->info.type&&!w->motion_eof&&w->motion_horizon<2u*SQ_PHASES&&w->motion_wr-w->motion_rd<LT_MOTION_QUEUE){fm1_icfg_set(ie);fm1_irq_on();return;}
-    if(!take_clock_started){take_play_origin=now-now%SQ_PHASES+2u*SQ_PHASES;take_clock_started=1;player.motion_grid=w->info.type!=LT_ARR;}
+    if(!take_clock_started){take_play_origin=now-now%SQ_PHASES+2u*SQ_PHASES;take_clock_started=1;player.motion_grid=w->info.type!=LT_ARR;player.motion_deadline=take_play_origin;}
     uint32_t at=take_play_origin+(event?event->at:w->info.end);
     if((int32_t)(at-now)<=0){fm1_icfg_set(ie);fm1_irq_on();take_load_failed();return;}
     int rc=0;

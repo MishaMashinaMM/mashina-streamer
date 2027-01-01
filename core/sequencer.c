@@ -28,14 +28,35 @@ static uint16_t *find(sq_bank *b,unsigned p,unsigned t,unsigned s,unsigned n){
     while(*at&&b->event[*at-1u].note<n)at=&b->event[*at-1u].next;
     return at;
 }
+static sq_note *auto_at(sq_bank *b,unsigned p,unsigned t,unsigned s,unsigned n){
+    unsigned i=*find(b,p,t,s,n);
+    return i&&b->event[i-1u].note==n?&b->event[i-1u]:0;
+}
+static void auto_link(sq_note *a,unsigned at,const sq_note *next,unsigned then){
+    if(!a)return;
+    a->duration&=SQ_AUTO_LINEAR;a->phase=0;
+    if(next&&(a->duration&SQ_AUTO_LINEAR)&&next->velocity!=SQ_AUTO_RELEASE){
+        a->duration|=(uint8_t)(then-at);a->phase=next->velocity;
+    }
+}
+/* Only the point edited and its immediate predecessor can have changed
+ * ramp endpoints. Do not relink all 26 parameter lanes under IRQ exclusion. */
+static void auto_relink_edit(sq_bank *b,unsigned p,unsigned t,unsigned s,unsigned n){
+    unsigned len=b->length[p][t];if(s>=len)return;
+    sq_note *cur=auto_at(b,p,t,s,n),*prev=0,*next=0;
+    unsigned before=s,after=s+1u;
+    while(before){prev=auto_at(b,p,t,--before,n);if(prev)break;}
+    for(;after<len;after++){next=auto_at(b,p,t,after,n);if(next)break;}
+    auto_link(cur,s,next,after);auto_link(prev,before,cur?cur:next,cur?s:after);
+}
 int sq_put_timed(sq_bank *b,unsigned p,unsigned t,unsigned s,unsigned n,unsigned v,unsigned d,unsigned phase){
     if(!valid(p,t,s,n)||!sq_event_valid(n,v,d,phase))return -1;
     unsigned au=sq_is_auto(n);if(au)d=d==2u?SQ_AUTO_LINEAR:0;
     uint16_t *at=find(b,p,t,s,n);
-    if(*at&&b->event[*at-1u].note==n){sq_note *a=&b->event[*at-1u];a->velocity=(uint8_t)v;a->duration=(uint8_t)d;a->phase=(uint8_t)phase;if(au)sq_auto_relink(b,p,t);return 1;}
+    if(*at&&b->event[*at-1u].note==n){sq_note *a=&b->event[*at-1u];a->velocity=(uint8_t)v;a->duration=(uint8_t)d;a->phase=(uint8_t)phase;if(au)auto_relink_edit(b,p,t,s,n);return 1;}
     if(!b->free||(p<SQ_PATTERNS&&b->used[p]>=SQ_EVENTS))return 0;
     uint16_t index=b->free;sq_note *a=&b->event[index-1u];b->free=a->next;
-    *a=(sq_note){*at,(uint8_t)n,(uint8_t)v,(uint8_t)d,(uint8_t)phase};*at=index;b->count++;b->used[p]++;if(au)sq_auto_relink(b,p,t);return 1;
+    *a=(sq_note){*at,(uint8_t)n,(uint8_t)v,(uint8_t)d,(uint8_t)phase};*at=index;b->count++;b->used[p]++;if(au)auto_relink_edit(b,p,t,s,n);return 1;
 }
 int sq_put(sq_bank *b,unsigned p,unsigned t,unsigned s,unsigned n,unsigned v,unsigned d){
     if(n>=128u)return -1;
@@ -46,7 +67,7 @@ int sq_remove(sq_bank *b,unsigned p,unsigned t,unsigned s,unsigned n){
     if(!valid(p,t,s,n))return -1;
     uint16_t *at=find(b,p,t,s,n);
     if(!*at||b->event[*at-1u].note!=n)return 0;
-    uint16_t index=*at;sq_note *a=&b->event[index-1u];*at=a->next;a->next=b->free;b->free=index;b->count--;b->used[p]--;if(sq_is_auto(n))sq_auto_relink(b,p,t);return 1;
+    uint16_t index=*at;sq_note *a=&b->event[index-1u];*at=a->next;a->next=b->free;b->free=index;b->count--;b->used[p]--;if(sq_is_auto(n))auto_relink_edit(b,p,t,s,n);return 1;
 }
 const sq_note *sq_get(const sq_bank *b,unsigned p,unsigned t,unsigned s,unsigned n){
     if(!valid(p,t,s,n))return 0;

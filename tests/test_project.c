@@ -216,9 +216,9 @@ int main(void){
     pattern_data[12]^=1;
     assert(mp_decode(&seq_loaded,3,pattern_data,renamed.size)<0&&sq_get(&seq_loaded,3,5,63,127)->velocity==82);
     /* Song files use names, not the old project's FAT clusters. */
-    static sg_song song,song_loaded;static sg_ref refs[SG_ROWS];static uint8_t songwire[SG_WIRE_MAX];
+    static sg_song song,song_loaded;static sg_index refs;static uint8_t songwire[SG_WIRE_MAX];
     sg_init(&song);assert(!sg_add(&song,"LIVE","CHORUS.MPT",2)&&!sg_add(&song,"STUDIO","PAT00001.MPT",1));
-    assert(!sg_assign(&song,10,15,1));assert(!sg_resolve(&v,pattern_root.cluster,&song,refs));
+    assert(!sg_assign(&song,10,15,1));assert(!sg_resolve(&v,pattern_root.cluster,&song,&refs));
     mf_entry songroot,songfile;
     assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_mkdir(&v,project.cluster,"SONGS",&songroot));
     assert(!sg_save(&v,songroot.cluster,"SON00001",&song,songwire,0,&songfile));
@@ -233,8 +233,63 @@ int main(void){
     assert(mf_find_dir(&v,project.cluster,"SONGS",&songroot)==1);
     assert(mf_find_file(&v,songroot.cluster,"SON00001.MSG",&songfile)==1);
     assert(!mf_open(&v,&f,&songfile)&&!mf_read_at(&f,0,songwire,songfile.size)&&!sg_decode(&song_loaded,songwire,songfile.size));
-    uint32_t prior=refs[0].cluster;
-    assert(!sg_resolve(&v,pattern_root.cluster,&song_loaded,refs)&&refs[0].cluster!=prior&&song_loaded.key[10][15]==2);
+    uint32_t prior=refs.cluster[0];
+    assert(!sg_resolve(&v,pattern_root.cluster,&song_loaded,&refs)&&refs.cluster[0]!=prior&&song_loaded.key[10][15]==2);
+
+    /* Clone the active song, including independent MSG2 automation. A
+       repeated reference copies once, distinct source banks with the same
+       filename still become distinct files in the new bank. */
+    static sg_dup_work dup;
+    static sq_bank motion_bank;static sg_motion motion,decoded_motion;
+    static uint8_t motion_bytes[SG_MOTION_MAX];
+    song=song_loaded;
+    assert(!sg_add(&song,"LIVE","PAT00001.MPT",3)&&!sg_add(&song,"STUDIO","PAT00001.MPT",4));
+    sq_init(&motion_bank);assert(sg_motion_put(&motion,&motion_bank,0,32,17,1)==1);
+    assert(sg_motion_put(&motion,&motion_bank,0,64,SG_AUTO_RELEASE,0)==1);
+    assert(!sg_resolve(&v,pattern_root.cluster,&song,&refs));
+    static sg_index cloned_refs;
+    mf_entry orig,shallow,deep,deep_bank,unused;
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!sg_motion_save(&v,songroot.cluster,"ORIGINAL",&song,&motion,&motion_bank,motion_bytes,0,&orig));
+    assert(!sg_duplicate(&v,songroot.cluster,pattern_root.cluster,"SHARED",&song,&motion,&motion_bank,0,&dup,pattern_data,&shallow,0,0));
+    assert(!memcmp(&song,&dup.song,sizeof song));
+    assert(!sg_duplicate(&v,songroot.cluster,pattern_root.cluster,"PRIVATE",&song,&motion,&motion_bank,&refs,&dup,pattern_data,&deep,0,0));
+    assert(!strcmp(dup.song.row[0].bank,"PRIVATE")&&!strcmp(dup.song.row[1].name,dup.song.row[3].name));
+    assert(strcmp(dup.song.row[1].name,dup.song.row[2].name)&&dup.song.row[3].repeat==4&&dup.song.key[10][15]==2);
+    assert(sg_duplicate(&v,songroot.cluster,pattern_root.cluster,"PRIVATE",&song,&motion,&motion_bank,&refs,&dup,pattern_data,&unused,0,0)==SG_DUP_EXISTS);
+    assert(sg_duplicate(&v,songroot.cluster,pattern_root.cluster,"LIVE",&song,&motion,&motion_bank,&refs,&dup,pattern_data,&unused,0,0)==SG_DUP_EXISTS);
+    assert(!mf_write_end(&v));
+    assert(mf_find_dir(&v,pattern_root.cluster,"SHARED",&unused)==0);
+    assert(mf_find_dir(&v,pattern_root.cluster,"PRIVATE",&deep_bank)==1&&!mp_list_scan(&v,&list,deep_bank.cluster,0,0)&&list.total==3);
+    assert(!mf_open(&v,&f,&deep)&&!mf_read_at(&f,0,motion_bytes,deep.size)&&!sg_motion_decode(&song_loaded,&decoded_motion,&motion_bank,motion_bytes,deep.size));
+    assert(!sg_resolve(&v,pattern_root.cluster,&song_loaded,&cloned_refs));
+    for(unsigned i=0;i<song.count;i++){
+        assert(cloned_refs.parent[i]==deep_bank.cluster&&cloned_refs.cluster[i]!=refs.cluster[i]&&cloned_refs.size[i]==refs.size[i]);
+        mf_entry src={.cluster=refs.cluster[i],.size=refs.size[i]},dst={.cluster=cloned_refs.cluster[i],.size=cloned_refs.size[i]};
+        assert(!mf_open(&v,&f,&src)&&!mf_read_at(&f,0,pattern_data,src.size));
+        assert(!mf_open(&v,&f,&dst)&&!mf_read_at(&f,0,motion_bytes,dst.size));
+        assert(!memcmp(pattern_data,motion_bytes,dst.size)&&mp_validate(motion_bytes,dst.size)==3);
+    }
+    assert(cloned_refs.cluster[1]==cloned_refs.cluster[3]&&cloned_refs.cluster[1]!=cloned_refs.cluster[2]);
+    assert(sg_motion_get(&decoded_motion,&motion_bank,0,32)->velocity==17);
+    assert(sg_motion_put(&decoded_motion,&motion_bank,0,32,90,0)==1);
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!sg_motion_save(&v,songroot.cluster,"PRIVATE",&song_loaded,&decoded_motion,&motion_bank,motion_bytes,1,&deep));
+    assert(sq_put_timed(&motion_bank,0,0,0,60,100,1,0)==1);
+    assert(!mp_save(&v,deep_bank.cluster,song_loaded.row[0].name,&motion_bank,0,pattern_data,1,&unused));
+    assert(!mf_write_end(&v));
+    mf_entry original_pattern={.cluster=refs.cluster[0],.size=refs.size[0]};
+    assert(!mf_open(&v,&f,&original_pattern)&&!mf_read_at(&f,0,pattern_data,original_pattern.size)&&mp_validate(pattern_data,original_pattern.size)==3);
+    assert(!mf_open(&v,&f,&orig)&&!mf_read_at(&f,0,motion_bytes,orig.size)&&!sg_motion_decode(&song_loaded,&decoded_motion,&motion_bank,motion_bytes,orig.size));
+    assert(sg_motion_get(&decoded_motion,&motion_bank,0,32)->velocity==17&&!memcmp(&song,&song_loaded,sizeof song));
+    assert(!mf_open(&v,&f,&shallow)&&!mf_read_at(&f,0,motion_bytes,shallow.size)&&!sg_motion_decode(&song_loaded,&decoded_motion,&motion_bank,motion_bytes,shallow.size));
+    assert(!sg_resolve(&v,pattern_root.cluster,&song_loaded,&cloned_refs)&&cloned_refs.cluster[0]==refs.cluster[0]);
+    /* Missing or corrupt dependencies cannot publish a clone or create its bank. */
+    assert(!mf_write_begin(&v,wr,sync_cb));make_file(bank_a.cluster,"BROKEN.MPT",32,11,&unused);
+    assert(!sg_add(&song,"LIVE","BROKEN.MPT",1)&&!sg_resolve(&v,pattern_root.cluster,&song,&refs));
+    assert(sg_duplicate(&v,songroot.cluster,pattern_root.cluster,"BAD",&song,&motion,&motion_bank,&refs,&dup,pattern_data,&unused,0,0)==SG_DUP_SOURCE);
+    assert(!mf_write_end(&v)&&!mf_find_dir(&v,pattern_root.cluster,"BAD",&unused)&&!mf_find_file(&v,songroot.cluster,"BAD.MSG",&unused));
+    puts("song duplicate shared/private, repeated and colliding references, independent motion, CRC and no-overwrite PASS");
 
     identical_fats();
     puts("pattern banks: 24+ independent files, naming, paging, rename/delete, checked decode and SAVE AS copy PASS");

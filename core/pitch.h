@@ -119,6 +119,7 @@ typedef struct {
     sq_emit automation;
     void (*motion_tick)(void *,uint32_t);
     unsigned motion_grid;
+    uint32_t motion_deadline; /* next required 96-PPQN edge, modulo 2^32 */
     unsigned sequence_gate;
     volatile uint32_t sequence_misses;
     volatile uint32_t steals,rejected,waits,quant_drops,quant_waits,sync_rejects;
