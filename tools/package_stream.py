@@ -153,6 +153,7 @@ def main():
         shutil.copy(build/"stream-layout.txt",staged/"TARGET-LAYOUT.txt")
         shutil.copy(ROOT/"docs/FIRST-TEST.md",staged/"READ-ME-FIRST.md")
         shutil.copy(check_manual.MANUAL,staged/"USER-MANUAL.html")
+        shutil.copy(ROOT/"tools/vban_record.py",staged/"vban_record.py")
         shutil.copy(ROOT/"LICENSE",staged/"LICENSE")
         shutil.copy(ROOT/"firmware/UPSTREAM.md",staged/"UPSTREAM.md")
         shutil.copytree(ROOT/"LICENSES",staged/"LICENSES")
