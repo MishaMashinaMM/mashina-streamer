@@ -3,6 +3,7 @@
 #include "patterns.h"
 #include "song.h"
 #include "scene.h"
+#include "performance.h"
 #include <string.h>
 #define SP_MAGIC "MSP7"
 _Static_assert(sizeof(pv_note_params)==5,"MAP parameter wire size");
@@ -287,7 +288,7 @@ int sp_save_sequence_from(mf_volume *v,st_catalog *cat,const char *name,int repl
     }
     if(cp.done!=cp.total)goto done;
     if(!replace&&from&&from[0]){
-        mf_entry old;if(mf_find_dir(v,projects.cluster,from,&old)!=1||mp_copy_banks(v,old.cluster,dir.cluster)||sg_copy_files(v,old.cluster,dir.cluster)||sl_copy_files(v,old.cluster,dir.cluster))goto done;
+        mf_entry old;if(mf_find_dir(v,projects.cluster,from,&old)!=1||mp_copy_banks(v,old.cluster,dir.cluster)||sg_copy_files(v,old.cluster,dir.cluster)||sl_copy_files(v,old.cluster,dir.cluster)||pr_copy_files(v,old.cluster,dir.cluster))goto done;
     }
     if(progress)progress(ctx,SP_FINALIZING,99);
     uint32_t len=header+count*SP_RECORD+4;

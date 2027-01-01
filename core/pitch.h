@@ -109,7 +109,7 @@ typedef struct {
     uint32_t age;
     pv_pending_note pending[PV_PENDING_MAX];
     volatile unsigned pending_count;
-    uint32_t clock_phase;
+    uint32_t clock_phase,clock_steps;
     volatile uint16_t clock_tick;
     uint16_t clock_cycle,bar_ticks;
     volatile uint8_t clock_edge,bpm;
@@ -152,6 +152,7 @@ static inline unsigned pv_beat(const pv_player *p){return p->beat_ticks?p->beat_
 static inline unsigned pv_meter_division(const pv_player *p,unsigned setting){return setting>=5u&&setting<=PV_TIMING_MAX?pv_bar(p)<<(setting-5u):pv_division(setting);}
 void pv_set_timing(pv_player *p,unsigned track,unsigned quantize,unsigned sync);
 int pv_reset_grid(pv_player *p);
+uint32_t pv_clock_time(const pv_player *p);
 unsigned pv_pending(const pv_player *p);
 /* Same sample clock and foreground streaming pipeline. Distinct note
    identity keeps sequencer note-offs/stop isolated from live MIDI/keys. */

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="firmware-version" content="0.19.0">
-<title>MASHINA STREAMER v0.19.0 — User Manual</title>
+<meta name="firmware-version" content="0.20.0">
+<title>MASHINA STREAMER v0.20.0 — User Manual</title>
 <style>
 :root{color-scheme:light;--ink:#18252a;--muted:#52646b;--accent:#096750;--blue:#285c82;--paper:#fff;--line:#d7e1e3;--wash:#f2f7f6}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:1rem}body{margin:0;background:#eaf0ef;color:var(--ink);font:16px/1.63 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}a{color:var(--accent);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}a:focus-visible{outline:3px solid #2a9074;outline-offset:3px}.layout{max-width:1340px;margin:auto;display:grid;grid-template-columns:245px minmax(0,1fr);gap:30px;padding:25px}.toc{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto;padding:15px 17px 20px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}.toc strong{display:block;font-size:13px;letter-spacing:.08em;margin:4px 0 12px}.toc a{display:block;padding:5px 0;text-decoration:none;color:var(--ink);font-size:14px}.toc a:hover{color:var(--accent);text-decoration:underline}.toc .sub{padding-left:17px;color:var(--muted)}main{min-width:0;background:var(--paper);padding:clamp(20px,4vw,55px);border:1px solid var(--line);border-radius:12px}.hero{border-bottom:4px solid var(--accent);padding:0 0 25px;margin-bottom:28px}.eyebrow{font:700 12px/1.5 system-ui;letter-spacing:.13em;color:var(--accent);text-transform:uppercase}h1{font-size:clamp(30px,5vw,50px);letter-spacing:-.045em;line-height:1.05;margin:10px 0 8px}h2{font-size:28px;line-height:1.2;letter-spacing:-.025em;margin:43px 0 12px;border-bottom:1px solid var(--line);padding-bottom:10px}h3{font-size:20px;line-height:1.3;margin:26px 0 8px}h4{margin:17px 0 4px;font-size:16px}p{margin:8px 0 14px}.lead{font-size:19px;color:var(--muted);max-width:760px}.version{font-weight:750;color:var(--accent);font-size:16px}ul,ol{padding-left:24px}li{margin:5px 0}kbd,code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.91em;overflow-wrap:anywhere}kbd{background:#e8f2ef;color:#154b3c;padding:1px 5px;border:1px solid #c4d9d2;border-radius:4px;font-weight:700;white-space:nowrap}code{background:#f1f5f5;padding:1px 4px;border-radius:3px}pre{font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;background:#f2f6f6;padding:16px;border-radius:7px;border:1px solid var(--line);overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;margin:14px 0 20px;font-size:.94em}caption{text-align:left;font-weight:700;margin-bottom:5px}th,td{text-align:left;vertical-align:top;padding:9px 11px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{background:#e9f2ef;color:#184639}tbody tr:nth-child(even){background:#f7f9f9}.scroll{overflow-x:auto}.note,.warning{padding:13px 16px;margin:17px 0;border-left:4px solid var(--accent);background:var(--wash);border-radius:0 6px 6px 0}.warning{background:#fff6e7;border-color:#ae6413}.small{font-size:14px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:15px 0}.card{border:1px solid var(--line);border-radius:8px;padding:14px}.card strong{color:var(--accent)}.card p{margin:5px 0 0}.matrix{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:12px 0}.key{background:#203239;color:white;border-radius:5px;text-align:center;padding:8px 4px;font-size:13px;line-height:1.4}.key b{display:block;color:#b8e8d4;font-size:16px}.key.white{background:#eaf3ef;border:1px solid #c8d9d1;color:#172d27}.key.white b{color:var(--accent)}footer{margin-top:45px;border-top:1px solid var(--line);padding-top:16px;color:var(--muted);font-size:14px}
@@ -35,6 +35,7 @@
 <a href="#seq">SEQ — MIDI patterns</a>
 <a href="#song">SONG — arranger / live</a>
 <a href="#scene">SCENE — independent clips</a>
+<a href="#takes">TAKE — live performance recording</a>
 <a href="#midi">MIDI and performance</a>
 <a href="#trouble">Troubleshooting</a>
 <a href="#formats">File reference</a>
@@ -43,7 +44,7 @@
 <header class="hero" id="top">
 <div class="eyebrow">FM1 performance sampler · User manual</div>
 <h1>MASHINA<br>STREAMER</h1>
-<p class="version">Firmware v0.19.0</p>
+<p class="version">Firmware v0.20.0</p>
 <p class="lead">Six-track USB-streaming sampler, recorder and live MIDI sequencer. A complete guide to the controls, sounds, USB library, recordings, patterns, songs and scenes.</p>
 <p class="small">Standalone manual · Works offline · Use the contents links or your browser's Find command. The browser's Print option can create a PDF.</p>
 </header>
@@ -135,7 +136,7 @@
 </tbody></table>
 <h3>HOME 3/3 — METRONOME</h3>
 <table><thead><tr><th>Control</th><th>Function</th></tr></thead><tbody>
-<tr><td>K1 CLICK VOL</td><td>0–100%. Three times the previous firmware’s click amplitude at the same setting. Zero is silent, including during count-in. Clicks use the shared output and hardware MASTER, not a sampler voice or USB stream.</td></tr>
+<tr><td>K1 CLICK VOL</td><td>0–100%. Twice the v0.19 click amplitude at the same setting (50% matches the old 100%). Zero is silent, including during count-in. Clicks use the shared output and hardware MASTER, not a sampler voice or USB stream.</td></tr>
 <tr><td>K2 NUMERATOR</td><td>1–16 beats per bar.</td></tr>
 <tr><td>K3 DENOM.</td><td>2, 4, 8 or 16. The beat unit determines the click spacing; BPM remains quarter notes per minute.</td></tr>
 <tr><td>K4 CLICK MODE</td><td>REC: clicks while realtime recording is queued or running. ALWAYS: clicks whenever normal MIDI playback is ready, including during song/scene performance. Preview and exclusive recording/storage operations pause the click.</td></tr>
@@ -376,9 +377,10 @@
 <tr><td>1</td><td>PIANO ROLL</td></tr><tr><td>2</td><td><a href="#seq-length">SETUP</a></td></tr><tr><td>3</td><td><a href="#seq-tools">EDIT TOOLS</a></td></tr><tr><td>4</td><td><a href="#pattern-banks">PATTERN BANKS</a></td></tr>
 <tr><td>5–7</td><td>SONG: <a href="#arrange">ARRANGE</a>, <a href="#song-live">LIVE</a>, <a href="#song-file">FILE</a></td></tr>
 <tr><td>8–10</td><td>SCENE: <a href="#scene-live">LIVE</a>, <a href="#combos">COMBINATIONS</a>, <a href="#scene-file">FILE</a></td></tr>
+<tr><td>11–12</td><td>TAKE: <a href="#takes">ARR and FILE</a></td></tr>
 </tbody></table>
 <h3>SEQ 1/4 — Piano roll</h3>
-<p>Each column is a sixteenth-note step; each row is a chromatic pitch. Bright green marks a note onset, darker green its held duration; the gold outline shows the cursor and the gray-blue column is the playhead. The screen displays 16 steps and 12 pitches at once, with beat and bar divisions marked in the grid. The selected note and its velocity and duration appear below the grid.</p>
+<p>Each column is a sixteenth-note step; each row is a chromatic pitch. Bright green marks a note onset, darker green its held duration; the gold outline shows the cursor and the gray-blue column is the playhead. The screen displays 16 steps and 12 pitches at once, with beat and bar divisions marked in the grid. The selected note and its velocity and duration appear below the grid. Opening the piano roll or switching patterns/tracks focuses the octave of the earliest note on that lane; empty lanes start at C4. K2 still lets you browse freely.</p>
 <table><thead><tr><th>Control</th><th>Action</th></tr></thead><tbody>
 <tr><td>K1 / K2</td><td>Move horizontally by step / vertically by pitch.</td></tr>
 <tr><td>K3 / K4</td><td>Velocity 1–127 / gate length in steps. Edits the selected note, or sets defaults for the next note in an empty cell.</td></tr>
@@ -493,6 +495,15 @@
 <h4>Practical limits and timing</h4>
 <p>Scenes share the 3,072-event pool with ordinary working patterns and share the 17-onset/voice budget. Active and prepared clips occupy memory, rather than all 96 assignments. A cold USB clip may defer a launch to the next eligible boundary. A combination whose files are missing, invalid or too large to stage fails without replacing already active clips. Reassign a slot if its source MPT was moved, renamed or deleted. Large dense arrangements can run out of event or voice capacity even though many USB files are available.</p>
 </section>
+<section id="takes">
+<h2>Live performance recording — TAKE (SEQ pages 11–12)</h2>
+<p>Capture a live song or scene performance as an editable timed arrangement, not an audio WAV. Prepare and save the named patterns first. Assign the song keys or scene clips/combinations as usual. A take stores the pattern names, actual launch times, ONCE/LOOP settings and scene stop actions. It does not record manual notes, knob changes, CC automation, tempo changes or audio. Saved takes reference the current project’s pattern files; do not rename or delete required patterns.</p>
+<ol><li>Stop the transport and use SELECT to reach TAKE ARR. K1 selects SONG or SCENE; K3 selects ARM. Press OCT+ (confirm again if replacing unsaved edits).</li><li>The corresponding LIVE page opens. Play your assigned white keys (and black bank/track keys) or assigned MIDI controller. Scene black keys 7/8 stop the selected track/all tracks, and 9–11 select combination banks. Each actual launch is captured; canceled or unready requests are not. The first launch starts the take at its musical substep position.</li><li>Press PLAY to finish. TAKE ARR opens automatically. PLAY again replays the arrangement. PLAY during replay stops it.</li><li>Turn SELECT to TAKE FILE, select SAVE or SAVE AS with K2, press OCT+, edit the name if needed using K3/K4, then OCT+ to save. LOAD retrieves a selected take. DELETE removes one selected file after confirmation. REFRESH rescans. OCT− cancels.</li></ol>
+<h3>Editing the timed arrangement</h3>
+<p>In TAKE ARR K2 selects a row, PRESETS selects a scene track, and K4 shifts the row time in 1/24 of a sixteenth step (96 ticks per quarter note). Rows remain in chronological order. K3 chooses an action: DELETE removes the selected event; END lets K4 trim or extend the ending; STOP or KEEP changes the selected track command; REPLACE uses the currently selected named pattern in PATTERN BANKS (scene source lane selected on SCENE LIVE); CLOSE releases the take from memory. OCT+ applies the selected action. Use CLOSE only after saving if you wish to keep the take. The displayed time is zero-based sixteenth-step number plus substep, with recorded BPM shown below.</p>
+<p>One take in memory, up to 512 launch rows and 256 distinct pattern/lane references. Store as many named .MPR takes on the USB as space permits; default names TAK00001, TAK00002, etc. The recorded meter must match HOME meter during playback; playback uses the current BPM. Clips are staged on demand from USB: if a required clip cannot be prepared before its recorded timestamp, playback stops with a clear error instead of silently shifting timing. Very close launches or large dense clips may exceed the USB or shared note-cache budget. The take workspace shares memory with sample EDIT and pattern undo history; save/close a take before using those tools.</p>
+<p>Files: <code>PROJECTS/&lt;PROJECT&gt;/TAKES/&lt;NAME&gt;.MPR</code>. Project SAVE AS copies saved takes and their pattern banks. This is a hardware-test feature; verify actual launch timing and USB performance on your setup.</p>
+</section>
 <section id="midi">
 <h2>16. MIDI, playback and performance</h2>
 <table><thead><tr><th>Topic</th><th>Behavior</th></tr></thead><tbody>
@@ -533,11 +544,12 @@
 <tr><td>.MPT</td><td>Named MIDI pattern (six lanes or a saved single lane). PATTERNS/&lt;BANK&gt;/.</td></tr>
 <tr><td>.MSG</td><td>Song arrangement, live key assignments and launch settings. SONGS/.</td></tr>
 <tr><td>.MSC</td><td>Scene clip references, combinations and launch settings. SCENES/.</td></tr>
+<tr><td>.MPR</td><td>Timed live song/scene arrangement. TAKES/.</td></tr>
 <tr><td>.MID</td><td>Exported Standard MIDI File for another sequencer/DAW. Project root.</td></tr>
 <tr><td>WIFI.KEY</td><td>USB-specific private hotspot credentials. STREAMER root; not a preset or sample.</td></tr>
 <tr><td>.FWSC</td><td>Audited firmware package for MASHINA LOADER; not a project, song or sample. Keep a recovery package and verified backup.</td></tr>
 </tbody></table>
 </section>
-<footer><strong>MASHINA STREAMER v0.19.0</strong> · FM1 user manual<br>Matches the v0.19.0 firmware controls. Development guide; physical testing of the new edit tools and mute/solo remains necessary. <a href="#top">Back to top</a></footer>
+<footer><strong>MASHINA STREAMER v0.20.0</strong> · FM1 user manual<br>Matches the v0.20.0 firmware controls. Development guide; physical testing of the live-take recorder and replay remains necessary. <a href="#top">Back to top</a></footer>
 </main></div>
 </body></html>

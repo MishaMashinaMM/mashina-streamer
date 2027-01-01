@@ -13,7 +13,7 @@ REQUIRED = {
     "lfo", "rec", "wifi", "multisample", "edit", "chop", "loop", "save",
     "seq", "seq-length", "pattern-banks", "song", "arrange", "song-live",
     "song-file", "scene", "scene-live", "combos", "scene-file",
-    "midi", "trouble", "formats",
+    "takes", "midi", "trouble", "formats",
 }
 
 

@@ -167,7 +167,7 @@ void pv_arm(pv_player *p,pv_memory *memory){
     unsigned reserved=(p->arena_used+PV_PAGE-1u)/PV_PAGE;
     unsigned pool_pages=PV_PAGES-reserved;
     p->capacity=(p->samples||p->multi_samples)?PV_MAX_VOICES:0;
-    p->bpm=p->clock_bpm=120;p->clock_phase=p->clock_tick=0;p->clock_edge=1;p->pending_count=0;
+    p->bpm=p->clock_bpm=120;p->clock_phase=p->clock_steps=p->clock_tick=0;p->clock_edge=1;p->pending_count=0;
     p->bar_ticks=SQ_BAR;p->beat_ticks=4;p->clock_cycle=8u*SQ_BAR;p->metro_volume=p->metro_enabled=p->metro_left=0;
     p->pool=memory->pages+reserved;p->sector_count=p->capacity?pool_pages*8u:0;p->free_count=p->sector_count;
     for(unsigned i=0;i<p->free_count;i++)p->free_ids[i]=(uint16_t)i;
@@ -236,8 +236,8 @@ void pv_set_timing(pv_player *p,unsigned track,unsigned quantize,unsigned sync){
     t->quantize=(uint8_t)quantize;t->sync=(uint8_t)sync;
 }
 int pv_reset_grid(pv_player *p){
-    if(pv_active(p)||pv_pending(p)||(p->sequence&&(p->sequence->armed||p->sequence->running)))return 0;
-    p->clock_phase=p->clock_tick=0;p->clock_edge=1;p->metro_left=0;return 1;
+    if(pv_active(p)||pv_pending(p)||(p->sequence&&(p->sequence->armed||p->sequence->running||p->sequence->timed)))return 0;
+    p->clock_phase=p->clock_steps=p->clock_tick=0;p->clock_edge=1;p->metro_left=0;return 1;
 }
 uint32_t pv_track_rate(const pv_player *p,unsigned t){
     if(t>=PV_TRACKS||!(p->mask&(1u<<t)))return 0;
@@ -889,19 +889,34 @@ static void grid_dispatch(pv_player *p){
         pending_remove(p,i);activate_voice(p,a,1);
     }
 }
+/* 96 PPQN modulo 2^32, with an exact integer subdivision of the rational
+ * sample clock. A take is far shorter than the signed comparison half-range. */
+uint32_t pv_clock_time(const pv_player *p){return p->clock_steps*SQ_PHASES+p->clock_phase/(PV_GRID_DEN/SQ_PHASES);}
 static uint32_t clock_slice(pv_player *p,uint32_t frames){
     if(!p||!frames)return frames;
     sync_refresh(p);
-    unsigned seq=p->sequence&&(p->sequence->running||p->sequence->armed);
+    sq_transport *q=p->sequence;
+    unsigned seq=q&&(q->running||q->armed||q->timed);
     if(!p->pending_count&&!seq&&!p->metro_enabled)return frames;
-    if(seq&&(p->clock_edge||(p->sequence->armed&&!p->sequence->division&&!p->sequence->chain))){
-        if(p->sequence->scene)sq_scene_tick(p->sequence,p->clock_tick,p->clock_edge,sequence_emit,p);
-        else sq_tick(p->sequence,p->clock_tick,sequence_emit,p);
+    uint32_t now=pv_clock_time(p);
+    if(q&&q->timed){
+        int32_t left=(int32_t)(q->deadline-now);
+        q->timed_due=(uint8_t)(left<=0);
+        /* At an edge, stage a launch after this edge or at the following
+           edge. Earlier steps retain their own lookahead. */
+        q->timed_prep=(uint8_t)(left>0&&left<=(int32_t)SQ_PHASES);
+        if(q->timed_due&&q->timed_stop){pv_seq_stop(p);seq=0;}
+    }
+    if(seq&&(p->clock_edge||(q->armed&&!q->division&&!q->chain&&(!q->timed||q->timed_due)))){
+        uint32_t serial=q->launch_serial;
+        if(q->scene)sq_scene_tick(q,p->clock_tick,p->clock_edge,sequence_emit,p);
+        else sq_tick(q,p->clock_tick,sequence_emit,p);
+        if(serial!=q->launch_serial)q->launch_time=now;
     }
     if(seq){
         unsigned phase;
-        while((phase=sq_next_phase(p->sequence))<SQ_PHASES&&p->clock_phase>=PV_GRID_DEN*phase/SQ_PHASES)
-            sq_phase(p->sequence,phase,sequence_emit,p);
+        while((phase=sq_next_phase(q))<SQ_PHASES&&p->clock_phase>=PV_GRID_DEN*phase/SQ_PHASES)
+            sq_phase(q,phase,sequence_emit,p);
     }
     grid_dispatch(p);
     if(p->metro_enabled&&p->clock_edge&&p->clock_tick%pv_beat(p)==0){
@@ -911,7 +926,12 @@ static uint32_t clock_slice(pv_player *p,uint32_t frames){
     unsigned rate=clock_rate(p);
     uint32_t n=(PV_GRID_DEN-p->clock_phase+rate-1u)/rate;
     if(seq){
-        unsigned phase=sq_next_phase(p->sequence);
+        unsigned phase=sq_next_phase(q);
+        if(q->timed){
+            int32_t left=(int32_t)(q->deadline-now);
+            unsigned phase_now=p->clock_phase/(PV_GRID_DEN/SQ_PHASES);
+            if(left>0&&left<(int32_t)(SQ_PHASES-phase_now)&&phase_now+(unsigned)left<phase)phase=phase_now+(unsigned)left;
+        }
         if(phase<SQ_PHASES){
             uint32_t boundary=PV_GRID_DEN*phase/SQ_PHASES;
             if(boundary>p->clock_phase){uint32_t sub=(boundary-p->clock_phase+rate-1u)/rate;if(sub<n)n=sub;}
@@ -928,7 +948,7 @@ static void clock_advance(pv_player *p,uint32_t frames){
     while(frames){
         unsigned n=frames>1000000u?1000000u:frames;frames-=n;
         phase+=n*rate;edge=0;
-        while(phase>=PV_GRID_DEN){phase-=PV_GRID_DEN;if(++p->clock_tick>=(p->clock_cycle?p->clock_cycle:128u))p->clock_tick=0;edge=1;}
+        while(phase>=PV_GRID_DEN){phase-=PV_GRID_DEN;p->clock_steps++;if(++p->clock_tick>=(p->clock_cycle?p->clock_cycle:128u))p->clock_tick=0;edge=1;}
     }
     p->clock_phase=phase;p->clock_edge=(uint8_t)(edge&&phase<rate);
 }
@@ -1072,7 +1092,7 @@ static void metro_mix(pv_player *p,int32_t *out,uint32_t frames){
     unsigned left=p->metro_left,level=p->metro_volume,mask=p->metro_accent?8u:16u;
     if(!p->metro_accent)level=(level+1u)/2u;
     for(unsigned j=0;j<frames&&left;j++,left--){
-        int32_t x=(int32_t)((left*level*3u)>>2);if(left&mask)x=-x;
+        int32_t x=(int32_t)((left*level*6u)>>2);if(left&mask)x=-x;
         out[2u*j]+=x;out[2u*j+1u]+=x;
     }
     p->metro_left=(uint16_t)left;

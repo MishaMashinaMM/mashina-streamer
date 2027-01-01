@@ -39,7 +39,8 @@ typedef struct {
     volatile uint8_t mute_mask,solo_mask;
     volatile uint16_t division;
     volatile uint16_t remaining,queued_limit;
-    volatile uint32_t launch_serial;
+    volatile uint32_t launch_serial,launch_time,deadline;
+    volatile uint8_t timed,timed_stop,timed_due,timed_prep;
     volatile uint8_t scene,scene_active,scene_mask,scene_once,scene_queued_once;
     volatile uint8_t scene_slot[SQ_TRACKS],scene_key[SQ_TRACKS];
     uint8_t scene_queued_slot[SQ_TRACKS],scene_queued_key[SQ_TRACKS];
@@ -85,6 +86,10 @@ unsigned sq_quant_phase(unsigned phase,unsigned strength,unsigned *next);
 int sq_put_timed(sq_bank *,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
 int sq_record_on_timed(sq_bank *,sq_transport *,sq_capture *,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
 void sq_start(sq_transport *,unsigned pattern);
+/* Timed requests use the unwrapped 96-PPQN audio clock.
+ * Set only after a successful ordinary division=0 request. */
+void sq_timed(sq_transport *,uint32_t deadline,unsigned stop);
+unsigned sq_first_note(const sq_bank *,unsigned pattern,unsigned track,unsigned fallback);
 /* Wait for the next downbeat, then count 0/1/2 complete bars before launch. */
 void sq_start_counted(sq_transport *,unsigned pattern,unsigned bar,unsigned bars);
 void sq_request(sq_transport *,unsigned pattern,unsigned division,unsigned ticks,unsigned chain);

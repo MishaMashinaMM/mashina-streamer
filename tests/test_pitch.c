@@ -693,6 +693,23 @@ static void sequence_microtiming(void){
     pv_seq_stop(&p);assert(!pv_active(&p));
     puts("sample-exact substep/swing onset and same-pitch dual lookahead PASS");
 }
+static void timed_take(void){
+    disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];setup(&d,&p,v,e,44100);
+    assert(!pv_prepare_region(&p,&v[0],&e[0],&memory,0,1800));
+    pv_arm(&p,&memory);pv_set_bpm(&p,120);
+    static sq_bank b;sq_init(&b);sq_transport q;sq_bind(&q,&b);
+    assert(sq_put(&b,0,0,0,60,100,4)==1);
+    pv_seq_attach(&p,&q,1);sq_request(&q,0,0,0,0);sq_timed(&q,35,0);
+    uint32_t start=(uint32_t)(((uint64_t)PV_GRID_DEN*35u+120u*4u*24u-1u)/(120u*4u*24u));
+    render_silent(&p,start);assert(q.launch_serial==0);
+    int16_t out[2];int32_t mix[1];pv_render(&p,out,mix,1);
+    assert(q.launch_serial==1&&q.launch_time==35&&q.running&&!q.timed);
+    sq_timed(&q,59,1);
+    uint32_t stop=(uint32_t)(((uint64_t)PV_GRID_DEN*59u+120u*4u*24u-1u)/(120u*4u*24u));
+    for(uint32_t i=start+1u;i<stop;i++){pv_render(&p,out,mix,1);}
+    assert(q.running);pv_render(&p,out,mix,1);assert(!q.running&&!q.timed);
+    puts("timed live take launch/stop PASS");
+}
 static void sequence_streamed(void){
     disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];setup(&d,&p,v,e,22050);
     static sq_bank b;sq_init(&b);sq_transport q;sq_bind(&q,&b);
@@ -726,7 +743,7 @@ static void metronome_test(void){
         for(unsigned j=0;j<n;j++){
             if(at+j==next){within=384;beat++;next=grid_frame(beat*2u,137);}
             unsigned accented=(beat-1u)%7u==0,level=accented?100u:50u;
-            int32_t x=(int32_t)((within*level*3u)>>2)*128;
+            int32_t x=(int32_t)((within*level*6u)>>2)*128;
             if(within&(accented?8u:16u))x=-x;
             assert(pcm[2u*j]==x&&pcm[2u*j+1u]==x);if(within)within--;
         }
@@ -749,7 +766,7 @@ static void metronome_test(void){
     puts("sample-accurate accented 7/8 click across clock wrap, 5/4, FX output, mute and counted recording start PASS");
 }
 int main(void){
-    metronome_test();sequence_clock();sequence_microtiming();sequence_streamed();
+    metronome_test();sequence_clock();sequence_microtiming();timed_take();sequence_streamed();
     preview_region();looping();quantize();synced_loops();
     stereo_controls();mix_levels();parser();exact(44100,6,60,65536);exact(22050,6,72,65536);
     exact(44100,1,72,131072);exact(44100,1,48,32768);
