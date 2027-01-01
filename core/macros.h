@@ -22,5 +22,7 @@ void cc_defaults(cc_bank *b);
 int cc_valid(const cc_bank *b);
 unsigned cc_get(unsigned id,const st_track *t,const fx_eq *eq,const cc_bank *b);
 void cc_set(unsigned id,st_track *t,fx_eq *eq,cc_bank *b,unsigned value);
+unsigned cc_live_get(unsigned,const pv_track *);
+void cc_live_set(unsigned,pv_track *,unsigned);
 int cc_match(const cc_row *r,cc_runtime *state,unsigned index,unsigned channel,unsigned cc,unsigned value,unsigned *out);
 #endif

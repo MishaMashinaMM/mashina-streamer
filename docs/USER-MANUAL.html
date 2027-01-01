@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="firmware-version" content="0.21.1">
-<title>MASHINA STREAMER v0.21.1 — User Manual</title>
+<meta name="firmware-version" content="0.23.0">
+<title>MASHINA STREAMER v0.23.0 — User Manual</title>
 <style>
 :root{color-scheme:light;--ink:#18252a;--muted:#52646b;--accent:#096750;--blue:#285c82;--paper:#fff;--line:#d7e1e3;--wash:#f2f7f6}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:1rem}body{margin:0;background:#eaf0ef;color:var(--ink);font:16px/1.63 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}a{color:var(--accent);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}a:focus-visible{outline:3px solid #2a9074;outline-offset:3px}.layout{max-width:1340px;margin:auto;display:grid;grid-template-columns:245px minmax(0,1fr);gap:30px;padding:25px}.toc{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto;padding:15px 17px 20px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}.toc strong{display:block;font-size:13px;letter-spacing:.08em;margin:4px 0 12px}.toc a{display:block;padding:5px 0;text-decoration:none;color:var(--ink);font-size:14px}.toc a:hover{color:var(--accent);text-decoration:underline}.toc .sub{padding-left:17px;color:var(--muted)}main{min-width:0;background:var(--paper);padding:clamp(20px,4vw,55px);border:1px solid var(--line);border-radius:12px}.hero{border-bottom:4px solid var(--accent);padding:0 0 25px;margin-bottom:28px}.eyebrow{font:700 12px/1.5 system-ui;letter-spacing:.13em;color:var(--accent);text-transform:uppercase}h1{font-size:clamp(30px,5vw,50px);letter-spacing:-.045em;line-height:1.05;margin:10px 0 8px}h2{font-size:28px;line-height:1.2;letter-spacing:-.025em;margin:43px 0 12px;border-bottom:1px solid var(--line);padding-bottom:10px}h3{font-size:20px;line-height:1.3;margin:26px 0 8px}h4{margin:17px 0 4px;font-size:16px}p{margin:8px 0 14px}.lead{font-size:19px;color:var(--muted);max-width:760px}.version{font-weight:750;color:var(--accent);font-size:16px}ul,ol{padding-left:24px}li{margin:5px 0}kbd,code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.91em;overflow-wrap:anywhere}kbd{background:#e8f2ef;color:#154b3c;padding:1px 5px;border:1px solid #c4d9d2;border-radius:4px;font-weight:700;white-space:nowrap}code{background:#f1f5f5;padding:1px 4px;border-radius:3px}pre{font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;background:#f2f6f6;padding:16px;border-radius:7px;border:1px solid var(--line);overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;margin:14px 0 20px;font-size:.94em}caption{text-align:left;font-weight:700;margin-bottom:5px}th,td{text-align:left;vertical-align:top;padding:9px 11px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{background:#e9f2ef;color:#184639}tbody tr:nth-child(even){background:#f7f9f9}.scroll{overflow-x:auto}.note,.warning{padding:13px 16px;margin:17px 0;border-left:4px solid var(--accent);background:var(--wash);border-radius:0 6px 6px 0}.warning{background:#fff6e7;border-color:#ae6413}.small{font-size:14px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:15px 0}.card{border:1px solid var(--line);border-radius:8px;padding:14px}.card strong{color:var(--accent)}.card p{margin:5px 0 0}.matrix{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:12px 0}.key{background:#203239;color:white;border-radius:5px;text-align:center;padding:8px 4px;font-size:13px;line-height:1.4}.key b{display:block;color:#b8e8d4;font-size:16px}.key.white{background:#eaf3ef;border:1px solid #c8d9d1;color:#172d27}.key.white b{color:var(--accent)}footer{margin-top:45px;border-top:1px solid var(--line);padding-top:16px;color:var(--muted);font-size:14px}
@@ -33,6 +33,7 @@
 <a class="sub" href="#loop">Loops and tails</a>
 <a href="#save">SAVE — projects</a>
 <a href="#seq">SEQ — MIDI patterns</a>
+<a href="#automation">SEQ — parameter automation</a>
 <a href="#song">SONG — arranger / live</a>
 <a href="#scene">SCENE — independent clips</a>
 <a href="#takes">TAKE — live performance recording</a>
@@ -44,7 +45,7 @@
 <header class="hero" id="top">
 <div class="eyebrow">FM1 performance sampler · User manual</div>
 <h1>MASHINA<br>STREAMER</h1>
-<p class="version">Firmware v0.21.1</p>
+<p class="version">Firmware v0.23.0</p>
 <p class="lead">Six-track USB-streaming sampler, recorder and live MIDI sequencer. A complete guide to the controls, sounds, USB library, recordings, patterns, songs and scenes.</p>
 <p class="small">Standalone manual · Works offline · Use the contents links or your browser's Find command. The browser's Print option can create a PDF.</p>
 </header>
@@ -371,14 +372,14 @@
 </section>
 <section id="seq">
 <h2>13. SEQ — MIDI pattern sequencer (SEQ pages 1–4)</h2>
-<p>Patterns contain up to six MIDI lanes, one per sampler track. Each lane can independently be 1–64 sixteenth-note steps; shorter lanes loop on their own. A step may contain a chord or multiple drum hits. Saved patterns are USB-limited, not limited to the eight resident working/cache slots. The shared RAM note pool is 3,072 events with up to 1,024 per ordinary pattern. At most 17 new onsets per edge are handled; stream/voice capacity also applies.</p>
+<p>Patterns contain up to six MIDI lanes, one per sampler track. Each lane can independently be 1–64 sixteenth-note steps; shorter lanes loop on their own. A step may contain a chord or multiple drum hits. Saved patterns are USB-limited, not limited to the eight resident working/cache slots. The shared RAM pool is 3,072 note and automation events combined, with up to 1,024 per ordinary pattern. At most 17 new onsets per edge are handled; stream/voice capacity also applies.</p>
 <h3>SEQ pages</h3>
 <table><thead><tr><th>SELECT position</th><th>Page</th></tr></thead><tbody>
 <tr><td>1</td><td>PIANO ROLL</td></tr><tr><td>2</td><td><a href="#seq-length">SETUP</a></td></tr><tr><td>3</td><td><a href="#seq-tools">EDIT TOOLS</a></td></tr><tr><td>4</td><td><a href="#pattern-banks">PATTERN BANKS</a></td></tr>
 <tr><td>5–7</td><td>SONG: <a href="#arrange">ARRANGE</a>, <a href="#song-live">LIVE</a>, <a href="#song-file">FILE</a></td></tr>
 <tr><td>8–10</td><td>SCENE: <a href="#scene-live">LIVE</a>, <a href="#combos">COMBINATIONS</a>, <a href="#scene-file">FILE</a></td></tr>
 <tr><td>11–12</td><td>TAKE: <a href="#takes">ARR and FILE</a></td></tr>
-</tbody></table>
+<tr><td>13</td><td><a href="#automation">AUTOMATION</a></td></tr></tbody></table>
 <h3>SEQ 1/4 — Piano roll</h3>
 <p>Each column is a sixteenth-note step; each row is a chromatic pitch. Bright green marks a note onset, darker green its held duration; the gold outline shows the cursor and the gray-blue column is the playhead. The screen displays 16 steps and 12 pitches at once, with beat and bar divisions marked in the grid. The selected note and its velocity and duration appear below the grid. Opening the piano roll or switching patterns/tracks focuses the octave of the earliest note on that lane; empty lanes start at C4. K2 still lets you browse freely.</p>
 <table><thead><tr><th>Control</th><th>Action</th></tr></thead><tbody>
@@ -427,7 +428,7 @@
 </tbody></table>
 <p>For first-time SAVE, SAVE AS or SAVE LANE, the default name increments from the highest generic name in that bank: PAT00001, PAT00002, etc. Use a custom 1–8 character FAT-safe name if desired. An asterisk indicates unsaved RAM edits. Create and browse any number of banks within USB capacity. New directory scans, writes and mutations require silence; cached selection and background pattern loads are allowed during performance. Unsaved, selected, queued and sounding slots are protected against eviction. If cache space runs out, save dirty working patterns before trying again.</p>
 <h3>MIDI export from SEQ 2/4</h3>
-<p>Save a project, stop all sound and press OCT+ twice on SETUP. OCT− cancels. The firmware creates <code>P01_0001.MID</code> or the next unused name in the active project folder. It is Standard MIDI File type 1: tempo/current time signature track plus six channel/velocity-aware MIDI tracks. The longest lane rounded up to a bar determines export duration; shorter lanes repeat and final note-offs are clipped at the end. MIDI export includes recorded substep timing and swing; it contains no audio or effects. New MPT2 files preserve substep offsets; earlier MPT1 files remain readable with zero timing offsets. Named pattern files are separate from MIDI exports; song and scene MIDI export are not provided in this version.</p>
+<p>Save a project, stop all sound and press OCT+ twice on SETUP. OCT− cancels. The firmware creates <code>P01_0001.MID</code> or the next unused name in the active project folder. It is Standard MIDI File type 1: tempo/current time signature track plus six channel/velocity-aware MIDI tracks. The longest lane rounded up to a bar determines export duration; shorter lanes repeat and final note-offs are clipped at the end. MIDI export includes recorded substep timing and swing; it contains no audio or effects. MPT2 files preserve substep offsets; MPT3 adds parameter motion. Earlier MPT1 files remain readable with zero timing offsets. Named pattern files are separate from MIDI exports; song and scene MIDI export are not provided in this version.</p>
 </section>
 <section id="song">
 <h2>14. SONG — arrangement and whole-pattern launching (SEQ pages 5–7)</h2>
@@ -510,6 +511,24 @@
 <p>Arrangement capture writes compact launch rows to USB while prioritizing sample refill. If the launch buffer fills or the stick cannot allocate another safe extent, capture stops and attempts to publish only the verified prefix. On USB ERROR / CHECK STICK, repair and back up the volume before further writes. Empty arrangements are not published.</p>
 <p>Files are under <code>STREAMER/PROJECTS/&lt;PROJECT&gt;/TAKES/</code>. Project SAVE AS copies saved MPR files and preserves historical WAV files from older firmware. The capture workspace shares memory with sample EDIT and pattern undo history; normal sample streaming memory is unchanged. Test capture on your own stick before relying on it for a performance. External microphone and Wi-Fi recording in REC remain available.</p>
 </section>
+<section id="automation">
+<h2>SEQ — parameter automation (page 13)</h2>
+<p>Save automated sound movements in the current pattern, alongside its notes. Each track has independent motion and length. Pattern, song, scene and MPR arrangement replay use the automation in the saved pattern. The MPR itself records launches, not independent knob movements.</p>
+<table><thead><tr><th>Control</th><th>Action</th></tr></thead><tbody>
+<tr><td>K1 TARGET</td><td>Choose one of 24 track FX controls, volume or pan.</td></tr>
+<tr><td>K2 STEP</td><td>Select a sixteenth-note step within the lane.</td></tr>
+<tr><td>K3 VALUE</td><td>Set the target value; pan is 0 left / 100 center / 200 right. Other values follow the corresponding FX control.</td></tr>
+<tr><td>K4 SHAPE</td><td>HOLD keeps the point's value until another point. LINEAR interpolates toward the next point at each step; the final point holds until the loop restarts.</td></tr>
+<tr><td>PRESETS</td><td>Select track 1–6.</td></tr>
+<tr><td>ALGORITHM</td><td>While stopped choose PLAY (motion enabled), RECORD (armed) or BYPASS (motion disabled, points retained).</td></tr>
+<tr><td>OCT+ / OCT−</td><td>While stopped add/replace the point or delete it. X marks stored points, ^ the selected step, + the playback position.</td></tr>
+<tr><td>PLAY</td><td>Run/stop the current pattern.</td></tr>
+</tbody></table>
+<h3>Record a performance of parameter changes</h3>
+<ol><li>Load or create a pattern and set the base sound in FX/GLO.</li><li>Open AUTOMATION using SELECT, choose RECORD with ALGORITHM, and choose HOLD or LINEAR for new points with K4. Optionally arm note OVERDUB or REPLACE on SETUP before starting; otherwise leave note entry OFF.</li><li>Press PLAY. Any selected HOME count-in is respected. After the pattern begins, switch to FX or GLO mixer and move supported knobs, or send assigned MIDI CC messages. Each touched parameter records at its track's current step. A later change of the same target at that step replaces the earlier value; other points and notes are preserved.</li><li>Press PLAY on FX/GLO or return to AUTOMATION and press PLAY to stop. Recording disarms. The unautomated base settings return; replay to hear the motion. Repeat to overdub additional targets.</li><li>Refine or delete points on AUTOMATION, then save through PATTERN BANKS or project SAVE. Pattern duplication and track copy include motion. Note-only transposition/velocity changes ignore motion. Note REPLACE leaves existing automation intact.</li></ol>
+<p>Automation uses sixteenth-note resolution (including LINEAR transitions), not audio-rate modulation. Global BPM/EQ, sample assignment, routing, transpose and trigger offset are not automation targets; their ordinary controls and CC macros still work. Manual controls update the base when not recording. Automation restarts from base at each lane loop or launch and restores base on stop. MIDI export contains notes/timing, not proprietary FX motion.</p>
+<p>Notes and points share the existing 1,024-events-per-pattern and 3,072-resident-event pool. A full pool stops motion recording with AUTOMATION FULL; save other working patterns and free cache space before adding more. No extra audio buffering is reserved for motion.</p>
+</section>
 <section id="midi">
 <h2>16. MIDI, playback and performance</h2>
 <table><thead><tr><th>Topic</th><th>Behavior</th></tr></thead><tbody>
@@ -557,6 +576,6 @@
 <tr><td>.FWSC</td><td>Audited firmware package for MASHINA LOADER; not a project, song or sample. Keep a recovery package and verified backup.</td></tr>
 </tbody></table>
 </section>
-<footer><strong>MASHINA STREAMER v0.21.1</strong> · FM1 user manual<br>Matches the v0.21.1 firmware controls. Development guide; physical testing of MPR capture and MAP controls remains necessary. <a href="#top">Back to top</a></footer>
+<footer><strong>MASHINA STREAMER v0.23.0</strong> · FM1 user manual<br>Matches the v0.23.0 firmware controls. Test automation, MPR capture and MAP assignment on your FM1 before live use. <a href="#top">Back to top</a></footer>
 </main></div>
 </body></html>

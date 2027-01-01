@@ -404,6 +404,7 @@ static void note_release(pv_player *p,pv_voice *a){
 }
 static void sequence_emit(void *ctx,unsigned kind,unsigned t,unsigned note,unsigned velocity){
     pv_player *p=ctx;
+    if(kind==SQ_AUTOMATION||kind==SQ_AUTO_RESET){if(p->automation)p->automation(p,kind,t,note,velocity);return;}
     if(kind==SQ_STOP||kind==SQ_CLEAR_STAGE||kind==SQ_CLEAR_TRACK||kind==SQ_MUTE_TRACK){
         for(unsigned i=0;i<p->capacity;i++){
             pv_voice *a=&p->voice[i];
@@ -438,6 +439,7 @@ static void sequence_emit(void *ctx,unsigned kind,unsigned t,unsigned note,unsig
 void pv_seq_attach(pv_player *p,sq_transport *q,unsigned gate_mask){
     p->sequence=q;p->sequence_gate=gate_mask;
 }
+void pv_seq_auto_enable(pv_player *p,unsigned enabled){if(p->sequence)sq_auto_enable(p->sequence,enabled,sequence_emit,p);}
 void pv_seq_stop(pv_player *p){if(p->sequence)sq_stop(p->sequence,sequence_emit,p);}
 void pv_seq_mixer(pv_player *p,unsigned mute,unsigned solo){if(p->sequence)sq_mixer(p->sequence,mute,solo,sequence_emit,p);}
 void pv_event_mask(pv_player *p,unsigned e,unsigned gate_mask){

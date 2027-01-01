@@ -55,7 +55,7 @@ static int project_dirs(mf_volume *v,uint32_t parent,st_catalog *c){
 static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,uint32_t size,st_catalog *active){
     uint8_t *b=w->bytes;
     if(size<SP_V1_HEADER+4||get32(b+4)!=size||crc(b,size-4)!=get32(b+size-4))return -1;
-    unsigned old=!memcmp(b,"MSP1",4),v2=!memcmp(b,"MSP2",4),v3=!memcmp(b,"MSP3",4),v4=!memcmp(b,"MSP4",4),v5=!memcmp(b,"MSP5",4),v6=!memcmp(b,"MSP6",4),v8=!memcmp(b,"MSP8",4),v9=!memcmp(b,"MSP9",4),header=old?SP_V1_HEADER:v2?SP_V2_HEADER:v3?SP_V3_HEADER:v4?SP_V4_HEADER:v5?SP_V5_HEADER:v6?SP_V6_HEADER:v9?SP_SEQ_HEADER:v8?SP_HEADER+2u+SQ_PATTERNS*SQ_TRACKS+1024u*6u:SP_HEADER;
+    unsigned old=!memcmp(b,"MSP1",4),v2=!memcmp(b,"MSP2",4),v3=!memcmp(b,"MSP3",4),v4=!memcmp(b,"MSP4",4),v5=!memcmp(b,"MSP5",4),v6=!memcmp(b,"MSP6",4),v8=!memcmp(b,"MSP8",4),v9=(!memcmp(b,"MSP9",4)||!memcmp(b,"MSPA",4)),header=old?SP_V1_HEADER:v2?SP_V2_HEADER:v3?SP_V3_HEADER:v4?SP_V4_HEADER:v5?SP_V5_HEADER:v6?SP_V6_HEADER:v9?SP_SEQ_HEADER:v8?SP_HEADER+2u+SQ_PATTERNS*SQ_TRACKS+1024u*6u:SP_HEADER;
     if((!old&&!v2&&!v3&&!v4&&!v5&&!v6&&!v8&&!v9&&memcmp(b,SP_MAGIC,4))||size<header+4)return -1;
     unsigned count=(size-header-4)/SP_RECORD;
     if(count>SP_MAX||header+count*SP_RECORD+4!=size)return -1;
@@ -229,7 +229,7 @@ int sp_save_sequence_from(mf_volume *v,st_catalog *cat,const char *name,int repl
         if(sp_load(v,cat,name,w,w->staged,&saved))return -1;
         for(unsigned i=0;i<PV_TRACKS;i++)if(w->staged[i].instrument)lock_folder(&cp,w->staged[i].instrument);
     }
-    memset(w->bytes,0,sizeof w->bytes);memcpy(w->bytes,seq?"MSP9":SP_MAGIC,4);
+    memset(w->bytes,0,sizeof w->bytes);memcpy(w->bytes,seq?"MSPA":SP_MAGIC,4);
     unsigned header=seq?SP_SEQ_HEADER:SP_HEADER;
     if(seq&&sq_encode_mask(seq,w->bytes+SP_HEADER,mask))return -1;/* Bytes 8-9: meter (00 00 means 4/4); 10-11 reserved. MASTER is never restored. */
     fx_eq eqa=eq?*eq:(fx_eq){0};if(!fx_eq_valid(&eqa))return -1;

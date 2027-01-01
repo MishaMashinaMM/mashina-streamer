@@ -18,6 +18,9 @@ static inline unsigned sq_beat_ticks(unsigned unit){return unit==2u?8u:unit==8u?
 static inline unsigned sq_bar_ticks(unsigned beats,unsigned unit){return sq_meter_valid(beats,unit)?beats*sq_beat_ticks(unit):SQ_BAR;}
 static inline unsigned sq_round_bar(unsigned steps,unsigned bar){return ((steps+bar-1u)/bar)*bar;}
 #define SQ_PHASES 24u /* 96 MIDI PPQN, 24 subdivisions per sixteenth */
+#define SQ_AUTO_FIRST 128u
+#define SQ_AUTO_TARGETS 26u /* 24 FX controls, track volume and pan */
+#define SQ_AUTO_LINEAR 0x80u
 #define SQ_EDGE_MAX 17u /* physical simultaneous voice limit */
 #define SQ_WIRE_SIZE (2u+SQ_PATTERNS*SQ_TRACKS+SQ_POOL_EVENTS*6u)
 /* 1-based event indices, zero is empty. Fixed shared polyphonic event pool,
@@ -30,7 +33,7 @@ typedef struct {
     uint8_t length[SQ_STORAGE_PATTERNS][SQ_TRACKS];
     uint8_t swing; /* 0..12 subdivisions on alternate sixteenths */
 } sq_bank;
-enum {SQ_OFF,SQ_ON,SQ_PREPARE,SQ_CLEAR_STAGE,SQ_STOP,SQ_CLEAR_TRACK,SQ_MUTE_TRACK,SQ_PREPARE_DELAY};
+enum {SQ_OFF,SQ_ON,SQ_PREPARE,SQ_CLEAR_STAGE,SQ_STOP,SQ_CLEAR_TRACK,SQ_MUTE_TRACK,SQ_PREPARE_DELAY,SQ_AUTOMATION,SQ_AUTO_RESET};
 typedef void (*sq_emit)(void *,unsigned kind,unsigned track,unsigned note,unsigned velocity);
 typedef struct {
     sq_bank *bank;
@@ -55,8 +58,20 @@ typedef struct {
     volatile uint32_t dropped;
     uint32_t serial;
     uint8_t skip[SQ_TRACKS][128];
+    uint16_t auto_point[SQ_TRACKS][SQ_AUTO_TARGETS];
+    uint8_t auto_age[SQ_TRACKS][SQ_AUTO_TARGETS];
+    uint32_t auto_ramps[SQ_TRACKS];
+    uint8_t auto_enabled,auto_active;
 } sq_transport;
 void sq_init(sq_bank *);
+static inline unsigned sq_is_auto(unsigned n){return n>=SQ_AUTO_FIRST&&n<SQ_AUTO_FIRST+SQ_AUTO_TARGETS;}
+/* Internal automation points cache the next point's value and distance.
+ * On disk duration=1 (hold) or 2 (linear), phase=0. */
+static inline unsigned sq_wire_duration(const sq_note *a){return sq_is_auto(a->note)?1u+!!(a->duration&SQ_AUTO_LINEAR):a->duration;}
+static inline unsigned sq_wire_phase(const sq_note *a){return sq_is_auto(a->note)?0:a->phase;}
+int sq_event_valid(unsigned note,unsigned value,unsigned duration,unsigned phase);
+void sq_auto_relink(sq_bank *,unsigned pattern,unsigned track);
+void sq_auto_enable(sq_transport *,unsigned,sq_emit,void *);
 int sq_put(sq_bank *,unsigned pattern,unsigned track,unsigned step,unsigned note,unsigned velocity,unsigned duration);
 int sq_remove(sq_bank *,unsigned pattern,unsigned track,unsigned step,unsigned note);
 const sq_note *sq_get(const sq_bank *,unsigned pattern,unsigned track,unsigned step,unsigned note);

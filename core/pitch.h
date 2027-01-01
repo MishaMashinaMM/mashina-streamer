@@ -116,6 +116,7 @@ typedef struct {
     uint8_t clock_bpm,beat_ticks,metro_volume,metro_enabled,metro_accent;
     uint16_t metro_left;
     sq_transport *sequence;
+    sq_emit automation;
     unsigned sequence_gate;
     volatile uint32_t sequence_misses;
     volatile uint32_t steals,rejected,waits,quant_drops,quant_waits,sync_rejects;
@@ -158,6 +159,7 @@ unsigned pv_pending(const pv_player *p);
    identity keeps sequencer note-offs/stop isolated from live MIDI/keys. */
 void pv_seq_attach(pv_player *,sq_transport *,unsigned gate_mask);
 void pv_seq_stop(pv_player *);
+void pv_seq_auto_enable(pv_player *,unsigned);
 void pv_seq_mixer(pv_player *,unsigned mute,unsigned solo);
 void pv_event(pv_player *p,unsigned e,unsigned gate);
 void pv_event_mask(pv_player *p,unsigned e,unsigned gate_mask);

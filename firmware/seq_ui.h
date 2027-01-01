@@ -8,7 +8,7 @@ static void ui_seq_overview(const sq_bank *bank,unsigned pattern,unsigned track,
     for(unsigned row=0;row<4;row++){
         for(unsigned j=0;j<16;j++){
             unsigned step=row*16u+j;
-            s[2u*j]=step>=bank->length[pattern][track]?' ':bank->head[pattern][track][step]?'X':'.';
+            s[2u*j]=step>=bank->length[pattern][track]?' ':bank->head[pattern][track][step]?(bank->event[bank->head[pattern][track][step]-1u].note<128u?'X':'A'):'.';
             s[2u*j+1u]=' ';
         }
         s[32]=0;text_region(12,142+row*14u,216,s,color,0,1,1);

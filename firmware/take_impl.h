@@ -128,7 +128,7 @@ static void take_finish(const char *why){
 }
 static void take_arm(void){
     if(take_dirty&&take_confirm!=1){take_confirm=1;take_status="DISCARD EDIT? OCT+ AGAIN";return;}
-    if(!project_name[0]||!mounted||!sel_quiet()||sequence_record||song_run||scene_mode||pattern_loading){take_status="SAVE PROJECT / STOP SOUND FIRST";return;}
+    if(!project_name[0]||!mounted||!sel_quiet()||sequence_record||auto_mode==1||song_run||scene_mode||pattern_loading){take_status="SAVE PROJECT / STOP SOUND FIRST";return;}
     if(take_source==PR_SONG){song_prepare();if((!song_indexed||!song.count)){take_status="PREPARE SONG FIRST";return;}}
     else if(take_source==PR_SCENE){scene_prepare();if(!scene_indexed){take_status="PREPARE SCENE FIRST";return;}}
     if(render_gate!=1u||!player.sequence||!take_lease()){take_status="WAIT MIDI / WORKSPACE";return;}
@@ -284,7 +284,7 @@ static void take_play_action(void){
     if(!take_work||!take_work->edit.info.count||take_dirty){take_status="LOAD TAKE / SAVE EDIT FIRST";dirty=1;return;}
     lt_edit *w=&take_work->edit;
     if(w->info.beats!=macros.meter_beats||w->info.unit!=macros.meter_unit){take_status="SET RECORDED METER IN HOME";dirty=1;return;}
-    unsigned paused;if(sequence_record||pattern_loading||song_run||scene_mode||!sel_lock(&paused)){take_status="STOP SOUND FIRST";dirty=1;return;}
+    unsigned paused;if(sequence_record||auto_mode==1||pattern_loading||song_run||scene_mode||!sel_lock(&paused)){take_status="STOP SOUND FIRST";dirty=1;return;}
     mf_entry project,root;int rc=song_project(&project)||mf_find_dir(&vol,project.cluster,"PATTERNS",&root)!=1;
     if(!rc){w->root=root.cluster;rc=mf_open(&vol,&w->file,&w->entry);}
     buffering=0;resume_performance(paused);

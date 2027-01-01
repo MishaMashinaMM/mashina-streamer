@@ -32,6 +32,16 @@ void cc_set(unsigned id,st_track *t,fx_eq *eq,cc_bank *b,unsigned value){
         case CT_BPM:b->bpm=value+40;break;case CT_EQ_LOW:eq->low=(int)value-15;break;case CT_EQ_MID:eq->mid=(int)value-15;break;case CT_EQ_HIGH:eq->high=(int)value-15;break;case CT_EQ_ON:eq->on=value;break;
     }
 }
+unsigned cc_live_get(unsigned id,const pv_track *t){
+    if(id<CT_VOLUME){unsigned x=((const uint8_t *)&t->fx)[id];return inverted(id)?100-x:x;}
+    switch(id){case CT_VOLUME:return 100-t->attenuation;case CT_PAN:return t->pan+100;case CT_TRANSPOSE:return t->transpose+12;case CT_OFFSET:return t->delay_ms;default:return 0;}
+}
+void cc_live_set(unsigned id,pv_track *t,unsigned v){
+    if(id>=CT_BPM)return;
+    if(v>cc_specs[id].max)v=cc_specs[id].max;
+    if(id<CT_VOLUME){((uint8_t *)&t->fx)[id]=(uint8_t)(inverted(id)?100-v:v);if((id==CT_CUTOFF||id==CT_RESONANCE)&&!t->fx.type)t->fx.type=1;return;}
+    switch(id){case CT_VOLUME:t->attenuation=100-v;break;case CT_PAN:t->pan=(int)v-100;break;case CT_TRANSPOSE:t->transpose=(int)v-12;break;case CT_OFFSET:t->delay_ms=v;break;}
+}
 int cc_match(const cc_row *r,cc_runtime *s,unsigned i,unsigned ch,unsigned cc,unsigned value,unsigned *out){
     if(i>=CC_MAX||r->target>=CT_COUNT||!(r->flags&CC_ON)||r->ch!=ch||r->cc!=cc)return 0;
     unsigned word=i>>5;uint32_t bit=1u<<(i&31u);

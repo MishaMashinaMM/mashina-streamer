@@ -153,6 +153,8 @@ int main(void){
        Empty old projects initialize an empty sequence; bad CRC cannot publish. */
     st_catalog seqcat=cat;static sq_bank seq,seq_loaded;sq_init(&seq);sq_init(&seq_loaded);
     assert(sq_put_timed(&seq,7,5,63,127,82,64,13)==1&&!sq_length(&seq,7,5,64));
+    assert(sq_put_timed(&seq,7,5,0,SQ_AUTO_FIRST+CT_PAN,200,2,0)==1);
+    assert(sq_put_timed(&seq,7,5,63,SQ_AUTO_FIRST+CT_PAN,0,1,0)==1);
     bank.meter_beats=7;bank.meter_unit=8;bank.quant_strength=62;bank.swing=6;seq.swing=6;
     assert(!sp_save_sequence(&v,&seqcat,"SEQTEST",0,&w,empty,wr,sync_cb,0,0,&saved_eq,&bank,&seq));
     assert(!sp_load_sequence(&v,&seqcat,"SEQTEST",&w,loaded,&active,&loaded_eq,&loaded_bank,&seq_loaded));
@@ -163,12 +165,13 @@ int main(void){
     assert(sp_export_midi(&v,&seqcat,"MISSING",&seq,7,173,channels,midi,sizeof midi,wr,sync_cb,midname)<0&&writes==writes_before);
     assert(!sp_export_midi_meter(&v,&seqcat,"SEQTEST",&seq,7,173,7,8,channels,midi,sizeof midi,wr,sync_cb,midname)&&!strcmp(midname,"P08_0001.MID"));
     assert(!sp_export_midi_meter(&v,&seqcat,"SEQTEST",&seq,7,173,7,8,channels,midi,sizeof midi,wr,sync_cb,midname)&&!strcmp(midname,"P08_0002.MID"));
-    assert(seq_loaded.count==1&&seq_loaded.length[7][5]==64&&sq_get(&seq_loaded,7,5,63,127)->velocity==82&&sq_get(&seq_loaded,7,5,63,127)->phase==13);
+    assert(seq_loaded.count==3&&seq_loaded.length[7][5]==64&&sq_get(&seq_loaded,7,5,63,127)->velocity==82&&sq_get(&seq_loaded,7,5,63,127)->phase==13);
     assert(mf_find_dir(&v,seqcat.category[3],"SEQTEST",&project)==1);
     assert(mf_find_file(&v,project.cluster,"P08_0001.MID",&e)==1);
     assert(!mf_open(&v,&f,&e)&&!mf_read_at(&f,0,w.bytes,e.size)&&!memcmp(w.bytes,midi,e.size));
     assert(mf_find_file(&v,project.cluster,"SEQTEST.MSP",&e)==1);
     assert(!mf_open(&v,&f,&e)&&!mf_read_at(&f,0,w.bytes,e.size));
+    assert(sq_get(&seq_loaded,7,5,0,SQ_AUTO_FIRST+CT_PAN)->phase==0&&sq_get(&seq_loaded,7,5,63,SQ_AUTO_FIRST+CT_PAN)->velocity==0);
     assert(w.bytes[8]==7&&w.bytes[9]==8);w.bytes[9]=3;
     le(w.bytes+e.size-4,checksum(w.bytes,e.size-4),4);
     assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,project.cluster,"SEQTEST.MSP",e.size,bytes_read,w.bytes,1,&e));assert(!mf_write_end(&v));
@@ -177,7 +180,7 @@ int main(void){
     le(w.bytes+e.size-4,checksum(w.bytes,e.size-4),4);
     assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,project.cluster,"SEQTEST.MSP",e.size,bytes_read,w.bytes,1,&e));assert(!mf_write_end(&v));
     image[DATA+e.cluster-2][0]^=1;
-    assert(sp_load_sequence(&v,&seqcat,"SEQTEST",&w,loaded,&active,&loaded_eq,&loaded_bank,&seq_loaded)<0&&seq_loaded.count==1);
+    assert(sp_load_sequence(&v,&seqcat,"SEQTEST",&w,loaded,&active,&loaded_eq,&loaded_bank,&seq_loaded)<0&&seq_loaded.count==3);
     image[DATA+e.cluster-2][0]^=1;
     assert(!sp_load_sequence(&v,&fresh,"EMPTY",&w,loaded,&active,&loaded_eq,&loaded_bank,&seq_loaded)&&!seq_loaded.count);
     /* Independent pattern banks exceed cache slots, preserve highest default
@@ -207,7 +210,8 @@ int main(void){
     assert(!mp_generic(list.highest,generic)&&!strcmp(generic,"PAT00024"));
     assert(!mp_list_focus(&v,&list,renamed.cluster)&&list.row[list.selected].cluster==renamed.cluster);
     assert(!mf_open(&v,&f,&renamed)&&!mf_read_at(&f,0,pattern_data,renamed.size));
-    assert(mp_validate(pattern_data,renamed.size)==1);
+    assert(mp_validate(pattern_data,renamed.size)==3);
+    assert(!memcmp(pattern_data,"MPT3",4));
     assert(!mp_decode(&seq_loaded,3,pattern_data,renamed.size)&&sq_get(&seq_loaded,3,5,63,127)->velocity==82);
     pattern_data[12]^=1;
     assert(mp_decode(&seq_loaded,3,pattern_data,renamed.size)<0&&sq_get(&seq_loaded,3,5,63,127)->velocity==82);
