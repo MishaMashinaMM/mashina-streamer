@@ -3,6 +3,9 @@
 #define STREAM_SEQUENCER_H
 #include <stdint.h>
 #define SQ_PATTERNS 8u
+#define SQ_SCENE_FIRST SQ_PATTERNS
+#define SQ_STORAGE_PATTERNS (SQ_PATTERNS+2u)
+#define SQ_SCENE_STOP 255u
 #define SQ_TRACKS 6u
 #define SQ_STEPS 64u
 #define SQ_EVENTS 1024u /* per saved pattern */
@@ -14,12 +17,12 @@
  * no per-step chord cap; all unused events available to any pattern. */
 typedef struct {uint16_t next;uint8_t note,velocity,duration;} sq_note;
 typedef struct {
-    uint16_t head[SQ_PATTERNS][SQ_TRACKS][SQ_STEPS];
+    uint16_t head[SQ_STORAGE_PATTERNS][SQ_TRACKS][SQ_STEPS];
     sq_note event[SQ_POOL_EVENTS];
-    uint16_t free,count,used[SQ_PATTERNS];
-    uint8_t length[SQ_PATTERNS][SQ_TRACKS];
+    uint16_t free,count,used[SQ_STORAGE_PATTERNS];
+    uint8_t length[SQ_STORAGE_PATTERNS][SQ_TRACKS];
 } sq_bank;
-enum {SQ_OFF,SQ_ON,SQ_PREPARE,SQ_CLEAR_STAGE,SQ_STOP};
+enum {SQ_OFF,SQ_ON,SQ_PREPARE,SQ_CLEAR_STAGE,SQ_STOP,SQ_CLEAR_TRACK};
 typedef void (*sq_emit)(void *,unsigned kind,unsigned track,unsigned note,unsigned velocity);
 typedef struct {
     const sq_bank *bank;
@@ -27,6 +30,9 @@ typedef struct {
     volatile uint8_t division,chain,finite;
     volatile uint16_t remaining,queued_limit;
     volatile uint32_t launch_serial;
+    volatile uint8_t scene,scene_active,scene_mask,scene_once,scene_queued_once;
+    volatile uint8_t scene_slot[SQ_TRACKS],scene_key[SQ_TRACKS];
+    uint8_t scene_queued_slot[SQ_TRACKS],scene_queued_key[SQ_TRACKS];
     volatile uint8_t step[SQ_TRACKS];
     uint8_t next[SQ_TRACKS];
     uint8_t release[SQ_TRACKS][128];
@@ -60,5 +66,7 @@ void sq_request(sq_transport *,unsigned pattern,unsigned division,unsigned ticks
 void sq_cancel_queue(sq_transport *);
 void sq_stop(sq_transport *,sq_emit,void *);
 void sq_tick(sq_transport *,unsigned grid,sq_emit,void *);
+int sq_scene_request(sq_transport *,unsigned mask,const uint8_t slots[SQ_TRACKS],const uint8_t keys[SQ_TRACKS],unsigned once,unsigned division);
+void sq_scene_tick(sq_transport *,unsigned grid,unsigned edge,sq_emit,void *);
 int sq_midi_export(const sq_bank *,unsigned pattern,unsigned bpm,const uint8_t channel[SQ_TRACKS],uint8_t *out,uint32_t cap);
 #endif

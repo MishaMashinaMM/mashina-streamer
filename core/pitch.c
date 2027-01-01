@@ -392,10 +392,10 @@ static void note_release(pv_player *p,pv_voice *a){
 }
 static void sequence_emit(void *ctx,unsigned kind,unsigned t,unsigned note,unsigned velocity){
     pv_player *p=ctx;
-    if(kind==SQ_STOP||kind==SQ_CLEAR_STAGE){
+    if(kind==SQ_STOP||kind==SQ_CLEAR_STAGE||kind==SQ_CLEAR_TRACK){
         for(unsigned i=0;i<p->capacity;i++){
             pv_voice *a=&p->voice[i];
-            if(a->active&&a->note>=256u&&(kind==SQ_STOP||a->active==3u))stop(a);
+            if(a->active&&a->note>=256u&&(kind==SQ_STOP||(a->active==3u&&(kind==SQ_CLEAR_STAGE||a->track==t))))stop(a);
         }return;
     }
     if(t>=PV_TRACKS||note>127u)return;
@@ -875,7 +875,10 @@ static uint32_t clock_slice(pv_player *p,uint32_t frames){
     sync_refresh(p);
     unsigned seq=p->sequence&&(p->sequence->running||p->sequence->armed);
     if(!p->pending_count&&!seq)return frames;
-    if(seq&&(p->clock_edge||(p->sequence->armed&&!p->sequence->division&&!p->sequence->chain)))sq_tick(p->sequence,p->clock_tick,sequence_emit,p);
+    if(seq&&(p->clock_edge||(p->sequence->armed&&!p->sequence->division&&!p->sequence->chain))){
+        if(p->sequence->scene)sq_scene_tick(p->sequence,p->clock_tick,p->clock_edge,sequence_emit,p);
+        else sq_tick(p->sequence,p->clock_tick,sequence_emit,p);
+    }
     grid_dispatch(p);
     if(!p->pending_count&&!seq)return frames;
     unsigned rate=clock_rate(p);

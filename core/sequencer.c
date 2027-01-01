@@ -2,11 +2,11 @@
 #include "sequencer.h"
 #include <string.h>
 _Static_assert(SQ_POOL_EVENTS<UINT16_MAX,"event indices");
-static int valid(unsigned p,unsigned t,unsigned s,unsigned n){return p<SQ_PATTERNS&&t<SQ_TRACKS&&s<SQ_STEPS&&n<128u;}
+static int valid(unsigned p,unsigned t,unsigned s,unsigned n){return p<SQ_STORAGE_PATTERNS&&t<SQ_TRACKS&&s<SQ_STEPS&&n<128u;}
 void sq_init(sq_bank *b){
     memset(b,0,sizeof *b);b->free=1;
     for(unsigned i=0;i<SQ_POOL_EVENTS-1u;i++)b->event[i].next=(uint16_t)(i+2u);
-    for(unsigned p=0;p<SQ_PATTERNS;p++)for(unsigned t=0;t<SQ_TRACKS;t++)b->length[p][t]=16;
+    for(unsigned p=0;p<SQ_STORAGE_PATTERNS;p++)for(unsigned t=0;t<SQ_TRACKS;t++)b->length[p][t]=16;
 }
 static uint16_t *find(sq_bank *b,unsigned p,unsigned t,unsigned s,unsigned n){
     uint16_t *at=&b->head[p][t][s];
@@ -17,7 +17,7 @@ int sq_put(sq_bank *b,unsigned p,unsigned t,unsigned s,unsigned n,unsigned v,uns
     if(!valid(p,t,s,n)||!v||v>127u||!d||d>SQ_STEPS)return -1;
     uint16_t *at=find(b,p,t,s,n);
     if(*at&&b->event[*at-1u].note==n){sq_note *a=&b->event[*at-1u];a->velocity=(uint8_t)v;a->duration=(uint8_t)d;return 1;}
-    if(!b->free||b->used[p]>=SQ_EVENTS)return 0;
+    if(!b->free||(p<SQ_PATTERNS&&b->used[p]>=SQ_EVENTS))return 0;
     uint16_t index=b->free;sq_note *a=&b->event[index-1u];b->free=a->next;
     *a=(sq_note){*at,(uint8_t)n,(uint8_t)v,(uint8_t)d};*at=index;b->count++;b->used[p]++;return 1;
 }
@@ -35,19 +35,19 @@ const sq_note *sq_get(const sq_bank *b,unsigned p,unsigned t,unsigned s,unsigned
     }return 0;
 }
 int sq_length(sq_bank *b,unsigned p,unsigned t,unsigned length){
-    if(p>=SQ_PATTERNS||t>=SQ_TRACKS||!length||length>SQ_STEPS)return -1;
+    if(p>=SQ_STORAGE_PATTERNS||t>=SQ_TRACKS||!length||length>SQ_STEPS)return -1;
     b->length[p][t]=(uint8_t)length;return 0;
 }
 void sq_bind(sq_transport *q,const sq_bank *b){memset(q,0,sizeof *q);q->bank=b;}
 void sq_request(sq_transport *q,unsigned p,unsigned division,unsigned ticks,unsigned chain){
-    if(!q->bank||p>=SQ_PATTERNS||division>64||(division&&(division&(division-1u)))||ticks>UINT16_MAX||(chain&&(!q->running||!q->finite)))return;
+    if(!q->bank||q->scene||p>=SQ_PATTERNS||division>64||(division&&(division&(division-1u)))||ticks>UINT16_MAX||(chain&&(!q->running||!q->finite)))return;
     q->queued=(uint8_t)p;q->division=(uint8_t)division;q->queued_limit=(uint16_t)ticks;q->chain=(uint8_t)!!chain;q->prepared=0;q->armed=1;
 }
 void sq_start(sq_transport *q,unsigned p){sq_request(q,p,SQ_BAR,0,0);}
-void sq_cancel_queue(sq_transport *q){q->armed=q->prepared=q->chain=0;}
+void sq_cancel_queue(sq_transport *q){q->armed=q->prepared=q->chain=q->scene_mask=0;}
 void sq_stop(sq_transport *q,sq_emit emit,void *ctx){
-    if(q->armed||q->running)emit(ctx,SQ_STOP,0,0,0);
-    q->armed=q->running=q->prepared=q->chain=q->finite=0;q->remaining=0;
+    if(q->armed||q->running||q->scene)emit(ctx,SQ_STOP,0,0,0);
+    q->armed=q->running=q->prepared=q->chain=q->finite=q->scene=q->scene_active=q->scene_mask=0;q->remaining=0;
     memset(q->release,0,sizeof q->release);memset(q->skip,0,sizeof q->skip);
 }
 static void release_all(sq_transport *q,sq_emit emit,void *ctx){
@@ -107,6 +107,61 @@ void sq_tick(sq_transport *q,unsigned grid,sq_emit emit,void *ctx){
         for(unsigned t=0;t<SQ_TRACKS;t++)launch(q,emit,ctx,q->pattern,t,q->next[t],1,&budget);
     }
 }
+/* The scene transport reuses the ordinary note pool and gate owners.
+ * Two extra RAM-only lane sets allow simultaneous active and staged clips,
+ * and never enter the project wire format. */
+int sq_scene_request(sq_transport *q,unsigned mask,const uint8_t slots[SQ_TRACKS],const uint8_t keys[SQ_TRACKS],unsigned once,unsigned division){
+    if(!q->bank||!mask||(mask&~63u)||division>64u||(division&&(division&(division-1u)))||(!q->scene&&(q->running||q->armed)))return -1;
+    for(unsigned t=0;t<SQ_TRACKS;t++)if(mask&(1u<<t)){
+        if(keys[t]!=SQ_SCENE_STOP&&(keys[t]>=16u||slots[t]>1u||((q->scene_active&(1u<<t))&&slots[t]==q->scene_slot[t])))return -1;
+    }
+    if(!q->scene){q->scene=1;q->scene_active=q->scene_once=0;memset((void *)q->scene_key,SQ_SCENE_STOP,SQ_TRACKS);}
+    for(unsigned t=0;t<SQ_TRACKS;t++){q->scene_queued_slot[t]=slots[t];q->scene_queued_key[t]=keys[t];}
+    q->scene_queued_once=(uint8_t)once;q->scene_mask=(uint8_t)mask;q->division=(uint8_t)division;q->prepared=0;q->chain=0;q->armed=1;return 0;
+}
+static void scene_release(sq_transport *q,sq_emit emit,void *ctx,unsigned t){
+    for(unsigned n=0;n<128;n++)if(q->release[t][n]){emit(ctx,SQ_OFF,t,n,0);q->release[t][n]=0;}
+}
+void sq_scene_tick(sq_transport *q,unsigned grid,unsigned edge,sq_emit emit,void *ctx){
+    if(!q->scene||(!q->scene_active&&!q->armed))return;
+    unsigned due=q->armed&&(!q->division||(edge&&!(grid&(q->division-1u))));
+    unsigned changed=due&&(q->prepared||!q->division||!q->scene_active)?q->scene_mask:0;
+    if(!edge&&!changed)return;
+    if(changed){
+        for(unsigned t=0;t<SQ_TRACKS;t++)if(changed&(1u<<t)){
+            unsigned bit=1u<<t;
+            if(!q->prepared)emit(ctx,SQ_CLEAR_TRACK,t,0,0);
+            scene_release(q,emit,ctx,t);q->scene_active&=(uint8_t)~bit;q->scene_once&=(uint8_t)~bit;
+            q->scene_key[t]=q->scene_queued_key[t];q->next[t]=0;q->step[t]=0;
+            if(q->scene_key[t]!=SQ_SCENE_STOP){q->scene_slot[t]=q->scene_queued_slot[t];q->scene_active|=(uint8_t)bit;q->scene_once|=(uint8_t)(q->scene_queued_once&bit);}
+        }
+        q->armed=q->prepared=q->scene_mask=0;q->launch_serial++;
+    }
+    unsigned budget=SQ_EDGE_MAX;
+    for(unsigned t=0;t<SQ_TRACKS;t++){
+        unsigned bit=1u<<t;if(!(q->scene_active&bit)||(!edge&&!(changed&bit)))continue;
+        unsigned p=SQ_SCENE_FIRST+q->scene_slot[t],len=q->bank->length[p][t],step=q->next[t];
+        if(step>=len){
+            scene_release(q,emit,ctx,t);q->scene_active&=(uint8_t)~bit;q->scene_key[t]=SQ_SCENE_STOP;continue;
+        }
+        for(unsigned n=0;n<128;n++)if(q->release[t][n]&&!--q->release[t][n])emit(ctx,SQ_OFF,t,n,0);
+        q->step[t]=(uint8_t)step;launch(q,emit,ctx,p,t,step,0,&budget);
+        q->next[t]=(uint8_t)(step+1u==len&&!(q->scene_once&bit)?0:step+1u);
+    }
+    q->running=!!q->scene_active;
+    if(edge){emit(ctx,SQ_CLEAR_STAGE,0,0,0);budget=SQ_EDGE_MAX;}
+    else budget=SQ_EDGE_MAX;
+    unsigned prep=q->armed&&q->division&&((grid+1u)&(q->division-1u))==0?q->scene_mask:0;
+    if(prep&&edge)q->prepared=1;
+    for(unsigned t=0;t<SQ_TRACKS;t++){
+        unsigned bit=1u<<t;if(!edge&&!(changed&bit))continue;
+        if(prep&bit){
+            if(q->scene_queued_key[t]!=SQ_SCENE_STOP)launch(q,emit,ctx,SQ_SCENE_FIRST+q->scene_queued_slot[t],t,0,1,&budget);
+        }else if(q->scene_active&bit){
+            unsigned p=SQ_SCENE_FIRST+q->scene_slot[t];if(q->next[t]<q->bank->length[p][t])launch(q,emit,ctx,p,t,q->next[t],1,&budget);
+        }
+    }
+}
 /* Wire format is explicit, never raw pointers or allocator indices.
  * Fixed zero-padded event area simplifies checked project manifests. */
 int sq_encode_mask(const sq_bank *b,uint8_t out[SQ_WIRE_SIZE],unsigned mask){
@@ -142,7 +197,7 @@ int sq_decode_size(sq_bank *b,const uint8_t *in,unsigned size){
         if(sq_length(b,p,t,in[at++]))return -1;
     for(unsigned i=0;i<count;i++,at+=6u){
         const uint8_t *a=in+at;
-        if(sq_get(b,a[0],a[1],a[2],a[3])||sq_put(b,a[0],a[1],a[2],a[3],a[4],a[5])!=1)return -1;
+        if(a[0]>=SQ_PATTERNS||sq_get(b,a[0],a[1],a[2],a[3])||sq_put(b,a[0],a[1],a[2],a[3],a[4],a[5])!=1)return -1;
     }
     for(;at<size;at++)if(in[at])return -1;
     return 0;

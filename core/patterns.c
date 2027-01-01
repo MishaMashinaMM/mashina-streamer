@@ -10,10 +10,10 @@ int mp_name(const char *base,char out[13]){
     unsigned n=(unsigned)strlen(base);memcpy(out,base,n);memcpy(out+n,".MPT",5);return 0;
 }
 static int listed_file(const char *s,unsigned kind){
-    unsigned n=(unsigned)strlen(s);return n>4&&n<=12&&s[n-4]=='.'&&up(s[n-3])=='M'&&up(s[n-2])==(kind==2?'S':'P')&&up(s[n-1])==(kind==2?'G':'T');
+    unsigned n=(unsigned)strlen(s);return n>4&&n<=12&&s[n-4]=='.'&&up(s[n-3])=='M'&&up(s[n-2])==(kind>=2?'S':'P')&&up(s[n-1])==(kind==3?'C':kind==2?'G':'T');
 }
 static uint32_t generic(const char *s,unsigned kind){
-    if(strlen(s)!=12||up(s[0])!=(kind==2?'S':'P')||up(s[1])!=(kind==2?'O':'A')||up(s[2])!=(kind==2?'N':'T'))return 0;
+    if(strlen(s)!=12||up(s[0])!=(kind>=2?'S':'P')||up(s[1])!=(kind==3?'C':kind==2?'O':'A')||up(s[2])!=(kind==3?'N':kind==2?'N':'T'))return 0;
     unsigned n=0;for(unsigned i=3;i<8;i++){if(s[i]<'0'||s[i]>'9')return 0;n=n*10u+(unsigned)(s[i]-'0');}return n;
 }
 int mp_generic(uint32_t highest,char out[9]){
@@ -95,11 +95,49 @@ int mp_decode(sq_bank *b,unsigned p,const uint8_t *in,uint32_t size){
         *event=(sq_note){0,a[2],a[3],a[4]};*tail=i;tail=&event->next;b->count++;b->used[p]++;
     }return 0;
 }
+unsigned mp_lane_count(const sq_bank *b,unsigned p,unsigned t){
+    if(p>=SQ_STORAGE_PATTERNS||t>=SQ_TRACKS)return 0;
+    unsigned n=0;for(unsigned s=0;s<SQ_STEPS;s++)for(unsigned i=b->head[p][t][s];i;i=b->event[i-1u].next)n++;return n;
+}
+void mp_lane_clear(sq_bank *b,unsigned p,unsigned t){
+    if(p>=SQ_STORAGE_PATTERNS||t>=SQ_TRACKS)return;
+    for(unsigned s=0;s<SQ_STEPS;s++)while(b->head[p][t][s])sq_remove(b,p,t,s,b->event[b->head[p][t][s]-1u].note);
+    b->length[p][t]=16;
+}
+int mp_lane_events(const uint8_t *in,uint32_t size,unsigned t){
+    int n=mp_validate(in,size);if(n<0||t>=SQ_TRACKS)return -1;
+    unsigned found=0;for(int j=0;j<n;j++)if(in[12u+(unsigned)j*5u]==t)found++;return (int)found;
+}
+int mp_lane_decode(sq_bank *b,unsigned p,unsigned dest,const uint8_t *in,uint32_t size,unsigned src){
+    int n=mp_lane_events(in,size,src);
+    if(n<0||p<SQ_SCENE_FIRST||p>=SQ_STORAGE_PATTERNS||dest>=SQ_TRACKS)return -1;
+    if((unsigned)n>SQ_POOL_EVENTS-b->count+mp_lane_count(b,p,dest))return -2;
+    mp_lane_clear(b,p,dest);b->length[p][dest]=in[4+src];
+    unsigned total=in[10]|(unsigned)in[11]<<8,step=SQ_STEPS;uint16_t *tail=0;
+    for(unsigned j=0;j<total;j++){
+        const uint8_t *a=in+12+j*5u;if(a[0]!=src)continue;
+        if(step!=a[1]){step=a[1];tail=&b->head[p][dest][step];}
+        uint16_t i=b->free;sq_note *event=&b->event[i-1u];b->free=event->next;
+        *event=(sq_note){0,a[2],a[3],a[4]};*tail=i;tail=&event->next;b->count++;b->used[p]++;
+    }
+    return 0;
+}
 static int source(void *ctx,uint32_t off,uint8_t *out,uint32_t n){memcpy(out,(uint8_t *)ctx+off,n);return 0;}
 int mp_save(mf_volume *v,uint32_t parent,const char *base,const sq_bank *b,unsigned p,uint8_t *scratch,int replace,mf_entry *e){
     char file[13];if(mp_name(base,file))return -1;
     int n=mp_encode(b,p,scratch,MP_WIRE_MAX);if(n<0)return -1;
     return mf_put(v,parent,file,(uint32_t)n,source,scratch,replace,e);
+}
+int mp_save_lane(mf_volume *v,uint32_t parent,const char *base,const sq_bank *b,unsigned p,unsigned t,uint8_t *scratch,mf_entry *e){
+    char file[13];if(mp_name(base,file)||p>=SQ_PATTERNS||t>=SQ_TRACKS)return -1;
+    memcpy(scratch,"MPT1",4);for(unsigned k=0;k<SQ_TRACKS;k++)scratch[4+k]=k==t?b->length[p][t]:16;
+    unsigned n=0,at=12;
+    for(unsigned s=0;s<SQ_STEPS;s++)for(unsigned i=b->head[p][t][s];i;i=b->event[i-1u].next){
+        if(n>=SQ_EVENTS)return -1;
+        const sq_note *a=&b->event[i-1u];scratch[at++]=(uint8_t)t;scratch[at++]=(uint8_t)s;scratch[at++]=a->note;scratch[at++]=a->velocity;scratch[at++]=a->duration;n++;
+    }
+    scratch[10]=(uint8_t)n;scratch[11]=(uint8_t)(n>>8);uint32_t c=crc(scratch,at);for(unsigned j=0;j<4;j++)scratch[at++]=(uint8_t)(c>>(8*j));
+    return mf_put(v,parent,file,at,source,scratch,0,e);
 }
 /* SAVE AS copies every bank, including empty banks, before manifest publish. */
 int mp_copy_banks(mf_volume *v,uint32_t src,uint32_t dst){

@@ -365,3 +365,43 @@ the old song reference is missing until repaired (REPLACE the row).
   transport stops during exclusive storage/preview and resumes ordinary live
   MIDI automatically. Pattern storage remains USB-limited; RAM cache and
   per-pattern capacity are as described above.
+
+## Independent track scenes (v0.17)
+
+HOME SELECT pages 9–11 add SCENE LIVE, COMBINATIONS and FILE alongside the
+existing SONG ARRANGE/LIVE modes. Each scene has 6 tracks × 16 clip slots
+(96 total), and 3 banks × 16 combinations (48 total). The USB pattern
+library is not restricted to 96 files.
+
+1. In SEQ, create a pattern. In PATTERN BANKS select SAVE LANE to save only
+   the previously selected sequencer track as a new named MPT, or use a
+   previously saved full pattern. The source lane can be extracted from
+   any saved MPT and routed to any destination track.
+2. Select that saved pattern in PATTERN BANKS, then go to SCENE LIVE.
+   K1 chooses its source lane. OCT+ arms assignment; press one of the
+   first six black keys to choose the destination track, then one of the
+   16 white keys to assign the clip. OCT- clears a selected slot while stopped.
+3. Black keys 1–6 latch a track; white keys launch that track's clip
+   without changing other tracks. Black 7 stops the selected track;
+   black 8 stops all lanes. K4 sets NOW/BEAT/1 BAR/2 BARS/4 BARS;
+   ALGORITHM sets ONCE/LOOP on the selected track; PRESETS sets MIDI channel.
+   PLAY starts the selected clip or stops the scene session immediately.
+4. COMBINATIONS: K1 sets A1–C16, K2 selects a track, K3 sets KEEP,
+   STOP, or an assigned clip. K4 sets global BPM. OCT+ captures the active
+   six-track combination (silent tracks become STOP); OCT- clears to KEEP.
+   Black 9–11 on LIVE latch A–C; white keys trigger combinations atomically.
+   PRESETS on COMBINATIONS sets the external MIDI base (27 consecutive keys).
+5. FILE: LOAD/NEW/SAVE/SAVE AS/DELETE/REFRESH, with OCT+ confirmation
+   and OCT- cancellation. Saved scenes live in
+   `STREAMER/PROJECTS/<PROJECT>/SCENES/<NAME>.MSC`; default names SCN00001
+   etc. are allocated from the highest existing generic number.
+   Project SAVE AS copies scene files, pattern banks and song files.
+
+All lanes share the BPM grid but retain independent lengths and playheads.
+Unchanged tracks continue without restarting. The foreground stages
+requested clips from USB and the audio owner commits them together at an
+eligible boundary; a cold clip may wait for loading and the next boundary.
+The shared 3072-event pool and 17-onset per-edge budget still apply; an
+oversized combination fails without replacing active lanes. Missing or
+renamed source patterns need reassignment. MIDI trigger channel is reserved
+during scene performance; other MIDI channels continue playing normally.
