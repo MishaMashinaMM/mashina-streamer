@@ -83,6 +83,15 @@ int main(void){
     reset_counts();save_name("PRQJECT1","  ^");assert(area==12*16&&min_y==113&&max_y==129&&min_x==30&&max_x==42);
     reset_counts();save_name("PRQJECT","  ^");assert(area==12*16&&min_x==90&&max_x==102);
     for(unsigned j=113;j<129;j++)for(unsigned i=90;i<102;i++)assert(fb[j][i]==0);
+    /* SEL progress border cannot resurrect through new browser text. */
+    ui_cache_reset();ui_clear(0,240);
+    ui_border(0,38,240,149,0x5e9f);ui_border(8,122,224,18,0x5e9f);
+    ui_modal_clear(38,184);
+    assert(!ui_box_count);
+    ui_border(0,38,240,149,0x5e9f);
+    text_region(6,120,228,"FOLDER",0xffff,0,1,0);
+    assert(fb[122][100]==0&&fb[139][100]==0);
+    ui_cache_reset();ui_clear(0,240);textline(5,"MASHINA STREAMER",0x5e9f,2);save_name("PRQJECT","  ^");
     /* K1: bordered operation label is patched, not its frame. */
     reset_counts();ui_k_option(0,47,240,"K1: LOAD",0xffff);ui_border(0,47,240,24,0x5e9f);
     assert(area<240*8&&min_y==53&&max_y==61);
@@ -304,6 +313,10 @@ int main(void){
     chops.edge[1]+=50;reset_counts();ui_edit_wave_marks(&editor,&chops,-1);
     assert(area==4u*EDIT_H&&max_x-min_x==4);
     reset_counts();ui_edit_wave(&editor);assert(area==2u*EDIT_H);
+    reset_counts();ui_edit_wave_marks(&editor,0,10);assert(area==2u*EDIT_H);
+    reset_counts();ui_edit_wave_marks(&editor,0,11);assert(area==4u*EDIT_H);
+    assert(fb[EDIT_Y][EDIT_X+22]==pixel_swap(0xf81f));
+    reset_counts();ui_edit_wave_marks(&editor,0,11);assert(!transfers);
     editor.loop.start=editor.view+100;editor.loop.end=editor.view+1500;
     ui_edit_loop_wave(&editor);reset_counts();ui_edit_loop_wave(&editor);assert(!transfers);
     editor.loop.end+=50;reset_counts();ui_edit_loop_wave(&editor);

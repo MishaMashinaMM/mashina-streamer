@@ -50,6 +50,11 @@ int main(void){
     assert(se_scroll(&e,INT_MIN)&&e.view==0);
     while(se_zoom(&e,-1)){}
     assert(e.span==e.samples&&e.view==0);
+    uint32_t cursor=0;assert(se_cursor_move(&e,&cursor,1)&&cursor==100);
+    while(se_zoom(&e,1)){}
+    assert(se_cursor_move(&e,&cursor,INT_MAX)&&cursor==e.samples-1&&e.view+e.span==e.samples);
+    assert(se_cursor_move(&e,&cursor,INT_MIN)&&!cursor&&!e.view);
+    assert(e.start==1&&e.end==11100);
     assert(!se_init(&e,&w)&&!e.loop.tail);
     e.loop_enabled=1;e.loop=(mw_loop){100,800,350,0};
     assert(se_loop_marker(&e,1,-2)&&e.loop.end==600&&e.loop.fade==250);

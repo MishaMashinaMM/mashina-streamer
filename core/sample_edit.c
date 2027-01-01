@@ -83,6 +83,17 @@ int se_snap(se_edit *e,unsigned loop,mw_read_at_fn rd,void *ctx){
     if(loop){e->loop.start=a;e->loop.end=b;}else{e->start=a;e->end=b;}
     se_loop_clamp(e);return a!=old_a||b!=old_b;
 }
+int se_cursor_move(se_edit *e,uint32_t *cursor,int delta){
+    if(!e->valid||!e->samples||!delta)return 0;
+    uint32_t old=*cursor,step=e->span/SE_COLS;if(!step)step=1;
+    *cursor=moved(minimum(old,e->samples-1u),delta,step,0,e->samples-1u);
+    uint32_t v=e->view;
+    if(*cursor<v)v=*cursor;
+    else if(*cursor>=v+e->span)v=*cursor-e->span+1u;
+    v=minimum(v,e->samples-e->span);
+    if(v!=e->view){e->view=v;e->plot_dirty=1;}
+    return old!=*cursor;
+}
 int se_zoom(se_edit *e,int delta){
     if(!e->valid||!delta)return 0;
     uint32_t span=e->span,lo=minimum(e->samples,SE_COLS);

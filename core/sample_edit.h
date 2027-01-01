@@ -19,6 +19,7 @@ void se_loop_clamp(se_edit *e);
 int se_loop_marker(se_edit *e,unsigned end,int delta);
 unsigned se_loop_fade_max(const se_edit *e);
 int se_snap(se_edit *e,unsigned loop,mw_read_at_fn read,void *ctx);
+int se_cursor_move(se_edit *e,uint32_t *cursor,int delta);
 int se_zoom(se_edit *e,int delta);
 int se_scroll(se_edit *e,int delta);
 uint32_t se_bin(const se_edit *e,unsigned col);

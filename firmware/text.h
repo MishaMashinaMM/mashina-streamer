@@ -66,6 +66,12 @@ static void ui_clear(unsigned y,unsigned h){
     ui_text_invalidate(y,h);
     while(h){unsigned band=h>8u?8u:h;lcd_fill(0,y,240,band,0);lcd_sync();UI_TRANSFER_YIELD();y+=band;h-=band;}
 }
+/* SEL modal/progress replaces every border in its body. Forget retained
+   geometry before clearing; otherwise overlay_boxes resurrects old lines. */
+static void ui_modal_clear(unsigned y,unsigned h){
+    ui_box_count=0;
+    ui_clear(y,h);
+}
 static int ui_begin_view(unsigned *last,unsigned view){
     if(view==*last)return 0;
     ui_cache_reset();ui_clear(0,240);*last=view;return 1;
