@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 import check_target
+import check_manual
 import fm1pkg_make as pkg
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -121,6 +122,8 @@ def main():
     ap.add_argument("--loader-audit",required=True,type=Path)
     ap.add_argument("--build",type=Path,default=ROOT/"build")
     args=ap.parse_args()
+    # A firmware package must include its matching, current offline user manual.
+    check_manual.validate(package_filename=FILENAME)
     build=args.build.resolve()
     dest=build/"stream-fwsc"
     if dest.exists():
@@ -149,6 +152,7 @@ def main():
             +"\n".join(report)+"\nv0.17.0 adds independent six-track scenes, 96 clip assignments and 48 combinations; retains BPM timing, idle-only SEL operations and RAM-sized CHOP. Test with a backed-up spare FAT32 USB. New-chip writes not validated.\n")
         shutil.copy(build/"stream-layout.txt",staged/"TARGET-LAYOUT.txt")
         shutil.copy(ROOT/"docs/FIRST-TEST.md",staged/"READ-ME-FIRST.md")
+        shutil.copy(check_manual.MANUAL,staged/"USER-MANUAL.html")
         shutil.copy(ROOT/"LICENSE",staged/"LICENSE")
         shutil.copy(ROOT/"firmware/UPSTREAM.md",staged/"UPSTREAM.md")
         shutil.copytree(ROOT/"LICENSES",staged/"LICENSES")

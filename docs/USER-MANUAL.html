@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="firmware-version" content="0.17.0">
+<title>MASHINA STREAMER v0.17.0 — User Manual</title>
+<style>
+:root{color-scheme:light;--ink:#18252a;--muted:#52646b;--accent:#096750;--blue:#285c82;--paper:#fff;--line:#d7e1e3;--wash:#f2f7f6}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:1rem}body{margin:0;background:#eaf0ef;color:var(--ink);font:16px/1.63 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}a{color:var(--accent);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}a:focus-visible{outline:3px solid #2a9074;outline-offset:3px}.layout{max-width:1340px;margin:auto;display:grid;grid-template-columns:245px minmax(0,1fr);gap:30px;padding:25px}.toc{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto;padding:15px 17px 20px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}.toc strong{display:block;font-size:13px;letter-spacing:.08em;margin:4px 0 12px}.toc a{display:block;padding:5px 0;text-decoration:none;color:var(--ink);font-size:14px}.toc a:hover{color:var(--accent);text-decoration:underline}.toc .sub{padding-left:17px;color:var(--muted)}main{min-width:0;background:var(--paper);padding:clamp(20px,4vw,55px);border:1px solid var(--line);border-radius:12px}.hero{border-bottom:4px solid var(--accent);padding:0 0 25px;margin-bottom:28px}.eyebrow{font:700 12px/1.5 system-ui;letter-spacing:.13em;color:var(--accent);text-transform:uppercase}h1{font-size:clamp(30px,5vw,50px);letter-spacing:-.045em;line-height:1.05;margin:10px 0 8px}h2{font-size:28px;line-height:1.2;letter-spacing:-.025em;margin:43px 0 12px;border-bottom:1px solid var(--line);padding-bottom:10px}h3{font-size:20px;line-height:1.3;margin:26px 0 8px}h4{margin:17px 0 4px;font-size:16px}p{margin:8px 0 14px}.lead{font-size:19px;color:var(--muted);max-width:760px}.version{font-weight:750;color:var(--accent);font-size:16px}ul,ol{padding-left:24px}li{margin:5px 0}kbd,code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.91em;overflow-wrap:anywhere}kbd{background:#e8f2ef;color:#154b3c;padding:1px 5px;border:1px solid #c4d9d2;border-radius:4px;font-weight:700;white-space:nowrap}code{background:#f1f5f5;padding:1px 4px;border-radius:3px}pre{font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;background:#f2f6f6;padding:16px;border-radius:7px;border:1px solid var(--line);overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;margin:14px 0 20px;font-size:.94em}caption{text-align:left;font-weight:700;margin-bottom:5px}th,td{text-align:left;vertical-align:top;padding:9px 11px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{background:#e9f2ef;color:#184639}tbody tr:nth-child(even){background:#f7f9f9}.scroll{overflow-x:auto}.note,.warning{padding:13px 16px;margin:17px 0;border-left:4px solid var(--accent);background:var(--wash);border-radius:0 6px 6px 0}.warning{background:#fff6e7;border-color:#ae6413}.small{font-size:14px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:15px 0}.card{border:1px solid var(--line);border-radius:8px;padding:14px}.card strong{color:var(--accent)}.card p{margin:5px 0 0}.matrix{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:12px 0}.key{background:#203239;color:white;border-radius:5px;text-align:center;padding:8px 4px;font-size:13px;line-height:1.4}.key b{display:block;color:#b8e8d4;font-size:16px}.key.white{background:#eaf3ef;border:1px solid #c8d9d1;color:#172d27}.key.white b{color:var(--accent)}footer{margin-top:45px;border-top:1px solid var(--line);padding-top:16px;color:var(--muted);font-size:14px}
+@media(max-width:760px){.layout{display:block;padding:8px}.toc{position:static;max-height:none;margin-bottom:10px;display:grid;grid-template-columns:1fr 1fr;column-gap:12px}.toc strong{grid-column:1/-1}.toc .sub{padding-left:0}main{padding:20px 15px}.cards{grid-template-columns:1fr}th,td{padding:7px 6px}h2{font-size:24px}.matrix{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media print{body{background:white;font-size:10pt}.layout{display:block;padding:0}.toc{position:static;max-height:none;border:none;columns:3;padding:0 0 12pt}.toc a{font-size:9pt}.toc strong{column-span:all}main{border:0;padding:0}h2{break-after:avoid;page-break-after:avoid}h3,h4,caption{break-after:avoid}tr,.note,.warning,.card{break-inside:avoid}thead{display:table-header-group}a{color:inherit;text-decoration:none}.hero{margin-top:10pt}.scroll{overflow:visible}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="Manual contents">
+<strong>CONTENTS</strong>
+<a href="#start">Getting started</a>
+<a href="#controls">Panel controls</a>
+<a href="#storage">USB and file layout</a>
+<a href="#home">HOME — settings</a>
+<a href="#sel">SEL — file browser</a>
+<a href="#glo">GLO — mixer / EQ</a>
+<a href="#env">ENV — assignments</a>
+<a href="#fx">FX — effects / tempo</a>
+<a href="#lfo">LFO — MIDI macros</a>
+<a href="#rec">REC — recording</a>
+<a class="sub" href="#wifi">Wi-Fi recording</a>
+<a class="sub" href="#multisample">Multisample recording</a>
+<a href="#edit">EDIT — sample editor</a>
+<a class="sub" href="#chop">Chopping</a>
+<a class="sub" href="#loop">Loops and tails</a>
+<a href="#save">SAVE — projects</a>
+<a href="#seq">SEQ — MIDI patterns</a>
+<a href="#song">SONG — arranger / live</a>
+<a href="#scene">SCENE — independent clips</a>
+<a href="#midi">MIDI and performance</a>
+<a href="#trouble">Troubleshooting</a>
+<a href="#formats">File reference</a>
+</nav>
+<main>
+<header class="hero" id="top">
+<div class="eyebrow">FM1 performance sampler · User manual</div>
+<h1>MASHINA<br>STREAMER</h1>
+<p class="version">Firmware v0.17.0</p>
+<p class="lead">Six-track USB-streaming sampler, recorder and live MIDI sequencer. A complete guide to the controls, sounds, USB library, recordings, patterns, songs and scenes.</p>
+<p class="small">Standalone manual · Works offline · Use the contents links or your browser's Find command. The browser's Print option can create a PDF.</p>
+</header>
+<section id="start">
+<h2>1. Getting started</h2>
+<p>STREAMER reads samples directly from a FAT32 USB stick. You can play samples with the FM1 keyboard or a TRS MIDI controller, record audio to USB, edit WAV files, and sequence or launch patterns. The six tracks can use different sampling modes, MIDI channels and effects at the same time.</p>
+<div class="warning"><strong>Before installing:</strong> this is a hardware-test firmware version. Back up your existing FM1 and USB files. Use the verified app-only FWSC and MASHINA LOADER; do not use raw flashing or a regular updater. Follow the loader's verification and same-device backup checks. Cancel on any mismatch. New-chip physical installation has not yet been verified. Keep power connected during installation.</div>
+<ol>
+<li>Format a spare compatible USB stick as FAT32 and create the <code>STREAMER</code> folder structure described below. Copy at least one supported WAV into a sample subfolder.</li>
+<li>Connect the stick using a powered USB OTG adapter or suitable hub. Connect your TRS MIDI controller if desired. The splash lasts three seconds; press <kbd>SEL</kbd> (panel label SCL), <kbd>ENV</kbd>, <kbd>GLO</kbd> or <kbd>SAVE</kbd> to mount the stick.</li>
+<li>Open <kbd>GLO</kbd> 1/5. Select T1 with PRESETS, set K2 to MIDI channel 1 and K3 to ON.</li>
+<li>Open <kbd>ENV</kbd>, select MAP with PRESETS, select MIDI note 36 with K1, SAMPLES with K2, a child folder with K3 and a WAV with K4. Hold <kbd>OCT+</kbd> to apply the highlighted WAV if needed.</li>
+<li>Play note 36 on the external controller, or transpose the FM1 keyboard with OCT−/OCT+ to reach that note. Adjust the physical MASTER knob for listening level. No PLAY or MIDI arm command is needed.</li>
+<li>Use <kbd>SAVE</kbd> → SAVE AS to create a project before making named patterns, songs or scenes.</li>
+</ol>
+<div class="cards">
+<div class="card"><strong>MAP</strong><p>One freely assigned sample per MIDI note. Ideal for drum kits, sound effects and pads.</p></div>
+<div class="card"><strong>CLASSIC</strong><p>One sample played at different pitches and speeds from a chosen root note.</p></div>
+<div class="card"><strong>MULTI</strong><p>A bank of separately recorded notes; each note plays its own WAV at its original speed.</p></div>
+<div class="card"><strong>Three performance workflows</strong><p>Six-lane patterns, ordered songs or independently launched track clips in scenes.</p></div>
+</div>
+</section>
+<section id="controls">
+<h2>2. Panel controls</h2>
+<div class="scroll"><table><thead><tr><th>Control</th><th>Purpose</th></tr></thead><tbody>
+<tr><td>HOME, SEL/SCL, GLO, ENV, FX, LFO, REC, EDIT, SAVE</td><td>Open the corresponding screen. REC also starts/stops capture when already on REC. EDIT and SAVE have contextual actions in the sample editor.</td></tr>
+<tr><td><kbd>SELECT</kbd> knob</td><td>Navigate pages without wrapping. On LFO, select a macro row.</td></tr>
+<tr><td><kbd>PRESETS</kbd> knob</td><td>Usually select a track (GLO/FX/SEQ); on ENV select the track's mode. On SEL select a file/folder. Some editor, song, scene and naming pages use it for other indicated values.</td></tr>
+<tr><td>K1–K4</td><td>Change the displayed parameters or execute the named contextual action by turning the knob.</td></tr>
+<tr><td>ALGORITHM (ALGO)</td><td>Contextual actions, such as new folders, renumbering, EDIT cursor, marker operations, sequencer note duration and live ONCE/LOOP.</td></tr>
+<tr><td><kbd>PLAY</kbd></td><td>Audition, run/stop the transport, or PANIC depending on page. On SAVE, select and confirm.</td></tr>
+<tr><td><kbd>OCT−</kbd> / <kbd>OCT+</kbd></td><td>Normally shift keyboard octaves. On SEL, LFO, SEQ, SONG and SCENE pages they perform contextual actions. Hold OCT+ in ENV to assign; in EDIT TRIM/LOOP to audition a held note.</td></tr>
+<tr><td>27 note keys</td><td>Play the selected track, mark LAZY chops, or trigger SONG/SCENE on their LIVE pages.</td></tr>
+<tr><td>MASTER</td><td>Hardware output volume, including previews. Not stored in projects.</td></tr>
+</tbody></table></div>
+<p>The internal note keys normally span F3–G5 (MIDI 53–79). OCT−/OCT+ shift by 12 semitones, within −4/+4 octaves; out-of-range notes are bounded. A held key releases its original track and note even if you change selection. At LIVE pages the physical key positions are used as triggers instead of pitches.</p>
+<p>Use PLAY on the ordinary HOME/GLO pages to stop voices and clear pending notes. Live MIDI remains ready. Audition, recording and exclusive USB operations temporarily suspend playback; live MIDI returns automatically when preparation finishes. Sequence/song/scene transports must be restarted after exclusive operations.</p>
+</section>
+<section id="storage">
+<h2>3. USB and file layout</h2>
+<p>Use PCM16 (16-bit integer), mono WAV at 11,025, 22,050 or 44,100 Hz. The lower rates reduce the USB workload. WAV names should use safe ASCII; library long names up to 22 characters are supported where valid, otherwise the short FAT alias is shown.</p>
+<pre>STREAMER/
+  INSTRUMENTS/
+    PIANO/
+      PIANO036.WAV
+      PIANO037.WAV
+    REC001/                  Recorded multisample bank
+    TAKE001/                 Exported instrument bank
+  SAMPLES/
+    DRUMS/
+      KICK.WAV
+      SNARE.WAV
+    RECORDINGS/              rec001.wav, …
+    EDITED/                  edit001.wav, …
+    CHOPS/                   chop001.wav, …
+  PROJECTS/
+    LIVESET/
+      LIVESET.MSP
+      INSTRUMENTS/           Private sample copies
+      SAMPLES/
+      PATTERNS/
+        BANK001/
+          PAT00001.MPT
+      SONGS/
+        SON00001.MSG
+      SCENES/
+        SCN00001.MSC
+      P01_0001.MID           Exported MIDI
+  WIFI.KEY                   Private Wi-Fi identity</pre>
+<p>Assignable source WAVs must be inside direct child folders of INSTRUMENTS or SAMPLES. SEL may display deeper folders, but their files cannot automatically be assigned. MULTI uses exact three-digit MIDI suffixes 000–127 immediately before <code>.WAV</code>; no duplicate note numbers in a bank. MAP and CLASSIC accept ordinary WAV names. Project packages contain their own copies and may appear as PRJ categories in ENV.</p>
+<div class="warning"><strong>Protect your data.</strong> Stop sound before directory changes or writes. Never unplug during recording, export, file management, project saving, verification or the USB write test. Use only the safe-removal message after a successful save, or wait until the unit is idle. Back up the whole STREAMER tree; FAT32 is not journaled.</div>
+</section>
+<section id="home">
+<h2>4. HOME — 11 pages</h2>
+<p>Turn SELECT to navigate the following pages. The sequencer, arranger and scenes are all accessed through HOME, not a separate panel button.</p>
+<table><thead><tr><th>HOME position</th><th>Screen title</th><th>Purpose</th></tr></thead><tbody>
+<tr><td>1</td><td>CONTROLS</td><td>Hold time, speed, LEDs, calibration</td></tr>
+<tr><td>2</td><td>AUDIO</td><td>Output mode, speaker EQ, mix gain, about</td></tr>
+<tr><td>3</td><td><a href="#seq">SEQ 1/3 STEPS</a></td><td>Manual note writing</td></tr>
+<tr><td>4</td><td><a href="#seq-length">SEQ 2/3 LENGTH</a></td><td>Lane length, realtime recording, BPM, MIDI export</td></tr>
+<tr><td>5</td><td><a href="#pattern-banks">SEQ 3/3 PATTERN BANKS</a></td><td>USB patterns and banks</td></tr>
+<tr><td>6</td><td><a href="#arrange">SONG 1/3 ARRANGE</a></td><td>Ordered pattern arrangement</td></tr>
+<tr><td>7</td><td><a href="#song-live">SONG 2/3 LIVE</a></td><td>Launch complete patterns from keys</td></tr>
+<tr><td>8</td><td><a href="#song-file">SONG 3/3 FILE</a></td><td>Save and load songs</td></tr>
+<tr><td>9</td><td><a href="#scene-live">SCENE 1/3 LIVE</a></td><td>Independent track clips</td></tr>
+<tr><td>10</td><td><a href="#combos">SCENE 2/3 COMBINATIONS</a></td><td>Multi-track launch presets</td></tr>
+<tr><td>11</td><td><a href="#scene-file">SCENE 3/3 FILE</a></td><td>Save and load scenes</td></tr>
+</tbody></table>
+<h3>HOME 1/11 — CONTROLS</h3>
+<table><thead><tr><th>Knob</th><th>Function</th></tr></thead><tbody>
+<tr><td>K1 HOLD TIME</td><td>0.3, 0.4, 0.5 or 0.6 seconds for long-press actions.</td></tr>
+<tr><td>K2 KNOB SPEEDUP</td><td>ON/OFF: accelerate continuous knob turns.</td></tr>
+<tr><td>K3 LED GLOW</td><td>OFF, DIM or HIGH for idle buttons and note keys. Active/pressed controls use bright indications.</td></tr>
+<tr><td>K4 CALIBRATION</td><td>Turn clockwise to open. Hold PLAY, then turn each indicated knob clockwise in turn. HOME cancels; K4 left or SELECT exits the initial prompt.</td></tr>
+</tbody></table>
+<h3>HOME 2/11 — AUDIO</h3>
+<table><thead><tr><th>Knob</th><th>Function</th></tr></thead><tbody>
+<tr><td>K1 AUDIO OUT</td><td>STEREO or MONO. Use MONO for a summed output when listening through a single channel.</td></tr>
+<tr><td>K2 SPEAKER EQ</td><td>FLAT, LOWCUT or BASS+; applies to the shared analog output.</td></tr>
+<tr><td>K3 MIX GAIN</td><td>OFF: no dynamic gain control; LITE/FULL: increasingly strong linked stereo peak control to manage combined track levels. This can affect perceived loudness.</td></tr>
+<tr><td>K4 ABOUT</td><td>Turn clockwise to view firmware version; SELECT or K4 left returns.</td></tr>
+</tbody></table>
+<p>HOME device preferences are session-only; they are independent of saved projects. PLAY acts as PANIC on both settings pages.</p>
+</section>
+<section id="sel">
+<h2>5. SEL — USB file browser</h2>
+<p>Press SEL (SCL on the panel). The browser shows the contents of STREAMER as a folder tree, with folders before WAV files. PRESETS moves the cursor. OCT+ expands a folder; OCT− collapses it. Select a WAV and press PLAY to audition at original speed, PLAY again to stop, or EDIT to open the waveform.</p>
+<table><thead><tr><th>Control</th><th>Action</th></tr></thead><tbody>
+<tr><td>K1 COPY / PASTE</td><td>Turn clockwise on the source to copy it to the clipboard, select a destination folder (or a file inside it), turn clockwise again, then OCT+ to confirm. Turn counterclockwise to clear the clipboard.</td></tr>
+<tr><td>K2 RENAME</td><td>Open naming; K1 selects character position, K2 edits the character. OCT+ confirms; OCT− cancels.</td></tr>
+<tr><td>K3 DELETE</td><td>Requests permanent deletion. Check the selected name and assignment count; OCT+ confirms, OCT− cancels.</td></tr>
+<tr><td>K4 MOVE / PASTE</td><td>Same clipboard workflow as copy, but removes the source only after verified copy. Counterclockwise clears.</td></tr>
+<tr><td>ALGORITHM</td><td>NEW FOLDER on a library folder; use the naming controls. On an immediate INSTRUMENTS bank, RENUMBER instead: K1 shifts its numbered MIDI notes positively or negatively, OCT+ confirms.</td></tr>
+</tbody></table>
+<p>Renaming an instrument bank updates its numbered WAV prefixes (up to five prefix characters), preserving note suffixes. Renumbering rejects out-of-range or duplicate notes. Existing live assignments follow a valid move/rename or are cleared if no longer playable. Saved project copies remain independent.</p>
+<p>File collisions require a separate overwrite confirmation. Folder overwrite merges matching files and preserves unrelated destination files. Protected category/output folders and WIFI.KEY cannot be altered. Projects are opaque; only inactive projects can be deleted in SEL, and copies are made using project SAVE AS.</p>
+<div class="note"><strong>During playback:</strong> visible cached rows may still be selected, but new directory reads and file operations require quiet audio. Stop voices or preview first. A failed or interrupted multi-file operation can leave partial destination results; inspect the stick before retrying.</div>
+</section>
+<section id="glo">
+<h2>6. GLO — 5 pages</h2>
+<p>SELECT changes pages; PRESETS selects the track on pages 1–2. All six tracks appear in the tables. The selected track is also the one addressed by the FM1 keyboard and ENV.</p>
+<h3>GLO 1/5 — TRACKS</h3>
+<table><thead><tr><th>Knob</th><th>Value</th></tr></thead><tbody>
+<tr><td>K1 TYPE</td><td>Read-only current mode (MAP, CLASSIC, MULTI). Change it in ENV with PRESETS.</td></tr>
+<tr><td>K2 MIDI channel</td><td>1–16. Multiple tracks on the same channel play together from an external controller.</td></tr>
+<tr><td>K3 ON/OFF</td><td>Enable or disable track playback.</td></tr>
+<tr><td>K4 TRIGGER</td><td>GATE or ONE SHOT for CLASSIC/MULTI. MAP shows NOTE: set each note's trigger in ENV 3/3.</td></tr>
+</tbody></table>
+<p>GATE responds to note-off; ONE SHOT normally finishes the WAV regardless of note-off. The footer shows the internal keyboard octave and its MIDI note range.</p>
+<h3>GLO 2/5 — MIXER / TUNING</h3>
+<table><thead><tr><th>Knob</th><th>Value</th></tr></thead><tbody>
+<tr><td>K1 VOLUME</td><td>0–100%, live per-track level.</td></tr>
+<tr><td>K2 PAN</td><td>L100 to R100, live stereo position.</td></tr>
+<tr><td>K3 TRANSPOSE</td><td>−12 to +12 semitones on later triggers. MAP pitches its assigned WAV rather than changing the assignment. CLASSIC shifts relative to its root. MULTI selects the transposed note's WAV; absent notes are silent.</td></tr>
+<tr><td>K4 OFFSET</td><td>0–250 ms positive trigger delay, not the sample start position. GATE release cancels a pending delayed start.</td></tr>
+</tbody></table>
+<h3>GLO 3/5 — GLOBAL EQ</h3>
+<p>K1 LOW, K2 MID, K3 HIGH adjust three-band gain from −15 to +15 dB. K4 switches EQ ON/OFF. This affects the mixed output, independently of HOME speaker EQ. Settings are stored in projects.</p>
+<h3>GLO 4/5 — USB PERFORMANCE</h3>
+<p>Turn K4 clockwise to run a read-only benchmark. SEQ READ measures consecutive sector reads; MULTI READ measures interleaved reads. Results include decimal KB/s and average/peak latency. The 11K/22K/44K estimates are USB-only, using 80% of interleaved throughput, not guaranteed polyphony.</p>
+<p>PLAY toggles live monitoring: one-second read throughput, latency, underruns (U) and late DMA (D). Idle windows report zero load. Benchmark results remain visible until media changes. No files are written.</p>
+<h3>GLO 5/5 — USB WRITE TEST</h3>
+<p>Turn K4 clockwise to arm, PLAY to confirm; K4 counterclockwise cancels before starting. The test temporarily reserves up to 2 MiB of contiguous free FAT32 space, writes variable data in 2 KiB batches, reads it back and releases the reservation. It reports verified KiB, KB/s and average/peak batch latency; no named file is created. Writes are limited to a 15-second test budget, plus reservation and verification time. Playback pauses during the test.</p>
+<div class="warning">Run the write test only on a backed-up stick. Never remove it during the test. On a dirty-media or verification error, check/repair the FAT32 volume on a computer before writing again.</div>
+</section>
+<section id="env">
+<h2>7. ENV — sample assignment and note parameters</h2>
+<p>Select a track in GLO, then open ENV. PRESETS selects the track's mode. MAP offers three pages; CLASSIC and MULTI have one assignment page. Mode assignments are kept independently in the current session and may be saved together in a project.</p>
+<h3>ENV — assignment (MAP 1/3, CLASSIC or MULTI)</h3>
+<table><thead><tr><th>Knob</th><th>MAP</th><th>CLASSIC</th><th>MULTI</th></tr></thead><tbody>
+<tr><td>K1</td><td>MIDI note 0–127</td><td>Root MIDI note</td><td>Read-only suffix note of highlighted WAV</td></tr>
+<tr><td>K2</td><td>OFF / INSTRUMENTS / SAMPLES / project categories</td><td>Same source choices</td><td>INSTRUMENTS (library or PRJ if available)</td></tr>
+<tr><td>K3</td><td>Child folder</td><td>Child folder</td><td>Assign entire instrument bank</td></tr>
+<tr><td>K4</td><td>WAV to assign</td><td>WAV to assign</td><td>Browse WAVs in bank</td></tr>
+</tbody></table>
+<p><strong>MAP:</strong> changing K1 changes the note being viewed without changing its WAV assignment or the browser selection. K2/K3/K4 changes assign the highlighted source to that note. Hold OCT+ to assign the existing highlighted WAV (or OFF), without changing the browser. MAP status shows SELECTED WAV, OTHER WAV or UNASSIGNED. Press ENV again to recall the current note's actual assignment. K2 OFF clears the selected note. Each note plays at source rate unless transposed or loop-synchronized.</p>
+<p><strong>CLASSIC:</strong> assign one WAV, set the root with K1 (untransposed playback), and play adjacent notes at changed speeds/pitches, up to ±24 semitones relative to the root. Track transpose also affects pitch. K2 OFF clears the source. Hold OCT+ to apply the highlighted source.</p>
+<p><strong>MULTI:</strong> assign a bank with K3. Each incoming note plays its exact numbered WAV; no fallback pitching for missing notes. K4 only browses individual samples for audition. Project instrument banks may be selected with K2.</p>
+<p>On the assignment page, PLAY previews the highlighted WAV at its original speed and stops on EOF or another PLAY. Short OCT+ transposes up; hold OCT+ in MAP/CLASSIC to assign. OCT− shifts down. Press ENV to recall the assignment.</p>
+<h3>ENV 2/3 — MAP note mixer</h3>
+<p>K1 NOTE selects the same note across the MAP pages. K2 VOLUME (0–100%), K3 PAN (L100–R100), K4 TRANSPOSE (±12 semitones). Volume and pan combine with track mixer settings live; pitch adds to track transpose on later triggers.</p>
+<h3>ENV 3/3 — MAP triggers</h3>
+<p>K1 NOTE; K2 OFFSET (0–250 ms, added to track delay); K3 CHOKE (OFF or groups 1–8); K4 TRIGGER (ONE SHOT or GATE). Notes in the same choke group on the same track cut each other's voices when triggered, useful for hi-hat pairs. Shared FX tails may remain audible. Trigger/choke are set at note-on. PLAY on these two note pages is PANIC rather than preview.</p>
+<p>Default MAP note settings: unity level, center pan, zero transpose/delay, choke OFF, ONE SHOT. All note settings, even unassigned notes, save with the project.</p>
+</section>
+<section id="fx">
+<h2>8. FX — 9 pages</h2>
+<p>SELECT changes effect pages. PRESETS selects the track. Each track has its own effects; BPM is global. Effects start bypassed or neutral. Preview is dry.</p>
+<div class="scroll"><table><thead><tr><th>Page</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead><tbody>
+<tr><td>1 DRIVE</td><td>Drive amount</td><td>HARD/SOFT/FOLD</td><td>Tone (darkening)</td><td>Mix</td></tr>
+<tr><td>2 DELAY</td><td>Delay amount</td><td>Free time 20–1000 ms</td><td>Feedback 0–90%</td><td>FREE / 1/16 / 1/8T / 1/8 / 1/8D / 1/4</td></tr>
+<tr><td>3 REVERB</td><td>Amount</td><td>Size</td><td>Decay</td><td>Damping</td></tr>
+<tr><td>4 CHORUS</td><td>Amount</td><td>Rate</td><td>Depth</td><td>Stereo width</td></tr>
+<tr><td>5 CUTOFF</td><td>100–16000 Hz</td><td>OFF / LP / HP / BP / NOTCH</td><td>Mix</td><td>—</td></tr>
+<tr><td>6 RESONANCE</td><td>Resonance</td><td>Cutoff</td><td>Filter type</td><td>Mix</td></tr>
+<tr><td>7 BITCRUSH</td><td>16–1 bit</td><td>Mix</td><td>—</td><td>—</td></tr>
+<tr><td>8 DOWNSAMPLE</td><td>1–64×</td><td>Mix</td><td>—</td><td>—</td></tr>
+<tr><td>9 BPM</td><td>Global BPM 40–240</td><td>Quantize (track)</td><td>Loop sync (track)</td><td>Reset grid (idle)</td></tr>
+</tbody></table></div>
+<p>Cutoff and Resonance control the same resonant filter. LP passes lows, HP highs, BP a band and NOTCH removes a band. Delay sync follows the global BPM; 1/8T is triplet, 1/8D dotted. Changing delay time or active delay allocation clears affected echo history. Delay, chorus and reverb use compact reduced-rate wet processing; enabling many wet effects increases load. Dry streaming stays full-rate.</p>
+<h3>FX 9/9 — Quantize and synchronized loops</h3>
+<p>K2/K3 independently choose OFF, 1/16, 1/8, 1/4, 1/2, 1 BAR, 2 BAR, 4 BAR or 8 BAR (4/4).</p>
+<ul>
+<li><strong>QUANTIZE:</strong> incoming MIDI or FM1 note-on waits for the next matching boundary. GATE release before onset cancels the hit; ONE SHOT does not. Repeated same-note hits before a boundary coalesce. Positive offsets intentionally delay the onset after the boundary. Chokes act when a hit launches, not upon queuing.</li>
+<li><strong>LOOP SYNC:</strong> GATE samples with a saved loop start within the repeating section, skipping the attack, and change playback speed so each effective repeat lasts the chosen musical length, crossfade included. At 120 BPM, 1 BAR lasts two seconds. BPM changes adjust currently synced loops without resetting their phase.</li>
+<li>Sync repitches rather than time-stretches. For MAP/CLASSIC it overrides ordinary pitch transpose; MULTI still selects the note WAV. ONE SHOT and WAVs without valid loops retain normal behavior. Ratios outside 1/8–8× source speed are rejected. A saved TAIL ON plays the tail at the synchronized rate.</li>
+<li>Turn K4 clockwise while idle to reset to bar 1 / beat 1. The grid follows the internal audio clock, not external MIDI Clock. It freezes during exclusive pauses and resets on cache rebuild/project load.</li>
+</ul>
+<p>The timing footer shows bar/beat, Q queued notes, W boundaries deferred for readiness, X dropped queue entries and R unsupported sync rates. A cold stream may wait until the next valid boundary. Quantize/sync settings save in the project. Sequenced notes follow the sequencer grid directly and are not quantized again.</p>
+</section>
+<section id="lfo">
+<h2>9. LFO — MIDI CC macros</h2>
+<p>LFO is the macro editor, not a conventional modulation LFO. Up to 64 macros map incoming MIDI CC values to track FX or mixer parameters, global BPM and global EQ, including enable. They are saved with the project.</p>
+<ol>
+<li>Press LFO, then OCT+. Move the desired external MIDI CC knob/button; its channel and CC number are captured.</li>
+<li>Open FX or GLO, select the destination track and page, then turn the knob for the parameter to control. The new macro appears in LFO; learning does not change the target parameter.</li>
+<li>SELECT chooses a row. K1 TYPE chooses RNG or TGL, K2 MIN and K3 MAX set the 0–127 range, K4 REVERSE flips direction. ALGORITHM or PRESETS clockwise enables, counterclockwise disables.</li>
+<li>Move the controller normally. RNG maps the CC continuously into the specified range; TGL toggles on a rising value of 64 or more and rearms below 64.</li>
+</ol>
+<p>OCT− requests deletion; OCT+ confirms, OCT− cancels. During learning OCT− cancels. CC120–127 (channel mode messages) cannot be learned. Note routing, HOME settings and non-macro operations are not targets. Other screens remain usable while the macros control their assigned parameters.</p>
+</section>
+<section id="rec">
+<h2>10. REC — 4 pages</h2>
+<p>REC records directly to the USB stick. It supports a compatible USB audio input or audio received wirelessly via VBAN. The result is PCM16 mono WAV. There is no simultaneous sampler playback, preview or input monitoring during arm, capture or finalization. After a successful stop, MIDI becomes ready automatically.</p>
+<table><thead><tr><th>Page</th><th>K1</th><th>K2</th><th>K3</th><th>K4</th></tr></thead><tbody>
+<tr><td>1 USB AUDIO / MONO or WIFI / MONO</td><td>Rate: 11.025/22.05/44.1 kHz</td><td>Gain 0–200%</td><td>Threshold OFF or −60 to −6 dBFS</td><td>Auto-stop OFF or 0.1–10 s</td></tr>
+<tr><td>2 SETTINGS</td><td>Pre-rec OFF or 10–250 ms</td><td>Auto trim OFF/START/END/BOTH</td><td>Silence −60 to −6 dBFS</td><td>Record limit: USB/FAT32 (read-only)</td></tr>
+<tr><td>3 SOURCE</td><td>USB / WIFI</td><td>—</td><td>—</td><td>—</td></tr>
+<tr><td>4 MULTISAMPLE</td><td>RECORDINGS / INSTRUMENT</td><td>Bank RECnnn</td><td>Next MIDI note</td><td>Note step</td></tr>
+</tbody></table>
+<h3>USB audio recording</h3>
+<ol>
+<li>Before mounting, connect the FAT32 stick and class-compliant full-speed USB Audio Class 1 microphone/audio interface through a suitable powered hub. Set REC 3/4 to USB.</li>
+<li>Select the normal RECORDINGS destination on REC 4/4. Set rate and gain on REC 1/4; select trigger/trim settings if needed.</li>
+<li>Press REC to start (or arm), supply audio and watch the meter/time during capture. Press REC again to stop; if only armed, it cancels the untriggered take.</li>
+<li>Wait for verification and saving. A successful take creates <code>STREAMER/SAMPLES/RECORDINGS/rec001.wav</code> and subsequent unused sequential numbers.</li>
+</ol>
+<h3>Trigger, pre-record, trimming and auto-stop</h3>
+<ul>
+<li>Threshold OFF records immediately unless START trimming is enabled. A threshold or START trim arms until sound exceeds the selected level. All levels apply to gained mono PCM.</li>
+<li>Pre-rec saves preceding real sound before the trigger, useful to preserve attacks. It counts toward stored audio. Without threshold/start trigger there is no preceding trigger segment to recover.</li>
+<li>START trims leading silence; END trims after the last sample above the silence level; BOTH does both. If START is enabled without explicit threshold, the silence setting becomes the start threshold.</li>
+<li>Auto-stop ends the take after the chosen continuous silence interval, using the silence level, measured from actual start.</li>
+</ul>
+<h3 id="wifi">Wi-Fi recording (VBAN)</h3>
+<p>Wi-Fi lets you send audio directly from a phone or computer without a USB audio interface. It is a local FM1 hotspot and audio receiver, not internet recording or a Wi-Fi file browser.</p>
+<ol>
+<li>Insert the FAT32 stick and open REC. On REC 3/4 select WIFI. The screen displays the SSID and password; first use creates <code>STREAMER/WIFI.KEY</code> on the stick.</li>
+<li>Join the displayed WPA2 Wi-Fi network on the sending phone/computer. Stay connected even if it says there is no internet. Open a compatible VBAN sender and select its audio input or source.</li>
+<li>Configure the sender exactly as follows:</li>
+</ol>
+<table><thead><tr><th>Sender setting</th><th>Value</th></tr></thead><tbody>
+<tr><td>Destination address</td><td><code>192.168.4.1</code></td></tr>
+<tr><td>UDP port</td><td><code>6980</code></td></tr>
+<tr><td>Stream name (case-sensitive)</td><td><code>STREAMER</code></td></tr>
+<tr><td>Audio format</td><td>Raw PCM16 mono or stereo</td></tr>
+<tr><td>Supported sender rates</td><td>11.025, 16, 22.05, 32, 44.1 or 48 kHz</td></tr>
+</tbody></table>
+<ol start="4"><li>Set FM1 output recording rate/gain/threshold as desired. Press REC to reserve space and wait for incoming audio, then start the VBAN stream on the sender.</li><li>Press REC to stop. Wait until the verified mono WAV is saved. Use PLAY to audition or EDIT to trim.</li></ol>
+<p>The hotspot is active while REC is open; reconnect after leaving it. The same USB stick retains its own identity across power cycles. WIFI.KEY stores credentials in plaintext: keep it private. Invalid keys are not overwritten; restore a backed-up key or remove it on a computer to create a new identity.</p>
+<h3 id="multisample">REC 4/4 — Record a playable instrument</h3>
+<ol>
+<li>Set K1 DESTINATION to INSTRUMENT, K2 BANK to a RECnnn bank, K3 NEXT NOTE to the MIDI pitch you are about to record, and K4 NOTE STEP to the desired interval.</li>
+<li>Use the USB or WIFI source and trigger/trim settings from the other REC pages. Press REC and record one sustained note, then stop or let auto-stop finish.</li>
+<li>Only after a verified save does the next note advance by the selected step. Existing note files are never overwritten. Repeat with the next pitch.</li>
+<li>Select the resulting <code>INSTRUMENTS/RECnnn</code> bank in ENV MULTI. Play the recorded MIDI notes.</li>
+</ol>
+<p>There is no automatic pitch detection or connected-synth note triggering; play each intended note yourself.</p>
+<h3>Last take, recording length and errors</h3>
+<p>After a successful save (including a verified interrupted prefix), PLAY auditions the last take, EDIT opens it, and ENV selects it for MAP/CLASSIC. Hold OCT+ to explicitly apply that source. MULTI requires an instrument folder instead. Last-take shortcuts are session-local and check the current stick.</p>
+<p>Recording duration is limited by usable FAT32 space and WAV file size, not a fixed time setting. Short takes can be buffered first; longer takes stream automatically. Final verification takes time. If packets are lost but recovery is safe, INTERRUPTED – WAV SAVED publishes only the contiguous verified prefix; no fabricated gap audio. If storage is exhausted, writes or verification fail, or shutdown is unsafe, the unpublished take is discarded. On USB DIRTY / CHECK STICK, back up and repair the volume before further writes. BULK MAX or WRITE MAX shows the longest observed storage packet/write latency; STALL and CSR are useful fault details to report.</p>
+</section>
+<section id="edit">
+<h2>11. EDIT — 5 pages</h2>
+<p>Select a WAV in SEL or ENV and press EDIT; after REC, EDIT can open the last saved take. SELECT moves through TRIM, PROCESS, CHOP, EXPORT and LOOP. The waveform shows source audio; broad views are approximate, maximum zoom permits frame-level adjustments. Editing creates new files rather than overwriting the original.</p>
+<h3>EDIT 1/5 — TRIM</h3>
+<table><thead><tr><th>Knob</th><th>Function</th></tr></thead><tbody>
+<tr><td>K1 START</td><td>Beginning of the retained audio.</td></tr>
+<tr><td>K2 END</td><td>End (exclusive) of the retained audio.</td></tr>
+<tr><td>K3 VIEW WIDTH</td><td>Zoom; at maximum zoom start/end move by individual PCM frames.</td></tr>
+<tr><td>K4 SCROLL</td><td>Move the visible waveform window.</td></tr>
+<tr><td>ALGORITHM</td><td>Move the independent purple audition cursor, without changing trim or loop boundaries.</td></tr>
+</tbody></table>
+<p>PLAY auditions from the cursor to the WAV end; PLAY again stops. Hold OCT+ to audition from the trimmed start, sustain while held and release according to the loop/tail settings. When LOOP is OFF, release cuts the held preview. Press EDIT while idle to snap both trim points to nearby zero crossings (within ±10 ms; rising crossings preferred). If none is found, the point stays unchanged. Changing trim resets chop markers.</p>
+<h3>EDIT 2/5 — PROCESS</h3>
+<p>K1 GAIN (0–200%, 5% increments; turn past 200% for NORMALIZE), K2 FADE IN (0–2000 ms), K3 FADE OUT (0–2000 ms), K4 REVERSE (ON/OFF). Normalization adjusts peak level; fades act on the trimmed result. The waveform is still the source, not a rendered preview.</p>
+<p>Press SAVE twice on TRIM, PROCESS or LOOP to create a fresh <code>STREAMER/SAMPLES/EDITED/editNNN.wav</code> at the source sample rate, combining trim, processing and loop settings. PLAY on PROCESS auditions the last saved result while settings match; otherwise it plays the unprocessed trim. Original WAVs and their assignments are untouched. Use SEL or ENV to select and assign the new file. Stop all sound before saving a loop.</p>
+<h3 id="chop">EDIT 3/5 — CHOP</h3>
+<p>Chop divides the trimmed sample into contiguous slices. K1 METHOD chooses MANUAL, EQUAL, SILENCE, TRANSIENT or LAZY. Markers live in RAM until you export.</p>
+<table><thead><tr><th>Method</th><th>Controls</th></tr></thead><tbody>
+<tr><td>MANUAL</td><td>PRESETS chooses NEW or an existing internal boundary. K2 positions the new cursor or moves the selected marker. EDIT or ALGORITHM clockwise adds the new cursor; ALGORITHM counterclockwise removes an internal marker. K3 zooms, K4 scrolls.</td></tr>
+<tr><td>EQUAL</td><td>K2 chooses slice count, EDIT generates equally spaced intervals. K3 zooms; K4 scrolls.</td></tr>
+<tr><td>SILENCE</td><td>K2 sets level, K3 minimum gap (5–2000 ms), EDIT scans and detects starts after quiet regions. K4 scrolls.</td></tr>
+<tr><td>TRANSIENT</td><td>K2 sets level, K3 minimum gap (5–2000 ms), EDIT detects transient starts. K4 scrolls.</td></tr>
+<tr><td>LAZY</td><td>EDIT resets markers, PLAY starts audition from the trim, press any note key where a new boundary should be marked. A small playback timing offset is possible. K3 zooms, K4 scrolls.</td></tr>
+</tbody></table>
+<p>Automatic detection skips leading quiet and preserves contiguous tails between detected starts; refine markers with MANUAL. PLAY previews the source in other methods. Marker capacity depends on available memory; this version has space for up to 9,904 slices, not a fixed small musical count. Press SAVE on CHOP to go to EXPORT.</p>
+<h3>EDIT 4/5 — EXPORT</h3>
+<table><thead><tr><th>Knob</th><th>Function</th></tr></thead><tbody>
+<tr><td>K1 FIRST NOTE</td><td>First MIDI note, default 36, for optional assignment or instrument export.</td></tr>
+<tr><td>K2 ASSIGN</td><td>OFF or T1–T6. CHOPS requires a MAP track with consecutive free note slots; INSTRUMENT requires a MULTI track. OFF exports without assigning.</td></tr>
+<tr><td>K3 AUDITION</td><td>Select a slice; PLAY auditions it.</td></tr>
+<tr><td>K4 EXPORT</td><td>CHOPS creates source-exact slice WAVs under SAMPLES/CHOPS; INSTRUMENT makes a new INSTRUMENTS/TAKEnnn bank of MIDI-numbered WAVs, individually trimmed by the chop level with 5 ms padding.</td></tr>
+</tbody></table>
+<p>Press SAVE twice. CHOPS exports <code>chop001.wav</code> onward. PROCESS parameters are not applied to slices. Export with no assignment can exceed 128 slices; MAP assignment and MIDI-numbered instrument export must fit the remaining MIDI note range (0–127). Existing occupied MAP notes are never replaced. Optional assignment occurs only after the entire export verifies. Incomplete exports can leave completed WAVs but do not assign a partial set. Save the project afterward to preserve assignments.</p>
+<h3 id="loop">EDIT 5/5 — LOOP</h3>
+<p>Use TRIM first to select the complete desired sample, including its attack and release. Then SELECT to LOOP.</p>
+<table><thead><tr><th>Knob</th><th>Function</th></tr></thead><tbody>
+<tr><td>K1 LOOP START</td><td>Where the sustained repeating portion begins.</td></tr>
+<tr><td>K2 LOOP END</td><td>Exclusive end of the repeating portion. Leave room after it for an audible tail.</td></tr>
+<tr><td>K3 CROSSFADE</td><td>0–500 ms, limited to half the loop length; very short values support frame increments. The loop seam blends the end into the beginning and resumes after the overlap.</td></tr>
+<tr><td>K4 LOOP/TAIL</td><td>OFF, TAIL OFF or TAIL ON.</td></tr>
+<tr><td>PRESETS / ALGORITHM</td><td>Zoom / scroll. At maximum zoom, loop boundary edits move by individual PCM frames.</td></tr>
+</tbody></table>
+<p>PLAY auditions the repeating loop immediately and continues until PLAY is pressed again. With LOOP OFF, PLAY auditions the trim. Press EDIT while idle to snap both loop points to nearby zero crossings (±10 ms). Hold OCT+ to hear the entire attack, sustain/repetition and release while using a single key. Releasing OCT+ demonstrates the tail behavior.</p>
+<svg viewBox="0 0 740 152" role="img" aria-labelledby="loop-title loop-desc" style="width:100%;max-width:740px;height:auto;background:#f2f7f6;border:1px solid #d7e1e3;border-radius:8px">
+<title id="loop-title">Attack, repeating portion, and optional release tail</title><desc id="loop-desc">The waveform starts with an attack, loops between two boundaries, then continues through its tail to the end after note-off if tail is enabled.</desc>
+<rect x="33" y="33" width="674" height="58" rx="5" fill="#e1e9e8"/>
+<rect x="215" y="33" width="340" height="58" fill="#c4e6d7"/>
+<rect x="555" y="33" width="152" height="58" rx="0" fill="#d5e4f2"/>
+<g fill="none" stroke="#285c82" stroke-width="2"><path d="M34 63 L47 58 58 79 70 36 82 88 94 39 105 81 117 44 129 86 143 47 157 76 173 51 188 74 201 54 215 68"/></g>
+<path d="M215 63 l12 -23 12 42 12 -39 12 33 12 -24 12 25 12 -36 12 40 12 -27 12 20 12 -30 12 40 12 -40 12 35 12 -25 12 26 12 -38 12 41 12 -32 12 25 12 -24 12 36 12 -39 12 27 12 -19 12 18 16 -6" fill="none" stroke="#096750" stroke-width="2"/>
+<path d="M555 63 l14 -23 14 44 14 -39 14 32 14 -23 14 17 14 -12 14 10 14 -6 14 4 12 -1" fill="none" stroke="#285c82" stroke-width="2"/>
+<g stroke="#096750" stroke-width="2" stroke-dasharray="4 3"><path d="M215 26V98"/><path d="M555 26V98"/></g>
+<g fill="#18252a" font-size="13" font-family="system-ui" text-anchor="middle"><text x="120" y="21">ATTACK</text><text x="385" y="21">SUSTAIN / REPEAT</text><text x="631" y="21">TAIL</text><text x="215" y="113">LOOP START</text><text x="555" y="113">LOOP END</text><text x="385" y="139">Repeat while held · Exit to tail on release</text></g>
+</svg>
+<p>Save twice to write a new WAV with the loop points, crossfade and tail setting. The standard forward infinite WAV loop is preserved along with STREAMER's crossfade/tail metadata. Trim offsets and reverse translate/mirror the loop points. Imported compatible forward loops work; imported WAVs without a tail setting default to TAIL OFF. Other loop types are ignored.</p>
+<h4>What happens when playing a saved WAV?</h4>
+<ul>
+<li>Set the note/track trigger to GATE. With LOOP SYNC OFF, the WAV plays the attack from its saved start, then repeats its loop while the note is held.</li>
+<li>TAIL OFF: releasing the note stops it. TAIL ON: releasing takes the next clean loop exit without its seam crossfade and plays the original PCM to the saved WAV end. If a seam is already crossfading or refill is insufficient, it waits for a subsequent clean seam.</li>
+<li>ONE SHOT plays the entire WAV once, not indefinitely. Note retrigger, choke, track disable and PANIC can cut the voice immediately even with TAIL ON. Tails still use voices until finished.</li>
+<li>FX BPM LOOP SYNC changes the repeat duration by repitching and starts inside the loop without the introductory attack. See <a href="#fx">FX 9/9</a>. SEL/ENV audition remains finite.</li>
+</ul>
+</section>
+<section id="save">
+<h2>12. SAVE — USB projects</h2>
+<p>Press SAVE outside EDIT. Use K1 to choose LOAD, SAVE or SAVE AS. PLAY selects the action; another PLAY confirms. HOME cancels/exits. A project stores your six tracks, all mode assignments and MAP note settings, mixer, FX, global EQ, BPM, timing, CC macros and unsaved working pattern notes, plus private sample copies.</p>
+<table><thead><tr><th>Action</th><th>Controls and result</th></tr></thead><tbody>
+<tr><td>LOAD</td><td>K4 selects a project folder. PLAY twice loads it after validating its settings and references. Restores mixer/assignments and unsaved working notes; named patterns are opened through PATTERN BANKS, songs through SONG FILE, scenes through SCENE FILE.</td></tr>
+<tr><td>SAVE</td><td>Updates the current project's settings and sample dependencies. Unchanged WAVs are reused. Conflicting existing files are not overwritten; use SAVE AS.</td></tr>
+<tr><td>SAVE AS</td><td>K2 selects a character position; K3 edits it (A–Z, 0–9, underscore, hyphen or space). Use 1–8 safe characters, trailing spaces shorten the name. PLAY twice creates a self-contained new project. The current live edits and assignments are saved, regardless of original source.</td></tr>
+</tbody></table>
+<p>During saving, the bordered progress bar measures sample bytes compared/copied/reused; scanning and finalizing are shown separately. 100% is displayed only after saving, synchronization and reload. Wait for the safe message. No reboot is needed. Old unreferenced project WAVs remain rather than being deleted.</p>
+<p>Project SAVE AS copies the whole pattern, song and scene file library (including empty pattern banks); it does not copy prior MIDI export files. Save any dirty song or scene separately before project operations, or explicitly discard its edits using its FILE page. SAVE does not implicitly create named pattern/song/scene files. HOME preferences, MASTER volume, selected transport and current playheads are not persisted.</p>
+<p>To move a project between USB sticks, copy its entire folder, preserving both the folder and same-named MSP file. Loaded project WAVs are exposed as PRJ categories in ENV.</p>
+</section>
+<section id="seq">
+<h2>13. SEQ — MIDI pattern sequencer (HOME pages 3–5)</h2>
+<p>Patterns contain up to six MIDI lanes, one per sampler track. Each lane can independently be 1–64 sixteenth-note steps; shorter lanes loop on their own. A step may contain a chord or multiple drum hits. Saved patterns are USB-limited, not limited to the eight resident working/cache slots. The shared RAM note pool is 3,072 events with up to 1,024 per ordinary pattern. At most 17 new onsets per edge are handled; stream/voice capacity also applies.</p>
+<h3>SEQ 1/3 — STEPS</h3>
+<p>PRESETS selects the track, K1 CACHED PAT selects one of the eight working/cache slots, K2 STEP selects a step, K3 MIDI NOTE sets the note, K4 VELOCITY sets 1–127, ALGORITHM GATE duration sets 1–64 steps. OCT+ adds or replaces the selected note at that step, OCT− deletes it. Repeat with another note on the same step to make a chord. Stop the transport before manual editing.</p>
+<h3 id="seq-length">SEQ 2/3 — LENGTH / realtime record</h3>
+<p>PRESETS selects a track; K1 cached pattern, K2 lane length (1–64 steps), K3 realtime REC ON/OFF, K4 global BPM. The four 16-step overview rows show X for an event, a dot for empty steps and blanks beyond the chosen length. Shortening a lane hides its subsequent steps rather than deleting them.</p>
+<ol>
+<li>Choose an assigned sampler track, set the lane length, and turn K3 REC ON.</li>
+<li>Press PLAY; wait for the downbeat. Play the FM1 note keys or TRS notes on the selected track's MIDI channel. Notes are overdubbed to the nearest sixteenth; TRS velocity and held duration are recorded (internal key velocity is 127).</li>
+<li>Turn REC OFF or press PLAY to stop and finalize held notes. Notes are monitored live when played, not immediately duplicated on the next sequencer boundary.</li>
+</ol>
+<p>PLAY on SEQ pages starts on a shared 4/4 downbeat, stops sequence voices or cancels a queued start. While playing, K1 can queue a different cached pattern for the next bar; capture stays on the currently sounding pattern until the boundary. Gate durations affect GATE samples; ONE SHOT plays naturally. Existing FX and loop sync apply.</p>
+<h3 id="pattern-banks">SEQ 3/3 — PATTERN BANKS</h3>
+<p>Save a project first. K1 browses banks, K2 saved patterns in the current bank, K3 selects the action, K4 edits the proposed file/folder name after an action opens naming. PRESETS selects a character. OCT+ executes or confirms; OCT− cancels. The visible pattern count is the total number of disk files, not the cache size.</p>
+<table><thead><tr><th>Action</th><th>Purpose</th></tr></thead><tbody>
+<tr><td>LOAD</td><td>Open the selected saved MPT into the working cache. During playback with REC OFF, visible cached browser entries may load in the background and switch at a bar boundary.</td></tr>
+<tr><td>NEW</td><td>Create an empty working pattern in RAM. Does not create a file until saved.</td></tr>
+<tr><td>SAVE</td><td>Save all six lanes of the current working pattern to the selected bank, or explicitly update its original file in that bank.</td></tr>
+<tr><td>SAVE AS</td><td>Create a new named pattern in the selected bank, including all six lanes.</td></tr>
+<tr><td>RENAME / DELETE</td><td>Rename or delete the highlighted disk pattern after confirmation. Unsaved cached edits prevent destructive operations on that file.</td></tr>
+<tr><td>NEW BANK</td><td>Create a user-named folder (initial proposed name BANK001).</td></tr>
+<tr><td>REFRESH</td><td>Reload bank/file listings.</td></tr>
+<tr><td>SAVE LANE</td><td>Create a new MPT containing only the currently selected sequencer track's lane. The original pattern and unsaved edits remain intact. Select its source lane later when assigning it to a scene, even if you want it to play a different destination track.</td></tr>
+</tbody></table>
+<p>For first-time SAVE, SAVE AS or SAVE LANE, the default name increments from the highest generic name in that bank: PAT00001, PAT00002, etc. Use a custom 1–8 character FAT-safe name if desired. An asterisk indicates unsaved RAM edits. Create and browse any number of banks within USB capacity. New directory scans, writes and mutations require silence; cached selection and background pattern loads are allowed during performance. Unsaved, selected, queued and sounding slots are protected against eviction. If cache space runs out, save dirty working patterns before trying again.</p>
+<h3>MIDI export from SEQ 2/3</h3>
+<p>Save a project, stop all sound and press OCT+ twice on LENGTH. OCT− cancels. The firmware creates <code>P01_0001.MID</code> or the next unused name in the active project folder. It is Standard MIDI File type 1: tempo/time signature track plus six channel/velocity-aware MIDI tracks. The longest lane rounded up to a bar determines export duration; shorter lanes repeat and final note-offs are clipped at the end. MIDI export contains no audio or effects. Named pattern files are separate from MIDI exports; song and scene MIDI export are not provided in this version.</p>
+</section>
+<section id="song">
+<h2>14. SONG — arrangement and whole-pattern launching (HOME 6–8)</h2>
+<p>Save a project and named patterns first. Songs reference bank/name pairs in the project's PATTERNS directory. Each song holds up to 256 arrangement rows, and 176 LIVE key assignments. A song can be used as an ordered arrangement or as a collection of individual patterns for live performance.</p>
+<h3 id="arrange">SONG 1/3 — ARRANGE</h3>
+<table><thead><tr><th>Knob</th><th>Function</th></tr></thead><tbody>
+<tr><td>K1 ROW</td><td>Select a row in the song.</td></tr>
+<tr><td>K2 REPEATS</td><td>1–99 pattern repetitions for that row.</td></tr>
+<tr><td>K3 ACTION</td><td>ADD, REMOVE, MOVE UP, MOVE DOWN, REPLACE.</td></tr>
+<tr><td>K4 BPM</td><td>Global tempo.</td></tr>
+<tr><td>PRESETS</td><td>First MIDI note of external launch-key range (default 53/F3, configurable 0–101).</td></tr>
+</tbody></table>
+<ol><li>In SEQ PATTERN BANKS, highlight a saved pattern. Return to SONG ARRANGE.</li><li>Choose ADD with K3, press OCT+ to append the highlighted pattern. Select its row and repeat count.</li><li>Repeat with other named patterns. K3 MOVE UP/DOWN reorders rows; REMOVE deletes a row, not the disk pattern. REPLACE changes the selected row to the pattern highlighted in PATTERN BANKS. Apply with OCT+.</li><li>Press PLAY to run from the first row through all repetitions, then stop. PLAY during playback stops the transport.</li></ol>
+<p>Each repetition lasts the longest lane rounded up to a 4/4 bar, with shorter lanes repeating independently. The next pattern loads ahead of its transition. If it is not ready, playback stops at the planned boundary rather than playing the wrong pattern or entering late. Rename/delete of a referenced pattern leaves a missing reference; use REPLACE with the correct file.</p>
+<h3 id="song-live">SONG 2/3 — LIVE</h3>
+<p>Whole six-lane patterns may be launched independently of arrangement order. The 11 black note keys select one of 11 latched banks; each has 16 white launch keys (176 possible assignments). A black key alone never launches or stops any pattern. Number keys left-to-right within each color.</p>
+<table><thead><tr><th>Knob</th><th>Function</th></tr></thead><tbody>
+<tr><td>K1 ASSIGN ROW</td><td>Choose a song row containing the desired saved pattern.</td></tr>
+<tr><td>K2 BLACK BANK</td><td>Select bank 1–11.</td></tr>
+<tr><td>K3 WHITE KEY</td><td>Select slot 1–16.</td></tr>
+<tr><td>K4 LAUNCH</td><td>NOW, BEAT, 1 BAR, 2 BARS, 4 BARS.</td></tr>
+<tr><td>PRESETS / ALGORITHM</td><td>External MIDI launch channel (default 16) / ONCE or LOOP.</td></tr>
+</tbody></table>
+<p>While stopped, choose a row, OCT+ to arm assignment, press a black bank key then a white launch key. Repeat for the other slots. OCT− cancels assignment or clears the selected key when stopped. For a purely live song, use each unique pattern as a row; its ARRANGE repeat count does not affect LIVE ONCE.</p>
+<p>Press a black key to latch a bank, then a white key to launch that pattern. No need to hold the black key. NOW starts after readiness at the next render opportunity; quantized launches wait for eligible boundaries. ONCE plays one rounded cycle; LOOP continues until another pattern replaces it or PLAY stops. PLAY while stopped launches the selected assigned key. A dim key is assigned, bright indicates active bank/playing key, and blinking is pending. Up to three assigned patterns in a selected bank may be prefetched if cache space and USB headroom permit.</p>
+<p>External triggering: use the dedicated channel, and send note-on for the 27 chromatic notes starting at the MIDI base set in ARRANGE. Their physical white/black layout matches the FM1 keys. Other MIDI channels can still play sampler tracks.</p>
+<h3 id="song-file">SONG 3/3 — FILE</h3>
+<p>K1 FILE browses saved songs, K2 ACTION chooses LOAD, NEW, SAVE, SAVE AS, DELETE or REFRESH. OCT+ requests the action; OCT+ again confirms. SAVE of a new song or SAVE AS offers a name beginning at SON00001 and incrementing from the highest generic name; K3 CHAR selects a position and K4 NAME changes it. OCT− cancels.</p>
+<p>LOAD opens a saved MSG. NEW clears the working song after confirmation. SAVE updates the current named song; SAVE AS creates a copy. DELETE removes the selected file; REFRESH reloads the listing. Save SONG changes separately; the asterisk indicates edits. Files are in <code>PROJECTS/&lt;PROJECT&gt;/SONGS/&lt;NAME&gt;.MSG</code> and copied by project SAVE AS. Stop sound before editing or saving. Explicitly discard edits on NEW/LOAD if you do not want to keep them.</p>
+</section>
+<section id="scene">
+<h2>15. SCENE — independent track clips (HOME 9–11)</h2>
+<p>SCENE is different from SONG LIVE: rather than switching all six lanes as one pattern, you can start or replace one track's pattern while the other tracks continue. There are 16 clip assignments per track, 96 per saved scene, and 48 multi-track combination presets. The underlying USB library remains storage-limited.</p>
+<h3 id="scene-live">SCENE 1/3 — LIVE</h3>
+<div class="matrix" aria-label="Black note key layout, numbered from left to right">
+<div class="key"><b>Black 1</b>Track 1</div><div class="key"><b>Black 2</b>Track 2</div><div class="key"><b>Black 3</b>Track 3</div><div class="key"><b>Black 4</b>Track 4</div><div class="key"><b>Black 5</b>Track 5</div><div class="key"><b>Black 6</b>Track 6</div><div class="key"><b>Black 7</b>Stop selected track</div><div class="key"><b>Black 8</b>Stop all tracks</div><div class="key"><b>Black 9</b>Combo bank A</div><div class="key"><b>Black 10</b>Combo bank B</div><div class="key"><b>Black 11</b>Combo bank C</div><div class="key white"><b>White 1–16</b>Launch selected slot</div>
+</div>
+<table><thead><tr><th>Knob</th><th>Function</th></tr></thead><tbody>
+<tr><td>K1 SOURCE LANE</td><td>Choose lane 1–6 from the currently highlighted saved MPT.</td></tr>
+<tr><td>K2 TRACK</td><td>Choose destination track 1–6; returns to track-selection mode.</td></tr>
+<tr><td>K3 WHITE KEY</td><td>Select destination clip slot 1–16, or the combination slot when its bank is selected.</td></tr>
+<tr><td>K4 LAUNCH</td><td>NOW, BEAT, 1 BAR, 2 BARS, 4 BARS; applies to launch groups including stop requests.</td></tr>
+<tr><td>PRESETS</td><td>Dedicated external MIDI launch channel (1–16, default 16).</td></tr>
+<tr><td>ALGORITHM</td><td>Set ONCE clockwise or LOOP counterclockwise, independently for the selected track; applies to new launches.</td></tr>
+</tbody></table>
+<h4>Assign single-track patterns</h4>
+<ol><li>Create or load a pattern in SEQ. For a dedicated single-lane file, select its track in SEQ and choose SAVE LANE in PATTERN BANKS. Alternatively, use an existing multi-lane pattern and extract the desired lane.</li><li>In PATTERN BANKS highlight that saved MPT, then turn SELECT to SCENE LIVE.</li><li>Choose its original source lane with K1. While stopped, press OCT+, then black key 1–6 for the destination, then white key 1–16 for the slot. The destination sampler track may be different from the original source lane.</li><li>Repeat for each clip. OCT− cancels an armed assignment or clears the selected slot while stopped; combinations that referred to a cleared slot change that action to KEEP.</li></ol>
+<h4>Perform clips</h4>
+<p>Press black key 1–6 to latch a track, then any assigned white key to launch that track's clip. Other playing tracks continue with their own playheads. Black 7 stops only the selected track, black 8 requests a stop of all six tracks according to launch quantization. PLAY stops the scene session immediately (and cancels pending launches); while stopped, PLAY launches the selected clip/combination.</p>
+<p>T1–T6 on the LIVE display show the active slot numbers or a dash for a silent lane. Dim white keys indicate assignments; bright keys identify current matching clips or combinations, with pending indications for queued changes. LOOP repeats the lane's exact length; ONCE ends after its own lane length. A GATE note releases at the end/stop; saved release tails and one-shots may finish unless interrupted by the immediate PLAY stop.</p>
+<h3 id="combos">SCENE 2/3 — COMBINATIONS</h3>
+<p>A combination specifies what should happen independently on each of the six tracks when it is launched. It is not a copy of note data.</p>
+<table><thead><tr><th>Action per track</th><th>Result</th></tr></thead><tbody>
+<tr><td>KEEP</td><td>Leave that track exactly as it is, including its current playhead.</td></tr>
+<tr><td>STOP</td><td>Stop that track when the group launches.</td></tr>
+<tr><td>PLAY 1–16</td><td>Start the assigned slot's clip from its beginning on that track.</td></tr>
+</tbody></table>
+<p>K1 COMBO selects A1–A16, B1–B16 or C1–C16. K2 TRACK selects the lane to edit, K3 ACTION chooses KEEP/STOP/PLAY slot, K4 BPM sets global tempo. PRESETS sets the external controller's first MIDI note (default 53/F3; 0–101). Only assigned slots can be selected for PLAY.</p>
+<p>OCT+ captures the currently active six-track combination, using PLAY for each active clip and STOP for silent tracks. OCT− clears all six actions to KEEP. To perform, return to LIVE, press black 9, 10 or 11 to latch bank A, B or C, then a white key to select and launch one of its 16 combinations. You can also press PLAY on COMBINATIONS while stopped to launch the selected preset, or PLAY while active to stop. All changed lanes are prepared then launched together; KEEP lanes are not restarted.</p>
+<div class="note"><strong>Example:</strong> T1 drums clip 2, T2 bass clip 3 and T3 pad clip 1. In A1 choose PLAY 2 for T1, PLAY 3 for T2, PLAY 1 for T3, and KEEP for T4–T6. In A2 set T1 KEEP, T2 PLAY 4, T3 STOP, T4 PLAY 1. Black 9, white 1 starts A1; white 2 then changes just T2, T3 and T4 at the next eligible launch boundary. T1 continues.</div>
+<p>As with SONG LIVE, the external MIDI trigger channel uses the 27 chromatic notes starting at the base configured on COMBINATIONS. The internal keyboard uses the physical black/white positions regardless of octave. The scene channel is reserved during live scene performance; other channels remain playable. Leave the LIVE page to use FM1 note keys for normal playing again.</p>
+<h3 id="scene-file">SCENE 3/3 — FILE</h3>
+<p>K1 FILE selects a saved scene, K2 ACTION selects LOAD, NEW, SAVE, SAVE AS, DELETE or REFRESH. OCT+ twice executes/confirm; for a new name K3 CHAR selects the position, K4 NAME edits it. Default names increment SCN00001, SCN00002, etc., based on the highest existing generic name. OCT− cancels. The current scene name and asterisk show unsaved changes.</p>
+<p>Scene files live in <code>PROJECTS/&lt;PROJECT&gt;/SCENES/&lt;NAME&gt;.MSC</code>. SAVE persists all 96 references, 48 combinations, launch settings and external MIDI mapping. LOAD opens a saved scene; NEW starts empty (explicitly discard edits if requested). DELETE removes a selected scene file; REFRESH rescans. Stop the scene session with PLAY and wait for quiet before writing or loading. Save separately before project SAVE AS; the new project receives all saved scene files plus their pattern banks and song files.</p>
+<h4>Practical limits and timing</h4>
+<p>Scenes share the 3,072-event pool with ordinary working patterns and share the 17-onset/voice budget. Active and prepared clips occupy memory, rather than all 96 assignments. A cold USB clip may defer a launch to the next eligible boundary. A combination whose files are missing, invalid or too large to stage fails without replacing already active clips. Reassign a slot if its source MPT was moved, renamed or deleted. Large dense arrangements can run out of event or voice capacity even though many USB files are available.</p>
+</section>
+<section id="midi">
+<h2>16. MIDI, playback and performance</h2>
+<table><thead><tr><th>Topic</th><th>Behavior</th></tr></thead><tbody>
+<tr><td>External TRS MIDI</td><td>Incoming note events address enabled tracks on the matching channel. All tracks can share one channel for layers, or use independent channels. Input is automatically ready after source preparation.</td></tr>
+<tr><td>Internal keyboard</td><td>Plays only the selected track in ordinary screens. Octave shifts affect pitches, not SONG/SCENE trigger positions.</td></tr>
+<tr><td>Live launch MIDI</td><td>Dedicated configurable channel/base for SONG LIVE and SCENE. Avoid using the launch channel for sampler playing while it is reserved.</td></tr>
+<tr><td>MIDI CC</td><td>Use LFO to assign a controller message to supported parameters. Macros remain active away from LFO.</td></tr>
+<tr><td>Timing</td><td>Global BPM controls internal 4/4 grid, sequence/song/scene launches, quantize and synced loop/FX. No external MIDI Clock sync.</td></tr>
+<tr><td>Voice count</td><td>Up to 17 voice descriptors shared by all modes; actual simultaneous stable playback depends on USB speed, source sample rates, pitch, FX, tails, and memory. Lower-rate WAVs often permit more simultaneous streams.</td></tr>
+<tr><td>Footer M / C/N / V / U / D</td><td>M: detected MIDI receive/queue losses (not incoming byte count); C/N: last note-on channel/note; V: active voices; U: missing sample frames; D: late audio DMA halves. Counters reset during preparation; + indicates a capped display value.</td></tr>
+<tr><td>SEQ/SONG misses</td><td>MISS or X reflects missed/dropped sequencer onsets or trigger events. Late unready launches are not intentionally played off-grid.</td></tr>
+</tbody></table>
+<p>Use stereo headphones or an appropriate stereo output system to hear pan and stereo effects. If the built-in speaker reproduces only one channel, try HOME AUDIO OUT MONO. Lower the hardware MASTER volume before connecting headphones or loud speakers. MIX GAIN LITE/FULL can reduce peaks when stacking voices. Keep a little headroom.</p>
+</section>
+<section id="trouble">
+<h2>17. Troubleshooting</h2>
+<table><thead><tr><th>Symptom / message</th><th>What to do</th></tr></thead><tbody>
+<tr><td>CONNECT USB / NO WAV FILES</td><td>Check powered OTG/hub, FAT32 and STREAMER folder structure. PCM16 mono at supported rate, direct child folders, proper suffixes for MULTI.</td></tr>
+<tr><td>No sound from a track</td><td>GLO track ON, matching MIDI channel, volume/pan, MASTER, valid ENV mapping. MULTI needs exact note suffix. If using internal keys, select the correct track/octave. Wait for MIDI READY after preparation. Exit LIVE page for melodic keyboard playing.</td></tr>
+<tr><td>STOP SOUND FIRST / STOP SEQUENCE/SCENE FIRST</td><td>Release held notes, stop preview/transport (PLAY on the relevant page) and wait for silence including tails. Then try the USB operation again.</td></tr>
+<tr><td>WAIT MIDI READY / REC OFF</td><td>Allow source preparation to finish and disable SEQ realtime REC before launching saved patterns or scenes. Re-select after indexing if necessary.</td></tr>
+<tr><td>Missing pattern references</td><td>Select the correct named MPT in its bank; repair song row through REPLACE or assign scene slot again. Restoring the original folder/name also restores the reference.</td></tr>
+<tr><td>SAVE PATTERNS FIRST / CACHE FULL / CLIP LOAD FAILED</td><td>Persist unsaved working patterns and leave enough shared event memory. Simplify dense patterns/combinations; retry with fewer simultaneous active lanes. Ensure the selected source file exists and is valid.</td></tr>
+<tr><td>CHAIN STOPPED / PATTERN NOT READY</td><td>The next pattern was not ready for its boundary. Use a faster compatible USB stick, less dense patterns or a slower BPM; restart arrangement.</td></tr>
+<tr><td>Audible dropouts, increasing U/D, misses</td><td>Reduce simultaneous voices, use 22.05 or 11.025 kHz PCM16 mono samples, simplify FX/overlaps, test USB throughput and check fragmentation. Report the exact counters and workload.</td></tr>
+<tr><td>No Wi-Fi audio</td><td>REC 3/4 WIFI; join the displayed hotspot, stay connected without internet, confirm VBAN sender IP/port/name/PCM16 and start sender after FM1 REC. Check source audio and gain/threshold. Rejoin after leaving REC.</td></tr>
+<tr><td>USB audio input missing</td><td>Connect a compatible full-speed UAC1 device and FAT32 stick through a powered hub before mounting. Some hubs/interfaces are incompatible; try another.</td></tr>
+<tr><td>INTERRUPTED – WAV SAVED</td><td>Audition the shorter verified contiguous take. Reduce capture strain or try different storage/hub; report the retained reason and latency. No missing audio has been fabricated.</td></tr>
+<tr><td>USB DIRTY / CHECK STICK</td><td>Stop writes. Disconnect when safe, back up the stick and check/repair FAT32 on a computer. Do not repeatedly retry failed writes.</td></tr>
+<tr><td>SAVE SONG FIRST / SAVE SCENE FIRST</td><td>Open its FILE page, SAVE or SAVE AS; alternatively explicitly NEW/LOAD and discard the unwanted edits. Then retry project operation.</td></tr>
+</tbody></table>
+</section>
+<section id="formats">
+<h2>18. File reference</h2>
+<table><thead><tr><th>File</th><th>Contents and location</th></tr></thead><tbody>
+<tr><td>.WAV</td><td>PCM16 mono sample/recording; optional embedded forward-loop, crossfade and tail metadata. INSTRUMENTS or SAMPLES; project dependencies are private copies.</td></tr>
+<tr><td>.MSP</td><td>Project settings and dirty working pattern snapshots; the folder must also contain dependencies, banks and saved songs/scenes. Copy the whole project folder for backup.</td></tr>
+<tr><td>.MPT</td><td>Named MIDI pattern (six lanes or a saved single lane). PATTERNS/&lt;BANK&gt;/.</td></tr>
+<tr><td>.MSG</td><td>Song arrangement, live key assignments and launch settings. SONGS/.</td></tr>
+<tr><td>.MSC</td><td>Scene clip references, combinations and launch settings. SCENES/.</td></tr>
+<tr><td>.MID</td><td>Exported Standard MIDI File for another sequencer/DAW. Project root.</td></tr>
+<tr><td>WIFI.KEY</td><td>USB-specific private hotspot credentials. STREAMER root; not a preset or sample.</td></tr>
+<tr><td>.FWSC</td><td>Audited firmware package for MASHINA LOADER; not a project, song or sample. Keep a recovery package and verified backup.</td></tr>
+</tbody></table>
+</section>
+<footer><strong>MASHINA STREAMER v0.17.0</strong> · FM1 user manual<br>Matches the v0.17.0 firmware controls. Hardware-test candidate; physical testing of the newest sequencer and scene features remains necessary. <a href="#top">Back to top</a></footer>
+</main></div>
+</body></html>

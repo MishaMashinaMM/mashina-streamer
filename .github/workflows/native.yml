@@ -16,6 +16,7 @@ jobs:
       - name: Streaming, three modes, browser, projects, encoder, display and button LED tests
         run: |
           set -e
+          python3 tools/check_manual.py
           python3 tests/test_layout.py
           for flags in "-O2" "-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"; do
             for t in scene song sequencer pitch multisample project effects macros usb_perf record vban wifi_rec_ap usb_host sample_edit sample_process sample_chop library; do
