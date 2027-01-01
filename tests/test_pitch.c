@@ -647,7 +647,47 @@ static void synced_loops(void){
     d.active=0;refill(&p);assert(p.free_count==p.sector_count);
     puts("rational synced periods, phase-continuous BPM change, crossfades, long starts, deferred boundary and natural tails PASS");
 }
+static void sequence_clock(void){
+    disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];setup(&d,&p,v,e,44100);
+    assert(!pv_prepare_region(&p,&v[0],&e[0],&memory,0,1800));
+    pv_arm(&p,&memory);pv_set_bpm(&p,120);
+    static sq_bank bank;sq_init(&bank);sq_transport seq;sq_bind(&seq,&bank);
+    assert(sq_put(&bank,0,0,1,60,64,1)==1);pv_seq_attach(&p,&seq,1);
+    /* Live keyboard event has its own identity and is not stopped by seq. */
+    sq_start(&seq,0);int16_t out[4];int32_t mix[2];
+    pv_render(&p,out,mix,1);assert(!out[0]&&seq.running);
+    assert(p.voice[0].active==3u&&p.voice[0].note==316u);
+    uint32_t boundary=grid_frame(1,120);
+    render_silent(&p,boundary-1u);assert(p.track[0].triggers==0);
+    uint32_t reads=d.reads;pv_render(&p,out,mix,1);
+    assert(d.reads==reads&&p.track[0].triggers==1&&out[0]==sample(0,0)*64/128);
+    pv_event(&p,PV_EVENT(PV_LOCAL_ON,0,60),1);
+    assert(pv_active(&p)==2);
+    pv_seq_stop(&p);assert(!seq.running&&pv_active(&p)==1);
+    pv_event(&p,PV_EVENT(PV_LOCAL_OFF,0,60),1);assert(!pv_active(&p));
+    puts("sequencer: sample-exact clock onset, staged lookahead, velocity and independent live notes PASS");
+}
+static void sequence_streamed(void){
+    disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];setup(&d,&p,v,e,22050);
+    static sq_bank b;sq_init(&b);sq_transport q;sq_bind(&q,&b);
+    for(unsigned t=0;t<PV_TRACKS;t++){
+        assert(!pv_prepare(&p,t,&v[0],&e[t],&memory,60,0));p.sample[t].loop=(mw_loop){8001,15991,220,1};
+        assert(sq_put(&b,0,t,0,60,127,8)==1);
+    }
+    pv_arm(&p,&memory);pv_set_bpm(&p,120);
+    for(unsigned t=0;t<PV_TRACKS;t++)pv_set_timing(&p,t,8,3);
+    pv_seq_attach(&p,&q,63u);
+    d.active=1;until(&d,128u);sq_start(&q,0);
+    until(&d,OUT_RATE*3u);
+    assert(q.running&&!p.sequence_misses);
+    for(unsigned t=0;t<PV_TRACKS;t++)assert(p.track[t].triggers==1&&!p.track[t].underruns);
+    until(&d,OUT_RATE*4u+128u);
+    for(unsigned t=0;t<PV_TRACKS;t++)assert(p.track[t].triggers==2&&!p.track[t].underruns);
+    pv_seq_stop(&p);d.active=0;refill(&p);assert(!pv_active(&p)&&p.free_count==p.sector_count);
+    puts("sequencer six synced USB streams, lookahead, independent live quantization and clean stop PASS");
+}
 int main(void){
+    sequence_clock();sequence_streamed();
     preview_region();looping();quantize();synced_loops();
     stereo_controls();mix_levels();parser();exact(44100,6,60,65536);exact(22050,6,72,65536);
     exact(44100,1,72,131072);exact(44100,1,48,32768);

@@ -28,6 +28,7 @@ static unsigned yields;
 #include "mixer_ui.h"
 #include "record_ui.h"
 #include "edit_ui.h"
+#include "seq_ui.h"
 static void reset_counts(void){transfers=area=yields=0;}
 static void save_name(const char *name,const char *cursor){
     textline(31,"SAVE CURRENT: UNSAVED",0x5e9f,1);
@@ -357,6 +358,17 @@ int main(void){
     assert(transfers&&min_x>=6&&max_x<=114&&min_y==63&&max_y==79);
     reset_counts();ui_record_time(1,0x07e0);textline(226,"READY",0xffff,1);assert(!transfers&&!ui_evict);
     puts("REC meter and elapsed time retained patch PASS");
+    /* SEQ lane overview: no static retransfer and one glyph per edited step. */
+    static sq_bank sequence;
+    sequence.length[0][0]=64;
+    ui_cache_reset();ui_clear(0,240);
+    ui_seq_overview(&sequence,0,0,0xffff);
+    reset_counts();ui_seq_overview(&sequence,0,0,0xffff);assert(!transfers);
+    sequence.head[0][0][18]=1;
+    reset_counts();ui_seq_overview(&sequence,0,0,0xffff);
+    assert(transfers==1&&area==6u*8u&&min_y==156&&max_y==164);
+    reset_counts();ui_seq_overview(&sequence,0,0,0xffff);assert(!transfers);
+    puts("SEQ overview retained single-step patch PASS");
     puts("display retained FX pages, bounded transfers, clamped SELECT and dirty-region checks PASS");
     return 0;
 }

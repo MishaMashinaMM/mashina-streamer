@@ -4,6 +4,7 @@
 #include "fat32.h"
 #include "wav.h"
 #include "effects.h"
+#include "sequencer.h"
 #define PV_TRACKS 6u
 #define PV_PAGE 4096u
 #define PV_PAGES 64u
@@ -86,8 +87,8 @@ typedef struct {
     uint8_t loop_exit_bookmarked;
     uint8_t loop_mode,loop_bookmarked;
     volatile uint8_t loop_streaming;
-    uint8_t note_flags; /* latched on trigger */
-    volatile unsigned track,note; /* note identity: bit 7 = local keyboard */
+    uint8_t note_flags,velocity; /* latched on trigger */
+    volatile unsigned track,note; /* bit 7 local keyboard, bit 8 sequencer */
 } pv_voice;
 typedef struct {
     int32_t low[2];
@@ -110,6 +111,9 @@ typedef struct {
     uint32_t clock_phase;
     volatile uint8_t clock_tick,clock_edge,bpm;
     uint8_t clock_bpm;
+    sq_transport *sequence;
+    unsigned sequence_gate;
+    volatile uint32_t sequence_misses;
     volatile uint32_t steals,rejected,waits,quant_drops,quant_waits,sync_rejects;
 } pv_player;
 /* Prepare singles first, then enumerate multi instruments, then cache
@@ -140,6 +144,10 @@ void pv_set_bpm(pv_player *p,unsigned bpm);
 void pv_set_timing(pv_player *p,unsigned track,unsigned quantize,unsigned sync);
 int pv_reset_grid(pv_player *p);
 unsigned pv_pending(const pv_player *p);
+/* Same sample clock and foreground streaming pipeline. Distinct note
+   identity keeps sequencer note-offs/stop isolated from live MIDI/keys. */
+void pv_seq_attach(pv_player *,sq_transport *,unsigned gate_mask);
+void pv_seq_stop(pv_player *);
 void pv_event(pv_player *p,unsigned e,unsigned gate);
 void pv_event_mask(pv_player *p,unsigned e,unsigned gate_mask);
 int pv_service(pv_player *p);
