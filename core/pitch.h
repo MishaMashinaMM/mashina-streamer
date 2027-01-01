@@ -163,8 +163,6 @@ void pv_event(pv_player *p,unsigned e,unsigned gate);
 void pv_event_mask(pv_player *p,unsigned e,unsigned gate_mask);
 int pv_service(pv_player *p);
 int pv_headroom(const pv_player *p);
-/* For short optional foreground work, include rate/pitch-specific source consumption. */
-int pv_headroom_frames(const pv_player *p,unsigned output_frames);
 /* Legacy averaged PCM16 renderer for native comparisons. */
 void pv_render(pv_player *p,int16_t *out,int32_t *mix,uint32_t frames);
 /* Signed 24-bit codec words, centered stereo. Gain is 0..128; mode SUM

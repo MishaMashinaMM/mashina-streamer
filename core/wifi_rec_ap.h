@@ -42,8 +42,4 @@ void sw_disarm(sw_ap *s);
    hardware with the corresponding pairwise key, not just Protected bit. */
 void sw_rx(sw_ap *s,const uint8_t *frame,unsigned len,unsigned verified,uint64_t now_us);
 void sw_poll(sw_ap *s,uint64_t now_us);
-/* Build authenticated, fixed-quality VBAN unicast for a selected DHCP client.
-   Returns plaintext MPDU length and pairwise hardware key slot. Does not send,
-   block, use USB or change radio settings; caller copies before AP reuse. */
-unsigned sw_vban_frame(sw_ap *,uint32_t dst_ip,const uint8_t *packet,unsigned len,unsigned *key_slot);
 #endif

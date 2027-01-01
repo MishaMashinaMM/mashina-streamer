@@ -4,7 +4,6 @@ static const char *const take_actions[]={"ARM","DELETE","END","STOP","KEEP","REP
 static const char *const take_file_actions[]={"LOAD","SAVE","SAVE AS","DELETE","REFRESH"};
 static unsigned take_files_ready,take_slot;
 static int take_lease(void){
-    if(wifi_out_active()){take_status="STOP WIFI OUT FIRST";return 0;}
     if(take_work)return 1;
     if((uintptr_t)_chop_end-(uintptr_t)_chop_start<sizeof(lt_work))return 0;
     tools_release();take_work=(lt_work *)(void *)_chop_start;memset(take_work,0,sizeof *take_work);take_files_ready=0;return 1;

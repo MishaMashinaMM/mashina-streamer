@@ -38,7 +38,6 @@ static void wifi_fail(void){
 static int wifi_tx(void *ctx,const uint8_t *f,unsigned n,unsigned slot){
     (void)ctx;
     if(wifi_fault||n>SW_FRAME_MAX||n<24)return -1;
-    if(wifi_out_active())return wifi_out_control(f,n,slot);
     fm1_wifi_tx_prepare(wifi_tx_dma,n,slot,!(f[4]&1));
     memcpy((uint8_t *)wifi_tx_dma+24,f,n);
     if(fm1_wifi_tx(wifi_tx_dma)){wifi_fail();return -1;}
@@ -119,4 +118,4 @@ static void wifi_service(unsigned budget){
     if(clients!=wifi_clients){wifi_clients=clients;dirty=1;}
 }
 /* USB transaction continues to terminal completion even if Wi-Fi fails. */
-static void wifi_record_yield(void){if(!wifi_out_active()&&record_source&&(record_active||(buffering&&!wifi_ap_state.capture)))wifi_service(2);}
+static void wifi_record_yield(void){if(record_source&&(record_active||(buffering&&!wifi_ap_state.capture)))wifi_service(2);}

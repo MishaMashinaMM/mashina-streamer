@@ -24,7 +24,7 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 PRODUCT = "FM-1_9510"
-FILENAME = "MASHINA-STREAMER-v0.22.0.fwsc"
+FILENAME = "MASHINA-STREAMER-v0.21.1.fwsc"
 TAG = b"MASHINA-STREAM-APP-ONLY-V1".ljust(32, b"\0")
 APP_FIRST, APP_END, CAPACITY = 0x4000, 0x93000, 0x100000
 
@@ -149,11 +149,10 @@ def main():
             f"STREAMER app-only candidate; target {len(app)} B; FWSC {len(raw)} B\n"
             f"Loader {LOADER_REF}\nSDK {SDK_REF} (all three file hashes verified)\n"
             "Allowed flash range: 0x4000..0x92fff; no embedded OTA loader.\n"
-            +"\n".join(report)+"\nv0.22.0 adds 44.1 kHz stereo Wi-Fi VBAN final-mix output, retains MPR-only arrangement capture and MAP feedback; retains sample-accurate BPM timing, idle-only SEL operations and RAM-sized CHOP. Test with a backed-up spare FAT32 USB. New-chip writes not validated.\n")
+            +"\n".join(report)+"\nv0.21.1 retains streamed USB MPR arrangement takes and removes final-mix WAV capture; improves MAP assignment and feedback; retains sample-accurate BPM timing, idle-only SEL operations and RAM-sized CHOP. Test with a backed-up spare FAT32 USB. New-chip writes not validated.\n")
         shutil.copy(build/"stream-layout.txt",staged/"TARGET-LAYOUT.txt")
         shutil.copy(ROOT/"docs/FIRST-TEST.md",staged/"READ-ME-FIRST.md")
         shutil.copy(check_manual.MANUAL,staged/"USER-MANUAL.html")
-        shutil.copy(ROOT/"tools/vban_record.py",staged/"vban_record.py")
         shutil.copy(ROOT/"LICENSE",staged/"LICENSE")
         shutil.copy(ROOT/"firmware/UPSTREAM.md",staged/"UPSTREAM.md")
         shutil.copytree(ROOT/"LICENSES",staged/"LICENSES")
