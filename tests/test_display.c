@@ -24,9 +24,11 @@ static unsigned yields;
 #define UI_TRANSFER_YIELD() (++yields)
 #include "ui_view.h"
 #include "text.h"
+#include "splash_ui.h"
 #include "mixer_ui.h"
 #include "record_ui.h"
 #include "edit_ui.h"
+#include "seq_ui.h"
 static void reset_counts(void){transfers=area=yields=0;}
 static void save_name(const char *name,const char *cursor){
     textline(31,"SAVE CURRENT: UNSAVED",0x5e9f,1);
@@ -37,6 +39,41 @@ static void save_name(const char *name,const char *cursor){
     textline(207,"PLAY SELECT   HOME EXIT",0xffff,1);textline(226,"READY",0xffff,1);
 }
 int main(void){
+    /* Three-second clock deadline, including wrap and skipped frames. */
+    const uint32_t ticks_ms=24000,start=UINT32_MAX-1000000u;
+    assert(splash_frame_at(start,start,ticks_ms)==0);
+    assert(splash_frame_at(start+75u*ticks_ms-1u,start,ticks_ms)==0);
+    assert(splash_frame_at(start+75u*ticks_ms,start,ticks_ms)==1);
+    assert(splash_frame_at(start+2999u*ticks_ms,start,ticks_ms)==39);
+    assert(splash_frame_at(start+3000u*ticks_ms-1u,start,ticks_ms)==39);
+    assert(splash_frame_at(start+3000u*ticks_ms,start,ticks_ms)==SPLASH_FRAMES);
+    assert(splash_frame_at(start+3100u*ticks_ms,start,ticks_ms)==SPLASH_FRAMES);
+    memset(fb,0,sizeof fb);splash_draw();
+    static uint16_t initial[240][240];memcpy(initial,fb,sizeof fb);
+    for(unsigned frame=1;frame<SPLASH_FRAMES;frame++){
+        reset_counts();splash_wave(frame);
+        assert(transfers==7&&area==SPLASH_W*SPLASH_H&&min_x==SPLASH_X&&max_x==SPLASH_X+SPLASH_W);
+        assert(min_y==SPLASH_Y&&max_y==SPLASH_Y+SPLASH_H);
+        for(unsigned b=0;b<SPLASH_BARS;b++){
+            unsigned h=splash_height(b,frame);
+            assert(h>=1&&h<=SPLASH_H/2u);
+            for(unsigned y=0;y<SPLASH_H;y++){
+                unsigned on=y>=SPLASH_H/2u-h&&y<SPLASH_H/2u+h;
+                unsigned x=SPLASH_X+b*3u;
+                assert(fb[SPLASH_Y+y][x]==(on?0xffffu:0u));
+                assert(fb[SPLASH_Y+y][x+1u]==(on?0xffffu:0u));
+                assert(!fb[SPLASH_Y+y][x+2u]);
+            }
+            assert(splash_height(b,0)+splash_height(b,10)==30);
+            assert(splash_height(b,0)==splash_height(b,20));
+        }
+        for(unsigned y=0;y<240;y++)if(y<SPLASH_Y||y>=SPLASH_Y+SPLASH_H)
+            assert(!memcmp(initial[y],fb[y],sizeof fb[y]));
+    }
+    unsigned splash_view=UINT32_MAX;
+    assert(ui_begin_view(&splash_view,HOME));
+    for(unsigned y=0;y<240;y++)for(unsigned x=0;x<240;x++)assert(!fb[y][x]);
+    puts("startup splash: 40 frames, exact 3000 ms deadline, inverted bars, retained text PASS");
     ui_cache_reset();ui_clear(0,240);
     textline(5,"MASHINA STREAMER",0x5e9f,2);
     save_name("PROJECT1","^");
@@ -47,6 +84,15 @@ int main(void){
     reset_counts();save_name("PRQJECT1","  ^");assert(area==12*16&&min_y==113&&max_y==129&&min_x==30&&max_x==42);
     reset_counts();save_name("PRQJECT","  ^");assert(area==12*16&&min_x==90&&max_x==102);
     for(unsigned j=113;j<129;j++)for(unsigned i=90;i<102;i++)assert(fb[j][i]==0);
+    /* SEL progress border cannot resurrect through new browser text. */
+    ui_cache_reset();ui_clear(0,240);
+    ui_border(0,38,240,149,0x5e9f);ui_border(8,122,224,18,0x5e9f);
+    ui_modal_clear(38,184);
+    assert(!ui_box_count);
+    ui_border(0,38,240,149,0x5e9f);
+    text_region(6,120,228,"FOLDER",0xffff,0,1,0);
+    assert(fb[122][100]==0&&fb[139][100]==0);
+    ui_cache_reset();ui_clear(0,240);textline(5,"MASHINA STREAMER",0x5e9f,2);save_name("PRQJECT","  ^");
     /* K1: bordered operation label is patched, not its frame. */
     reset_counts();ui_k_option(0,47,240,"K1: LOAD",0xffff);ui_border(0,47,240,24,0x5e9f);
     assert(area<240*8&&min_y==53&&max_y==61);
@@ -135,7 +181,7 @@ int main(void){
     ui_mixer_row(1,1,100,-100,-12,250,1,0xffff,0x5e9f,0x2124);
     for(unsigned i=2;i<6;i++)ui_mixer_row(i,i!=5,100,-100,-12,250,0,0xffff,0x5e9f,0x2124);
     assert(!transfers);
-    /* GLO 1 uses identical geometry and retained fields. MAP is always SHOT. */
+    /* GLO 1 uses identical geometry and retained fields. MAP uses per-note trigger settings. */
     ui_cache_reset();ui_clear(0,240);
     textline(5,"MASHINA STREAMER",0x5e9f,2);textline(31,"GLO 1/2 | TRACKS",0x5e9f,1);
     ui_track_header(0,0xffff,0x5e9f);
@@ -217,6 +263,13 @@ int main(void){
     reset_counts();assert(!ui_begin_view(&view,ui_view_key(FX,8)));
     text_region(6,75,108,"100",0x07e0,0,2,1);
     assert(!transfers&&!yields);
+    ui_k_option(120,45,120,"K2 QUANTIZE",0xffff);text_region(126,75,108,"OFF",0x07e0,0,2,1);
+    ui_k_option(0,120,120,"K3 LOOP SYNC",0xffff);text_region(6,150,108,"2 BAR",0x07e0,0,2,1);
+    ui_k_option(120,120,120,"K4 RESET GRID",0xffff);text_region(126,150,108,"IDLE +",0x07e0,0,2,1);
+    reset_counts();text_region(126,75,108,"1/16",0x07e0,0,2,1);assert(transfers&&min_x>=126&&max_x<=234&&min_y==75&&max_y==91);
+    reset_counts();text_region(126,75,108,"1/16",0x07e0,0,2,1);assert(!transfers);
+    textline(201,"BAR 1:1 Q:1 W:0 X:0 R:0",0xffff,1);
+    reset_counts();textline(201,"BAR 1:2 Q:0 W:0 X:0 R:0",0xffff,1);assert(transfers&&min_y==201&&max_y==209);
     reset_counts();assert(ui_begin_view(&view,ui_view_key(GLO,0)));assert(transfers==30&&yields==30);
     assert(ui_view_key(GLO,0)!=ui_view_key(GLO,1));
     /* SELECT is directional and never wraps for HOME, GLO or FX.
@@ -235,7 +288,7 @@ int main(void){
     /* EDIT waveform state shares only unused text slots, survives a view
        reset, and updates only the affected marker columns. */
     ui_edit_mode_set(1);
-    mw_wav w={44,22400,44100,1,16};assert(!se_init(&editor,&w));
+    mw_wav w={.data_offset=44,.data_bytes=22400,.sample_rate=44100,.channels=1,.bits=16};assert(!se_init(&editor,&w));
     assert(ui_begin_view(&view,ui_view_key(EDIT,0)));
     assert(editor.valid&&editor.end==11200);
     for(unsigned c=0;c<SE_COLS;c++){editor.peak[c][0]=-50;editor.peak[c][1]=70;}
@@ -248,14 +301,34 @@ int main(void){
     reset_counts();ui_edit_wave(&editor);assert(!transfers);
     assert(se_zoom(&editor,1));reset_counts();ui_edit_wave(&editor);
     assert(area==SE_COLS*2u*EDIT_H&&min_y==EDIT_Y&&max_y==EDIT_Y+EDIT_H);
-    /* The two EDIT detail pages reuse the waveform and four bordered cells. */
+    /* EDIT detail pages reuse the waveform and four bordered cells. */
     ui_edit_cell(0,"K1 GAIN","100%");ui_edit_cell(1,"K2 FADE IN","0 MS");
     ui_edit_cell(2,"K3 FADE OUT","0 MS");ui_edit_cell(3,"K4 REVERSE","OFF");
     reset_counts();ui_edit_cell(0,"K1 GAIN","105%");
     assert(transfers&&min_y==164&&max_y==172&&min_x>=6&&max_x<=114);
     reset_counts();ui_edit_cell(0,"K1 GAIN","105%");ui_edit_wave(&editor);assert(!transfers);
-    unsigned editpage=0;assert(!ui_page_turn(&editpage,-1,2));assert(ui_page_turn(&editpage,1,2));
-    assert(!ui_page_turn(&editpage,1,2));assert(ui_page_turn(&editpage,-1,2));
+    uint32_t chop_edges[]={editor.start,editor.view+1500,editor.end};sc_chop chops={.count=2,.capacity=3,.edge=chop_edges};
+    reset_counts();ui_edit_wave_marks(&editor,&chops,-1);
+    assert(area==2u*EDIT_H&&min_y==EDIT_Y&&max_y==EDIT_Y+EDIT_H);
+    reset_counts();ui_edit_wave_marks(&editor,&chops,-1);assert(!transfers);
+    chops.edge[1]+=50;reset_counts();ui_edit_wave_marks(&editor,&chops,-1);
+    assert(area==4u*EDIT_H&&max_x-min_x==4);
+    reset_counts();ui_edit_wave(&editor);assert(area==2u*EDIT_H);
+    reset_counts();ui_edit_wave_marks(&editor,0,10);assert(area==2u*EDIT_H);
+    reset_counts();ui_edit_wave_marks(&editor,0,11);assert(area==4u*EDIT_H);
+    assert(fb[EDIT_Y][EDIT_X+22]==pixel_swap(0xf81f));
+    reset_counts();ui_edit_wave_marks(&editor,0,11);assert(!transfers);
+    editor.loop.start=editor.view+100;editor.loop.end=editor.view+1500;
+    ui_edit_loop_wave(&editor);reset_counts();ui_edit_loop_wave(&editor);assert(!transfers);
+    editor.loop.end+=50;reset_counts();ui_edit_loop_wave(&editor);
+    assert(area==4u*EDIT_H&&max_x-min_x==4);
+    ui_edit_cell(3,"K4 LOOP/TAIL","TAIL OFF");
+    reset_counts();ui_edit_cell(3,"K4 LOOP/TAIL","TAIL ON");
+    assert(transfers&&min_x>=126&&max_x<=234&&min_y==194&&max_y==202);
+    reset_counts();ui_edit_cell(3,"K4 LOOP/TAIL","TAIL ON");ui_edit_loop_wave(&editor);assert(!transfers);
+    unsigned editpage=0;assert(!ui_page_turn(&editpage,-1,5));
+    for(unsigned i=1;i<5;i++)assert(ui_page_turn(&editpage,1,5)&&editpage==i);
+    assert(!ui_page_turn(&editpage,1,5));assert(ui_page_turn(&editpage,-1,5)&&editpage==3);
     ui_edit_mode_set(0);
     /* Actual REC live-field helpers: zero transfers while unchanged; meter
        segment and duration digit edits are small and yield after each stripe. */
@@ -268,7 +341,7 @@ int main(void){
     reset_counts();assert(ui_record_meter_step(&meter,0,0x07e0,0xf800,0x2124));
     assert(!meter&&transfers==1&&area==12*8);
     reset_counts();ui_record_time(1,0x07e0);
-    assert(transfers==2&&yields==2&&area==12*16&&min_x==144&&max_x==156&&min_y==186&&max_y==202);
+    assert(transfers==2&&yields==2&&area==12*16&&min_x==210&&max_x==222&&min_y==186&&max_y==202);
     /* Full two-page REC layout fits the retained cache; after filling all
        fields, a single knob edit must not evict unrelated text fields. */
     textline(5,"MASHINA STREAMER",0x5e9f,2);textline(31,"REC 1/2",0x5e9f,1);
@@ -279,12 +352,38 @@ int main(void){
     }
     textline(130,"INPUT LEVEL",0x5e9f,1);ui_border(5,142,230,14,0x5e9f);
     textline(156,"",0x5e9f,1);textline(164,"FILE: REC001.WAV",0xffff,1);
-    textline(175,"",0x5e9f,1);text_region(6,186,84,"MAX 120 S",0x5e9f,0,1,0);
+    textline(175,"",0x5e9f,1);text_region(6,186,84,"USB/FAT32",0x5e9f,0,1,0);
     textline(202,"",0x5e9f,1);textline(213,"REC: START/STOP",0x5e9f,1);textline(226,"READY",0xffff,1);
     assert(!ui_evict);reset_counts();text_region(6,63,108,"ON",0x07e0,0,2,1);
     assert(transfers&&min_x>=6&&max_x<=114&&min_y==63&&max_y==79);
     reset_counts();ui_record_time(1,0x07e0);textline(226,"READY",0xffff,1);assert(!transfers&&!ui_evict);
     puts("REC meter and elapsed time retained patch PASS");
+    /* SEQ lane overview: no static retransfer and one glyph per edited step. */
+    static sq_bank sequence;
+    sequence.length[0][0]=64;
+    ui_cache_reset();ui_clear(0,240);
+    ui_seq_overview(&sequence,0,0,0xffff);
+    reset_counts();ui_seq_overview(&sequence,0,0,0xffff);assert(!transfers);
+    sequence.head[0][0][18]=1;
+    reset_counts();ui_seq_overview(&sequence,0,0,0xffff);
+    assert(transfers==1&&area==6u*8u&&min_y==156&&max_y==164);
+    reset_counts();ui_seq_overview(&sequence,0,0,0xffff);assert(!transfers);
+    puts("SEQ overview retained single-step patch PASS");
+    /* Piano-roll note bodies cross batches; cursor and playhead changes
+       patch cells only and unchanged frames transmit nothing. */
+    memset(&sequence,0,sizeof sequence);sequence.length[0][0]=32;
+    sequence.head[0][0][14]=1;sequence.event[0]=(sq_note){.note=60,.velocity=100,.duration=4,.next=2};
+    sequence.event[1]=(sq_note){.note=64,.velocity=80,.duration=2};
+    ui_roll_reset();reset_counts();ui_piano_roll(&sequence,0,0,14,60,UINT32_MAX,0,0,4,16);
+    assert((roll_old[11][14]&3u)==1u&&(roll_old[11][15]&3u)==2u&&(roll_old[7][14]&3u)==1u);
+    reset_counts();ui_piano_roll(&sequence,0,0,14,60,UINT32_MAX,0,0,4,16);assert(!transfers);
+    reset_counts();ui_piano_roll(&sequence,0,0,15,60,UINT32_MAX,0,0,4,16);assert(transfers==2&&area==2*ROLL_W*ROLL_H);
+    reset_counts();ui_piano_roll(&sequence,0,0,16,60,UINT32_MAX,0,0,4,16);assert((roll_old[11][0]&3u)==2u&&(roll_old[11][1]&3u)==2u);
+    reset_counts();ui_piano_roll(&sequence,0,0,16,60,16,0,0,4,16);assert(transfers==ROLL_ROWS);
+    reset_counts();ui_piano_roll(&sequence,0,0,16,60,16,0,0,4,16);assert(!transfers);
+    reset_counts();ui_piano_roll(&sequence,0,0,16,60,16,0,0,2,14);assert((roll_old[0][0]&32u)&&!(roll_old[0][0]&64u)&&(roll_old[0][12]&64u));
+    reset_counts();ui_piano_roll(&sequence,0,0,16,60,16,0,0,2,14);assert(!transfers);
+    puts("piano roll: polyphony, long note across viewport, cursor/playhead local patches PASS");
     puts("display retained FX pages, bounded transfers, clamped SELECT and dirty-region checks PASS");
     return 0;
 }

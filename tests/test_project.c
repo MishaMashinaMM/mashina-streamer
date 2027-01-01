@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "project.h"
+#include "patterns.h"
+#include "song.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,6 +68,8 @@ int main(void){
     fx_eq saved_eq={-15,7,15,1},loaded_eq={0};
     cc_bank bank,loaded_bank;cc_defaults(&bank);bank.bpm=173;bank.count=64;bank.row[0]=(cc_row){74,9,0,CT_CUTOFF,CC_ON,0,127};bank.row[1]=(cc_row){7,0,CC_GLOBAL,CT_BPM,CC_ON|CC_REVERSE,12,111};
     for(unsigned i=2;i<64;i++)bank.row[i]=(cc_row){i,15,5,CT_DELAY,CC_ON|CC_TOGGLE,0,127};
+    tracks[0].notes[36]=(pv_note_params){35,250,-100,12,17};
+    tracks[0].quantize=3;tracks[0].sync=5;tracks[1].quantize=8;tracks[2].sync=7;
     tracks[1].pan=100;tracks[1].transpose=-12;
     for(unsigned i=0;i<128;i++)tracks[0].map[i]=st_reference(2,drums.cluster,&c);
     tracks[0].classic=st_reference(1,piano.cluster,&b);
@@ -89,16 +93,38 @@ int main(void){
     assert(!memcmp(loaded,tracks,sizeof tracks));
     assert(mf_find_dir(&v,active.category[4],"Old Grand Piano",&folder)==1);
     assert(mf_find_file(&v,folder.cluster,"piano037.wav",&e)==1&&e.size==b.size);
-    /* Convert the new byte manifest to the previous 32-row format and reload. */
+    /* Convert the new byte manifest to v6, then to earlier formats. */
     assert(mf_find_file(&v,project.cluster,"PUNKY01.MSP",&e)==1);
     mf_file f;assert(!mf_open(&v,&f,&e));assert(!mf_read_at(&f,0,w.bytes,e.size));
-    uint32_t oldsize=e.size-224u;memmove(w.bytes+446,w.bytes+670,e.size-670);
+    uint32_t oldsize=e.size-SP_HEADER+SP_V6_HEADER;
+    memmove(w.bytes+SP_V6_HEADER,w.bytes+SP_HEADER,e.size-SP_HEADER);
+    memcpy(w.bytes,"MSP6",4);le(w.bytes+4,oldsize,4);le(w.bytes+oldsize-4,checksum(w.bytes,oldsize-4),4);
+    assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,project.cluster,"PUNKY01.MSP",oldsize,bytes_read,w.bytes,1,&e));assert(!mf_write_end(&v));
+    assert(!sp_load_full(&v,&fresh,"PUNKY01",&w,loaded,&active,&loaded_eq,&loaded_bank));
+    assert(loaded[0].notes[36].flags==17&&!loaded[0].quantize&&!loaded[0].sync&&!loaded[1].quantize&&!loaded[2].sync);
+    assert(!mf_open(&v,&f,&e));assert(!mf_read_at(&f,0,w.bytes,e.size));
+    oldsize=e.size-SP_V6_HEADER+SP_V5_HEADER;
+    memmove(w.bytes+SP_V5_HEADER,w.bytes+SP_V6_HEADER,e.size-SP_V6_HEADER);
+    memcpy(w.bytes,"MSP5",4);le(w.bytes+4,oldsize,4);
+    le(w.bytes+oldsize-4,checksum(w.bytes,oldsize-4),4);
+    assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,project.cluster,"PUNKY01.MSP",oldsize,bytes_read,w.bytes,1,&e));assert(!mf_write_end(&v));
+    assert(!sp_load_full(&v,&fresh,"PUNKY01",&w,loaded,&active,&loaded_eq,&loaded_bank));
+    assert(!loaded[0].notes[36].flags&&!loaded[0].notes[36].attenuation&&!loaded[0].quantize&&!loaded[0].sync);
+    assert(!memcmp(&bank,&loaded_bank,sizeof bank));
+    assert(!mf_open(&v,&f,&e));assert(!mf_read_at(&f,0,w.bytes,e.size));
+    oldsize=e.size-SP_V5_HEADER+446u;memmove(w.bytes+446,w.bytes+SP_V5_HEADER,e.size-SP_V5_HEADER);
     memcpy(w.bytes,"MSP4",4);le(w.bytes+4,oldsize,4);w.bytes[221]=32;
     le(w.bytes+oldsize-4,checksum(w.bytes,oldsize-4),4);
     assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,project.cluster,"PUNKY01.MSP",oldsize,bytes_read,w.bytes,1,&e));assert(!mf_write_end(&v));
     assert(!sp_load_full(&v,&fresh,"PUNKY01",&w,loaded,&active,&loaded_eq,&loaded_bank));
+    assert(!loaded[0].notes[36].flags&&!loaded[0].notes[36].attenuation&&!loaded[0].quantize&&!loaded[0].sync);
     assert(loaded_bank.count==32&&loaded_bank.bpm==bank.bpm&&!memcmp(loaded_bank.row,bank.row,32*sizeof(cc_row)));
     for(unsigned i=32;i<64;i++)assert(!loaded_bank.row[i].flags);
+    /* Invalid timing cannot be published, even with valid source refs. */
+    tracks[0].quantize=PV_TIMING_MAX+1u;
+    assert(sp_save(&v,&cat,"BADTIME",0,&w,tracks,wr,sync_cb,0,0)<0);
+    assert(!mf_find_dir(&v,cat.category[ST_PROJECTS],"BADTIME",&e));
+    tracks[0].quantize=3;
     /* SAVE keeps original data and updates state; SAVE AS copies project assets. */
     tracks[0].channel=9;memset(&log,0,sizeof log);assert(!sp_save(&v,&cat,"PUNKY01",1,&w,tracks,wr,sync_cb,progress,&log)&&log.complete==1);
     assert(tracks[0].map[0].cluster==sample.cluster);
@@ -123,6 +149,91 @@ int main(void){
     image[DATA+e.cluster-2][0]^=1;
     assert(sp_load(&v,&fresh,"PUNKY02",&w,loaded,&active)<0&&loaded[0].channel==9);
     image[DATA+e.cluster-2][0]^=1;
+    /* MSP8 uses the same verified transaction, with staged sequence validation.
+       Empty old projects initialize an empty sequence; bad CRC cannot publish. */
+    st_catalog seqcat=cat;static sq_bank seq,seq_loaded;sq_init(&seq);sq_init(&seq_loaded);
+    assert(sq_put(&seq,7,5,63,127,82,64)==1&&!sq_length(&seq,7,5,64));
+    bank.meter_beats=7;bank.meter_unit=8;
+    assert(!sp_save_sequence(&v,&seqcat,"SEQTEST",0,&w,empty,wr,sync_cb,0,0,&saved_eq,&bank,&seq));
+    assert(!sp_load_sequence(&v,&seqcat,"SEQTEST",&w,loaded,&active,&loaded_eq,&loaded_bank,&seq_loaded));
+    assert(loaded_bank.meter_beats==7&&loaded_bank.meter_unit==8);
+    static uint8_t midi[16384];uint8_t channels[SQ_TRACKS]={0,1,2,3,4,5};char midname[13];
+    unsigned writes_before=writes;
+    assert(sp_export_midi(&v,&seqcat,"SEQTEST",&seq,7,173,channels,midi,8,wr,sync_cb,midname)<0&&writes==writes_before);
+    assert(sp_export_midi(&v,&seqcat,"MISSING",&seq,7,173,channels,midi,sizeof midi,wr,sync_cb,midname)<0&&writes==writes_before);
+    assert(!sp_export_midi_meter(&v,&seqcat,"SEQTEST",&seq,7,173,7,8,channels,midi,sizeof midi,wr,sync_cb,midname)&&!strcmp(midname,"P08_0001.MID"));
+    assert(!sp_export_midi_meter(&v,&seqcat,"SEQTEST",&seq,7,173,7,8,channels,midi,sizeof midi,wr,sync_cb,midname)&&!strcmp(midname,"P08_0002.MID"));
+    assert(seq_loaded.count==1&&seq_loaded.length[7][5]==64&&sq_get(&seq_loaded,7,5,63,127)->velocity==82);
+    assert(mf_find_dir(&v,seqcat.category[3],"SEQTEST",&project)==1);
+    assert(mf_find_file(&v,project.cluster,"P08_0001.MID",&e)==1);
+    assert(!mf_open(&v,&f,&e)&&!mf_read_at(&f,0,w.bytes,e.size)&&!memcmp(w.bytes,midi,e.size));
+    assert(mf_find_file(&v,project.cluster,"SEQTEST.MSP",&e)==1);
+    assert(!mf_open(&v,&f,&e)&&!mf_read_at(&f,0,w.bytes,e.size));
+    assert(w.bytes[8]==7&&w.bytes[9]==8);w.bytes[9]=3;
+    le(w.bytes+e.size-4,checksum(w.bytes,e.size-4),4);
+    assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,project.cluster,"SEQTEST.MSP",e.size,bytes_read,w.bytes,1,&e));assert(!mf_write_end(&v));
+    assert(sp_load_sequence(&v,&seqcat,"SEQTEST",&w,loaded,&active,&loaded_eq,&loaded_bank,&seq_loaded)<0&&loaded_bank.meter_unit==8);
+    assert(!mf_open(&v,&f,&e)&&!mf_read_at(&f,0,w.bytes,e.size));w.bytes[9]=8;
+    le(w.bytes+e.size-4,checksum(w.bytes,e.size-4),4);
+    assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_put(&v,project.cluster,"SEQTEST.MSP",e.size,bytes_read,w.bytes,1,&e));assert(!mf_write_end(&v));
+    image[DATA+e.cluster-2][0]^=1;
+    assert(sp_load_sequence(&v,&seqcat,"SEQTEST",&w,loaded,&active,&loaded_eq,&loaded_bank,&seq_loaded)<0&&seq_loaded.count==1);
+    image[DATA+e.cluster-2][0]^=1;
+    assert(!sp_load_sequence(&v,&fresh,"EMPTY",&w,loaded,&active,&loaded_eq,&loaded_bank,&seq_loaded)&&!seq_loaded.count);
+    /* Independent pattern banks exceed cache slots, preserve highest default
+       numbering across gaps and names, and copy with project SAVE AS. */
+    mf_entry pattern_root,bank_a,bank_b,entry;
+    static uint8_t pattern_data[MP_WIRE_MAX];
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!mf_mkdir(&v,project.cluster,"PATTERNS",&pattern_root));
+    assert(!mf_mkdir(&v,pattern_root.cluster,"LIVE",&bank_a));
+    assert(!mf_mkdir(&v,pattern_root.cluster,"STUDIO",&bank_b));
+    char generic[9];mp_list list;
+    for(unsigned i=0;i<23;i++){
+        assert(!mp_list_scan(&v,&list,bank_a.cluster,0,0)&&list.total==i);
+        assert(!mp_generic(list.highest,generic));
+        assert(!mp_save(&v,bank_a.cluster,generic,&seq,7,pattern_data,0,&entry));
+    }
+    assert(!mp_save(&v,bank_a.cluster,"VERSE",&seq,7,pattern_data,0,&entry));
+    assert(mp_save(&v,bank_a.cluster,"VERSE",&seq,7,pattern_data,0,&entry)<0);
+    assert(!mp_save(&v,bank_b.cluster,"PAT00001",&seq,7,pattern_data,0,&entry));
+    assert(mf_find_file(&v,bank_a.cluster,"PAT00002.MPT",&entry)==1);
+    assert(!mf_mut_remove(&v,bank_a.cluster,&entry,0));
+    assert(mf_find_file(&v,bank_a.cluster,"VERSE.MPT",&entry)==1);
+    mf_entry renamed;
+    assert(!mf_mut_rename(&v,bank_a.cluster,&entry,0,"CHORUS.MPT",&renamed));
+    assert(!mf_write_end(&v));
+    assert(!mp_list_scan(&v,&list,bank_a.cluster,0,16)&&list.total==23&&list.count==7&&list.highest==23);
+    assert(!mp_generic(list.highest,generic)&&!strcmp(generic,"PAT00024"));
+    assert(!mp_list_focus(&v,&list,renamed.cluster)&&list.row[list.selected].cluster==renamed.cluster);
+    assert(!mf_open(&v,&f,&renamed)&&!mf_read_at(&f,0,pattern_data,renamed.size));
+    assert(mp_validate(pattern_data,renamed.size)==1);
+    assert(!mp_decode(&seq_loaded,3,pattern_data,renamed.size)&&sq_get(&seq_loaded,3,5,63,127)->velocity==82);
+    pattern_data[12]^=1;
+    assert(mp_decode(&seq_loaded,3,pattern_data,renamed.size)<0&&sq_get(&seq_loaded,3,5,63,127)->velocity==82);
+    /* Song files use names, not the old project's FAT clusters. */
+    static sg_song song,song_loaded;static sg_ref refs[SG_ROWS];static uint8_t songwire[SG_WIRE_MAX];
+    sg_init(&song);assert(!sg_add(&song,"LIVE","CHORUS.MPT",2)&&!sg_add(&song,"STUDIO","PAT00001.MPT",1));
+    assert(!sg_assign(&song,10,15,1));assert(!sg_resolve(&v,pattern_root.cluster,&song,refs));
+    mf_entry songroot,songfile;
+    assert(!mf_write_begin(&v,wr,sync_cb));assert(!mf_mkdir(&v,project.cluster,"SONGS",&songroot));
+    assert(!sg_save(&v,songroot.cluster,"SON00001",&song,songwire,0,&songfile));
+    assert(!mf_write_end(&v));assert(!mp_list_scan(&v,&list,songroot.cluster,2,0)&&list.highest==1&&list.total==1);
+    assert(!sp_save_sequence_from(&v,&seqcat,"SEQCLONE",0,&w,empty,wr,sync_cb,0,0,&saved_eq,&bank,&seq,"SEQTEST",1u<<7));
+    assert(mf_find_dir(&v,seqcat.category[3],"SEQCLONE",&project)==1);
+    assert(mf_find_dir(&v,project.cluster,"PATTERNS",&pattern_root)==1);
+    assert(mf_find_dir(&v,pattern_root.cluster,"LIVE",&bank_a)==1);
+    assert(!mp_list_scan(&v,&list,bank_a.cluster,0,0)&&list.total==23&&list.highest==23);
+    assert(mf_find_dir(&v,pattern_root.cluster,"STUDIO",&bank_b)==1);
+    assert(!mp_list_scan(&v,&list,bank_b.cluster,0,0)&&list.total==1);
+    assert(mf_find_dir(&v,project.cluster,"SONGS",&songroot)==1);
+    assert(mf_find_file(&v,songroot.cluster,"SON00001.MSG",&songfile)==1);
+    assert(!mf_open(&v,&f,&songfile)&&!mf_read_at(&f,0,songwire,songfile.size)&&!sg_decode(&song_loaded,songwire,songfile.size));
+    uint32_t prior=refs[0].cluster;
+    assert(!sg_resolve(&v,pattern_root.cluster,&song_loaded,refs)&&refs[0].cluster!=prior&&song_loaded.key[10][15]==2);
+
+    identical_fats();
+    puts("pattern banks: 24+ independent files, naming, paging, rename/delete, checked decode and SAVE AS copy PASS");
     /* A new write failure leaves the previous project readable and blocks writes. */
     fail_at=writes+8;memset(&log,0,sizeof log);
     assert(sp_save(&v,&cat,"PUNKY03",0,&w,tracks,wr,sync_cb,progress,&log)<0&&v.write_failed&&!log.complete);

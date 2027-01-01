@@ -110,6 +110,7 @@ static int us_poll(uint32_t reg, uint32_t set, uint32_t clr, uint32_t bad)
             return 0;
         /* Observe SOF while still pending; the terminal completion path
            independently observes it. Avoid redundant SIE reads on ACK. */
+        wifi_record_yield();
         if(us_rec&&us_rec->schedule.owner==UH_BULK){us_rec->bulk_pending_csr=(uint8_t)r;(void)us_capture_schedule(0);}
         if (fm1_ticks() - t > 1000u * 1000u * FM1_TICKS_PER_US){
             /* A NAK-loop may still own the SIE. Do not issue another
@@ -301,6 +302,7 @@ static int us_bulk_out(const uint8_t *p, uint32_t n)
             if(us_capture_idle(uh_record_write_pause(us_rec->pcm.used,us_rec->bulk_last_us)))return -1;
         }
         if(us_rec)us_rec->bulk_offset=(uint16_t)sent;
+        wifi_record_yield();
         if(us_capture_pump(1))return -1;
         k = n < 64u ? n : 64u;
         memcpy(us_txb, p, k);
@@ -321,6 +323,7 @@ static int us_bulk_in(uint8_t *d, uint32_t n,unsigned *mismatch)
     uint32_t got = 0, k;
     while (got < n) {
         if(us_rec)us_rec->bulk_offset=(uint16_t)got;
+        wifi_record_yield();
         if(us_capture_pump(1))return -1;
         sie_wr(S_FADDR,us_devices.msc.address);
         sie_wr(S_INDEX, US_EIN);

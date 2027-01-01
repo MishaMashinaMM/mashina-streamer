@@ -4,12 +4,11 @@
 #include "fat32.h"
 #include "usb_host.h"
 #define SR_RING_BYTES (224u*1024u)
-#define SR_MAX_SECONDS 120u
 /* Leave 32 KiB for incoming PCM while the first live batch is outstanding. */
 #define SR_STREAM_START_BYTES (SR_RING_BYTES-32u*1024u)
-#define SR_MAX_CHECKSUMS ((SR_MAX_SECONDS*44100u*2u+44u)/MF_RECORD_BATCH_BYTES)
+#define SR_MAX_CHECKSUMS (MF_SCRATCH_MAX_BYTES/MF_RECORD_BATCH_BYTES)
 _Static_assert(SR_RING_BYTES%MF_RECORD_BATCH_BYTES==0,"ring must hold whole recording batches");
-enum {SR_FAIL_NONE,SR_FAIL_PACKET,SR_FAIL_CADENCE,SR_FAIL_RING,SR_FAIL_WRITE,SR_FAIL_ALT,SR_FAIL_SET_RATE,SR_FAIL_GET_RATE,SR_FAIL_RATE_MISMATCH,SR_FAIL_EP4,SR_FAIL_AUDIO_CSR,SR_FAIL_AUDIO_TIMEOUT,SR_FAIL_SOF_GAP,SR_FAIL_DEADLINE,SR_FAIL_SOF_FROZEN,SR_FAIL_MSC,SR_FAIL_STOP,SR_FAIL_VERIFY};
+enum {SR_FAIL_NONE,SR_FAIL_PACKET,SR_FAIL_CADENCE,SR_FAIL_RING,SR_FAIL_WRITE,SR_FAIL_ALT,SR_FAIL_SET_RATE,SR_FAIL_GET_RATE,SR_FAIL_RATE_MISMATCH,SR_FAIL_EP4,SR_FAIL_AUDIO_CSR,SR_FAIL_AUDIO_TIMEOUT,SR_FAIL_SOF_GAP,SR_FAIL_DEADLINE,SR_FAIL_SOF_FROZEN,SR_FAIL_MSC,SR_FAIL_STOP,SR_FAIL_VERIFY,SR_FAIL_NET_GAP,SR_FAIL_NET_TIMEOUT,SR_FAIL_NET_FORMAT,SR_FAIL_STORAGE_FULL,SR_FAIL_FILE_LIMIT};
 typedef struct {
     mf_record file;
     uint32_t in_rate,out_rate,phase,accepted,read,write,used,peak,packets,limit;
@@ -30,6 +29,12 @@ int sr_capture_can_salvage(const sr_capture *s);
 /* file is already opened by the caller; resets conversion and bounded ring,
    not the writer. Gain 0..200 percent, source UAC1 PCM16/24. */
 int sr_capture_init(sr_capture *s,const uh_audio *a,uint32_t rate,unsigned gain,uint32_t limit);
+/* Transport-independent PCM initialization; USB wrapper preserves its rules. */
+int sr_capture_init_pcm(sr_capture *s,uint32_t input_rate,unsigned channels,unsigned bytes,
+                        uint32_t rate,unsigned gain,uint32_t limit);
+/* Ordered network PCM, up to 256 frames. No USB frame-cadence assumption.
+   Caller verifies packet sequence and format before feeding. */
+int sr_capture_network(sr_capture *s,const uint8_t *data,unsigned n);
 /* 1..19 = -60..-6 dBFS in 3 dB steps, 0 = OFF. */
 #define SR_LEVEL_STEPS 19u
 unsigned sr_level(unsigned index);

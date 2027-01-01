@@ -42,11 +42,25 @@ int mf_find_dir(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
 int mf_next_file(mf_dir *d,mf_entry *entry);
 int mf_find_file(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
 typedef int (*mf_source_fn)(void *,uint32_t,uint8_t *,uint32_t);
-enum {MF_WRITE_DIRTY=-2}; /* pre-existing dirty/hard-error flag: no writes attempted */
+enum {MF_WRITE_DIRTY=-2,MF_NO_SPACE=-3}; /* pre-existing dirty/hard-error flag: no writes attempted */
 int mf_write_begin(mf_volume *v,mf_sector_fn write,int (*sync)(void *));
 int mf_write_end(mf_volume *v);
 int mf_mkdir(mf_volume *v,uint32_t parent,const char *name,mf_entry *entry);
 int mf_put(mf_volume *v,uint32_t parent,const char *name,uint32_t size,mf_source_fn source,void *ctx,int replace,mf_entry *entry);
+/* Strict library mutation helpers. Unsupported/invalid names or damaged
+   chains fail closed; callers enforce STREAMER path and project policies.
+   Every mutating call requires an existing checked FAT write transaction. */
+int mf_mut_next(mf_dir *,mf_entry *,unsigned *dir);
+int mf_mut_find(mf_volume *,uint32_t,const char *,mf_entry *,unsigned *dir);
+int mf_mut_parent(mf_volume *,uint32_t,uint32_t *);
+int mf_mut_validate(mf_volume *,uint32_t,const mf_entry *,unsigned dir);
+int mf_mut_remove(mf_volume *,uint32_t,const mf_entry *,unsigned dir);
+int mf_mut_rename(mf_volume *,uint32_t,const mf_entry *,unsigned dir,const char *,mf_entry *);
+typedef void (*mf_copy_progress_fn)(void *,uint32_t);
+int mf_mut_copy(mf_volume *,uint32_t,const mf_entry *,uint32_t,const char *,int replace,mf_entry *,mf_copy_progress_fn,void *);
+int mf_mut_legal(const char *);
+int mf_mut_name_clusters(mf_volume *,uint32_t,unsigned,uint32_t *);
+int mf_mut_has_free(mf_volume *,uint32_t);
 /* Foreground exclusive direct-to-disk PCM16 writer: caller brackets with
    mf_write_begin/end and supplies a bounded recording capacity. */
 #define MF_RECORD_BATCH_SECTORS 4u
@@ -59,6 +73,8 @@ typedef mf_record_write_fn mf_checked_blocks_fn;
    READ must do an independent physical read of the entire batch. */
 typedef int (*mf_record_read_fn)(void *,uint32_t,uint8_t *,unsigned);
 typedef void (*mf_verify_progress_fn)(void *,unsigned);
+typedef struct {uint32_t first,count;} mf_record_run;
+#define MF_RECORD_RUN_CAP 2049u /* enough for all FAT32 bytes in full 2 MiB runs */
 typedef struct {
     mf_volume *v;
     mf_record_write_fn batch;
@@ -66,7 +82,10 @@ typedef struct {
     mf_verify_progress_fn verify_progress;
     uint32_t *checksums;
     uint32_t checksum_cap,checksum_count;
-    unsigned verify_failed;
+    unsigned verify_failed,streaming;
+    uint32_t tail,map_index,map_base,stream_crc;
+    mf_record_run *runs;
+    unsigned run_count,run_cap;
     uint32_t parent,first,reserved,limit,rate,size;
     char name[13];
     uint8_t sector[MF_RECORD_BATCH_BYTES];
@@ -75,6 +94,11 @@ int mf_record_open(mf_volume *v,mf_record *r,uint32_t parent,const char *name,ui
 /* Explicit USB performance test: unpublished contiguous free extent only.
    Bytes must be whole batches, <=2 MiB; never convertible to a named WAV. */
 #define MF_SCRATCH_MAX_BYTES (2u*1024u*1024u)
+/* Unlimited-duration recorder, bounded only by FAT32 and allocatable storage.
+   -2 means clean out-of-space, not a transport error. */
+#define MF_RECORD_MAX_PCM ((UINT32_MAX-44u)&~1u)
+int mf_record_open_stream(mf_volume *,mf_record *,uint32_t,const char *,uint32_t,mf_record_run *,unsigned);
+int mf_record_set_stream(mf_record *,mf_record_write_fn,mf_record_read_fn,mf_verify_progress_fn);
 int mf_record_open_scratch(mf_volume *v,mf_record *r,uint32_t bytes);
 int mf_record_discard_verified(mf_record *r);
 int mf_record_set_batch(mf_record *r,mf_checked_blocks_fn fn);
@@ -92,4 +116,6 @@ int mf_open(mf_volume *v,mf_file *f,const mf_entry *entry);
 /* Arbitrary forward offsets without reading skipped payload; backward seeks
    restart cluster traversal. Compatible with mw_parse. */
 int mf_read_at(void *ctx,uint32_t off,uint8_t *out,uint32_t n);
+/* Foreground-only bounded FAT traversal; 0 ready, 1 more hops needed, -1 fault. */
+int mf_seek_step(mf_file *f,uint32_t off,unsigned hops);
 #endif

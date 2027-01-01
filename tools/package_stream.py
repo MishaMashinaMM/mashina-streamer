@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 import check_target
+import check_manual
 import fm1pkg_make as pkg
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +24,7 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 PRODUCT = "FM-1_9510"
-FILENAME = "MASHINA-STREAMER-v0.9.0.fwsc"
+FILENAME = "MASHINA-STREAMER-v0.18.0.fwsc"
 TAG = b"MASHINA-STREAM-APP-ONLY-V1".ljust(32, b"\0")
 APP_FIRST, APP_END, CAPACITY = 0x4000, 0x93000, 0x100000
 
@@ -121,6 +122,8 @@ def main():
     ap.add_argument("--loader-audit",required=True,type=Path)
     ap.add_argument("--build",type=Path,default=ROOT/"build")
     args=ap.parse_args()
+    # A firmware package must include its matching, current offline user manual.
+    check_manual.validate(package_filename=FILENAME)
     build=args.build.resolve()
     dest=build/"stream-fwsc"
     if dest.exists():
@@ -146,9 +149,10 @@ def main():
             f"STREAMER app-only candidate; target {len(app)} B; FWSC {len(raw)} B\n"
             f"Loader {LOADER_REF}\nSDK {SDK_REF} (all three file hashes verified)\n"
             "Allowed flash range: 0x4000..0x92fff; no embedded OTA loader.\n"
-            +"\n".join(report)+"\nv0.9.0 adds two REC pages, threshold/pre-roll, auto-stop, verified auto-trim and last-take shortcuts, plus v0.8.4 RAM-first capture, scratch write test and stall diagnostics. v0.8.3 saved recordings at all rates on physical hardware, including interrupted takes up to 90 s; v0.9.0 requires physical verification; test with backed-up spare FAT32 USB. New-chip writes not validated.\n")
+            +"\n".join(report)+"\nv0.18.0 adds the dedicated SEQ screen, polyphonic piano roll, step-key entry and visible pattern management, variable meter, metronome and optional count-in; retains sample-accurate BPM timing, idle-only SEL operations and RAM-sized CHOP. Test with a backed-up spare FAT32 USB. New-chip writes not validated.\n")
         shutil.copy(build/"stream-layout.txt",staged/"TARGET-LAYOUT.txt")
         shutil.copy(ROOT/"docs/FIRST-TEST.md",staged/"READ-ME-FIRST.md")
+        shutil.copy(check_manual.MANUAL,staged/"USER-MANUAL.html")
         shutil.copy(ROOT/"LICENSE",staged/"LICENSE")
         shutil.copy(ROOT/"firmware/UPSTREAM.md",staged/"UPSTREAM.md")
         shutil.copytree(ROOT/"LICENSES",staged/"LICENSES")

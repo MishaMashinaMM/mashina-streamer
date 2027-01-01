@@ -4,10 +4,10 @@
 /* Include after text.h. Small fixed-width updates or one 12x8 meter segment
    at a time: never transmit a full screen or row during capture. */
 static void ui_record_time(unsigned seconds,uint16_t color){
-    char value[6]={(char)('0'+seconds/600u%10u),(char)('0'+seconds/60u%10u),':',
+    char value[9]={(char)('0'+seconds/36000u%10u),(char)('0'+seconds/3600u%10u),':',
+        (char)('0'+seconds/600u%6u),(char)('0'+seconds/60u%10u),':',
         (char)('0'+seconds/10u%6u),(char)('0'+seconds%10u),0};
-    /* One cache slot, still only changed 12x16 digits are transmitted. */
-    text_region(96,186,60,value,color,0,2,0);
+    text_region(126,186,96,value,color,0,2,0);
 }
 static int ui_record_meter_step(unsigned *old,unsigned level,uint16_t green,uint16_t red,uint16_t bg){
     if(level>16)level=16;

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "record.h"
 #include "record_capture.h"
+#include "vban.h"
 #include "wav.h"
 #include "usb_perf.h"
 #include <assert.h>
@@ -14,6 +15,7 @@
 static uint8_t (*image)[512];
 static unsigned writes,fail_at,corrupt_at,batches,verify_reads,verify_allowed,verify_progress,verify_calls,verify_fail_at;
 static uint32_t checksums[SR_MAX_CHECKSUMS],bench_time,bench_step;
+static mf_record_run runs[MF_RECORD_RUN_CAP];
 static uint32_t bench_ticks(void *ctx){(void)ctx;return bench_time;}
 static mf_volume v;
 static sr_capture streaming;
@@ -57,6 +59,8 @@ static void setup(void){
 }
 static int pattern(void *ctx,uint32_t off,uint8_t *b,uint32_t n){(void)ctx;for(unsigned i=0;i<n;i++)b[i]=(uint8_t)(off+i);return 0;}
 static void clean(void){assert(!memcmp(image[FAT],image[FAT+FATSZ],FATSZ*512));assert(r32(image[FAT]+4)&0x08000000u);}
+static unsigned rng_calls;
+static void fake_random(uint8_t *p,uint8_t n){rng_calls++;for(unsigned i=0;i<n;i++)p[i]=(uint8_t)(i+17u*rng_calls);}
 static uint32_t fat(uint32_t c){return r32(image[FAT+c/128]+(c%128)*4)&0x0fffffffu;}
 int main(void){
     setup();mf_entry root,e;uint32_t samples,dir;char name[13];mf_record rec;
@@ -372,6 +376,38 @@ int main(void){
     assert(!sr_capture_init(&streaming,&a,44100,100,1000)&&!sr_capture_configure(&streaming,0,10,0,1,5));
     assert(!sr_capture_packet(&streaming,quiet,sizeof quiet)&&!streaming.started&&!streaming.accepted);
     assert(!sr_capture_drain(&streaming,1)&&!mf_record_abort(&streaming.file)&&!fat(first)&&!mf_find_file(&v,v.root,"cancel.wav",&e));
+    /* Network PCM crosses the RAM-first handoff; a missing packet must
+       retain exactly the contiguous prefix and verify every stored batch. */
+    assert(!mf_record_open(&v,&streaming.file,v.root,"nettest.wav",44100,300000));
+    reset_verify();assert(!set_deferred(&streaming.file));
+    assert(!sr_capture_init_pcm(&streaming,44100,1,2,44100,100,300000));
+    vb_receiver net;assert(!vb_receiver_init(&net,&streaming,"STREAMER"));
+    uint8_t net_packet[VB_HEADER+512]={0};
+    memcpy(net_packet,"VBAN",4);net_packet[4]=16;net_packet[5]=255;net_packet[7]=1;
+    memcpy(net_packet+8,"STREAMER",8);
+    before=batches;
+    for(unsigned i=0;i<420;i++){
+        le(net_packet+24,i,4);
+        for(unsigned j=0;j<512;j+=2)le(net_packet+VB_HEADER+j,i,2);
+        assert(vb_receiver_push(&net,1,net_packet,sizeof net_packet,i*6)==1);
+        assert(sr_capture_drain_live(&streaming)>=0);
+    }
+    assert(batches>before&&!verify_reads&&streaming.accepted==420u*512u);
+    le(net_packet+24,421,4);
+    assert(vb_receiver_push(&net,1,net_packet,sizeof net_packet,2526)==1);
+    assert(vb_receiver_poll(&net,2626)<0&&streaming.failed==SR_FAIL_NET_GAP);
+    assert(sr_capture_can_salvage(&streaming));
+    int net_rc;while((net_rc=sr_capture_drain(&streaming,1))>0){}
+    assert(!net_rc&&!streaming.used);
+    verify_allowed=1;
+    assert(!mf_record_finish_length(&streaming.file,&e,sr_capture_keep_bytes(&streaming)));
+    assert(verify_reads==(420u*512u+44u)/MF_RECORD_BATCH_BYTES&&verify_progress==100);
+    assert(!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==420u*512u);
+    for(unsigned i=0;i<420;i++){
+        assert(!mf_read_at(&f,w.data_offset+i*512u,out,512));
+        for(unsigned j=0;j<512;j+=2)assert((unsigned)(out[j]|out[j+1]<<8)==i);
+    }
+    assert(!mf_write_end(&v));clean();assert(!mf_write_begin(&v,wr,sync_cb));
     /* Trim below the header sector, and verify discarded complete batches
        too: damage even outside the retained prefix blocks publication. */
     assert(!mf_record_open(&v,&rec,v.root,"tiny.wav",44100,1000));
@@ -382,5 +418,62 @@ int main(void){
     reset_verify();assert(!set_deferred(&rec));corrupt_at=writes+6;
     assert(!mf_record_append(&rec,pcm,2200)&&!mf_record_append(&rec,pcm,2200));
     verify_allowed=1;assert(mf_record_finish_length(&rec,&e,20)<0&&rec.verify_failed&&!mf_find_file(&v,v.root,"badtrim.wav",&e)&&mf_write_end(&v)<0);
+    free(image);writes=fail_at=corrupt_at=0;setup();assert(!mf_write_begin(&v,wr,sync_cb));
+    /* >120s at 11k, fragmented extension, readback and exact file size. */
+    assert(!mf_record_open_stream(&v,&rec,v.root,"LONG.WAV",11025,runs,MF_RECORD_RUN_CAP));
+    first=rec.first;reserved=rec.reserved;
+    uint32_t obstacle=first+reserved;
+    le(image[FAT+obstacle/128]+4*(obstacle%128),0x0fffffff,4);
+    le(image[FAT+FATSZ+obstacle/128]+4*(obstacle%128),0x0fffffff,4);
+    v.fat_cached=UINT32_MAX;
+    reset_verify();assert(!mf_record_set_stream(&rec,deferred_write,deferred_read,progress_cb));
+    for(unsigned i=0;i<1400;i++)assert(!mf_record_append(&rec,pcm,2048));
+    assert(rec.reserved>reserved&&rec.size==1400u*2048u+44u);
+    verify_allowed=1;assert(!mf_record_finish(&rec,&e)&&e.size==1400u*2048u+44u);
+    assert(!mf_open(&v,&f,&e)&&!mw_parse(mf_read_at,&f,e.size,&w)&&w.data_bytes==1400u*2048u);
+    assert(!mf_read_at(&f,44u+1100u*2048u,out,2048)&&!memcmp(out,pcm,2048));
+    assert(fat(obstacle)==0x0fffffff);assert(!mf_write_end(&v));clean();
+    free(image);writes=0;setup();assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!mf_record_open_stream(&v,&rec,v.root,"FULL.WAV",11025,runs,MF_RECORD_RUN_CAP));first=rec.first;reserved=rec.reserved;
+    /* Occupy all other clusters to exercise clean full, not failed I/O. */
+    for(uint32_t c=first+reserved;c<=v.max_cluster;c++){
+        le(image[FAT+c/128]+4*(c%128),0x0fffffff,4);
+        le(image[FAT+FATSZ+c/128]+4*(c%128),0x0fffffff,4);
+    }
+    v.fat_cached=UINT32_MAX;
+    reset_verify();assert(!mf_record_set_stream(&rec,deferred_write,deferred_read,progress_cb));
+    int full=0;for(unsigned i=0;i<2000;i++){int rc=mf_record_append(&rec,pcm,2048);if(rc){assert(rc==-2);full=1;break;}}
+    assert(full&&!v.write_failed&&!mf_record_abort(&rec)&&!fat(first)&&!fat(first+reserved-1));
+    assert(!mf_find_file(&v,v.root,"FULL.WAV",&e)&&!mf_write_end(&v));clean();
+    free(image);writes=0;setup();assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!mf_mkdir(&v,v.root,"STREAMER",&root)&&!mf_write_end(&v));
+    uint8_t mac[6],mac2[6];char pass[17],pass2[17];rng_calls=0;
+    assert(!sr_wifi_identity(&v,root.cluster,fake_random,wr,sync_cb,mac,pass));
+    assert(rng_calls==1&&strlen(pass)==16&&(mac[0]&3)==2);clean();before=writes;
+    assert(!mf_mount(&v,rd,0,0,BLOCKS));
+    assert(!sr_wifi_identity(&v,root.cluster,fake_random,wr,sync_cb,mac2,pass2));
+    assert(!memcmp(mac,mac2,6)&&!strcmp(pass,pass2)&&rng_calls==1&&writes==before);
+    assert(mf_find_file(&v,root.cluster,"WIFI.KEY",&e)==1);
+    image[DATA+e.cluster-2][10]^=1;v.data_cached=UINT32_MAX;
+    assert(sr_wifi_identity(&v,root.cluster,fake_random,wr,sync_cb,mac2,pass2)<0&&writes==before);
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!sr_instrument_destination(&v,root.cluster,&samples,&dir,name,15,36)&&!strcmp(name,"note036.wav"));
+    assert(!mf_put(&v,dir,name,48,pattern,0,0,&e));
+    assert(sr_instrument_destination(&v,root.cluster,&samples,&dir,name,15,36)==-2);
+    assert(!sr_instrument_destination(&v,root.cluster,&samples,&dir,name,15,37)&&!strcmp(name,"note037.wav"));
+    assert(!mf_write_end(&v));clean();
+    /* Corrupted chain link never frees an unrelated allocated file. */
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    mf_entry foreign;assert(!mf_put(&v,v.root,"KEEP.WAV",2048,pattern,0,0,&foreign));
+    assert(!mf_record_open_stream(&v,&rec,v.root,"BADLINK.WAV",11025,runs,MF_RECORD_RUN_CAP));
+    first=rec.first;uint32_t original_fat=fat(foreign.cluster);
+    le(image[FAT+first/128]+4*(first%128),foreign.cluster,4);
+    le(image[FAT+FATSZ+first/128]+4*(first%128),foreign.cluster,4);v.fat_cached=UINT32_MAX;
+    assert(mf_record_abort(&rec)<0&&v.write_failed&&fat(foreign.cluster)==original_fat&&mf_write_end(&v)<0);
+    /* FAT32 max even PCM cannot wrap RIFF length or capture counter. */
+    assert(MF_RECORD_MAX_PCM+44u==UINT32_MAX-1u);
+    assert(!sr_capture_init_pcm(&streaming,44100,1,2,44100,100,MF_RECORD_MAX_PCM));
+    streaming.accepted=MF_RECORD_MAX_PCM-2u;
+    assert(!sr_capture_network(&streaming,pcm,2)&&streaming.full&&!streaming.auto_stopped&&streaming.accepted==MF_RECORD_MAX_PCM);
     free(image);puts("RAM-first capture, trigger/pre-roll, auto-stop, verified trim, scratch benchmark, FAT safety PASS");
 }

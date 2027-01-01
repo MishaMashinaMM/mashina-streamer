@@ -1,0 +1,58 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "song.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+static sg_song s,decoded;
+static sq_bank bank;
+static sq_transport q;
+static uint8_t wire[SG_WIRE_MAX];
+static unsigned at,on[128],off[128],prep[128];
+static void emit(void *ctx,unsigned kind,unsigned track,unsigned note,unsigned velocity){
+    (void)ctx;(void)track;(void)velocity;
+    if(kind==SQ_ON)on[note]++;else if(kind==SQ_OFF)off[note]++;else if(kind==SQ_PREPARE)prep[note]++;
+}
+static void tick(unsigned from,unsigned until){for(at=from;at<until;at++)sq_tick(&q,at&127u,emit,0);}
+int main(void){
+    sg_init(&s);assert(s.quant==2&&s.channel==15&&s.base==53);
+    for(unsigned i=0;i<SG_PHYSICAL;i++){unsigned b,k;assert(!sg_key(i,&b,&k)&&sg_physical(b,k)==i);}
+    assert(sg_physical(1,SG_BANKS)==SG_PHYSICAL&&sg_physical(0,SG_KEYS)==SG_PHYSICAL);
+    for(unsigned i=0;i<SG_ROWS;i++)assert(!sg_add(&s,"LIVE","PAT00001.MPT",1+i%99));
+    assert(sg_add(&s,"LIVE","PAT00001.MPT",1)<0);
+    for(unsigned b=0;b<SG_BANKS;b++)for(unsigned k=0;k<SG_KEYS;k++)assert(!sg_assign(&s,b,k,b*SG_KEYS+k));
+    int n=sg_encode(&s,wire,sizeof wire);assert(n==(int)SG_WIRE_MAX&&!sg_decode(&decoded,wire,(unsigned)n));
+    assert(decoded.count==SG_ROWS&&decoded.key[10][15]==176&&decoded.row[4].repeat==5);
+    wire[20]^=1;assert(sg_decode(&decoded,wire,(unsigned)n)<0&&decoded.count==SG_ROWS);wire[20]^=1;
+    assert(!sg_move(&decoded,0,255)&&decoded.key[0][0]==256&&decoded.key[0][1]==1);
+    assert(!sg_remove(&decoded,0)&&!decoded.key[0][1]&&decoded.key[0][0]==255);
+    assert(!sg_assign(&decoded,10,15,decoded.count)&&!decoded.key[10][15]);
+    sq_init(&bank);assert(!sq_length(&bank,0,0,16)&&!sq_length(&bank,1,0,17));
+    assert(sq_put(&bank,0,0,0,60,100,64)==1&&sq_put(&bank,1,0,0,61,100,1)==1);
+    assert(sg_ticks(&bank,0,2)==32&&sg_ticks(&bank,1,1)==32);
+    sq_bind(&q,&bank);sq_request(&q,0,16,32,0);
+    tick(0,1);assert(q.running&&q.remaining==31&&q.launch_serial==1);
+    sq_request(&q,1,16,32,1);tick(1,32);
+    assert(q.running&&q.remaining==0&&q.prepared&&on[60]==2&&prep[61]);
+    tick(32,33);assert(q.pattern==1&&q.launch_serial==2&&on[61]==1&&off[60]>=1);
+    tick(33,65);assert(!q.running&&!q.armed&&on[61]==2);
+    /* No next pattern prepared: stop at the exact endpoint, no accidental repeats. */
+    sq_bind(&q,&bank);sq_request(&q,0,16,16,0);tick(0,17);assert(!q.running);
+    /* A late chain request is not allowed to switch without lookahead. */
+    sq_bind(&q,&bank);sq_request(&q,0,16,16,0);tick(0,16);
+    sq_request(&q,1,16,16,1);tick(16,17);assert(!q.running&&!q.armed&&q.dropped==1);
+    /* Live launch: beat, bank-independent selection, immediate and once. */
+    sq_bind(&q,&bank);sq_request(&q,0,4,0,0);tick(1,5);assert(q.pattern==0&&q.running);
+    sq_request(&q,1,4,0,0);tick(5,9);assert(q.pattern==1&&q.running);
+    sq_request(&q,0,0,16,0);tick(9,10);assert(q.pattern==0&&q.remaining==15);
+    tick(10,26);assert(!q.running);
+    assert(sg_division(0)==0&&sg_division(1)==4&&sg_division(2)==16&&sg_division(3)==32&&sg_division(4)==64);
+    assert(sg_division_meter(1,7,8)==2&&sg_division_meter(2,7,8)==14&&sg_division_meter(4,5,4)==80);
+    sq_length(&bank,0,0,27);sq_length(&bank,1,0,29);
+    assert(sg_ticks_meter(&bank,0,2,14)==56&&sg_ticks_meter(&bank,1,1,14)==42);
+    sq_bind(&q,&bank);sq_request(&q,0,14,28,0);
+    tick(1,14);assert(!q.running&&q.prepared);tick(14,15);assert(q.running&&q.remaining==27);
+    sq_request(&q,1,14,42,1);tick(15,42);assert(q.running&&q.pattern==0&&q.prepared);
+    tick(42,43);assert(q.pattern==1&&q.remaining==41);
+    puts("odd-meter arrangement rounding, beat/bar divisions and exact chain PASS");
+    puts("song: 256 rows, 176 latched key assignments, CRC, reorder/delete, repeat lengths, exact chaining and live launch PASS");
+}

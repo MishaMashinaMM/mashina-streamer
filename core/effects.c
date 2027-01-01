@@ -94,12 +94,14 @@ void fx_track_returns(fx_state *s,unsigned t,const fx_params *p,unsigned bpm,int
         unsigned len=limits[i]*(50+p->reverb_size/2)/100;
         if(!p->reverb||w->rl[i]!=len){w->rp[i]=w->rv[i]=0;w->damp[i]=0;w->rl[i]=len;}
     }
-    if(!cap&&!p->chorus&&!p->reverb)return;
-    for(unsigned j=0;j<frames;j+=8){
-        unsigned n=frames-j<8?frames-j:8;int32_t sample=0;
-        if(in)for(unsigned k=0;k<n;k++)sample+=clip(in[j+k],32767);
-        sample/= (int)n;
-        int32_t a=0,b=0;
+    if(!cap&&!p->chorus&&!p->reverb){w->group_count=0;w->group_sum=w->group_l=w->group_r=0;return;}
+    for(unsigned j=0;j<frames;){
+        unsigned n=8u-w->group_count;if(n>frames-j)n=frames-j;
+        if(in)for(unsigned k=0;k<n;k++)w->group_sum+=clip(in[j+k],32767);
+        w->group_count=(uint8_t)(w->group_count+n);
+        if(w->group_count==8u){
+        int32_t sample=w->group_sum/8,a=0,b=0;
+        w->group_count=0;w->group_sum=0;
         if(p->chorus){
             unsigned tri=w->lfo<32768?w->lfo:65535-w->lfo;
             unsigned tap=10+tri*(8+p->chorus_depth*32/100)/32768;
@@ -133,8 +135,13 @@ void fx_track_returns(fx_state *s,unsigned t,const fx_params *p,unsigned bpm,int
             }
             a+=(v[0]+v[1])*p->reverb/300;b+=(v[1]+v[2])*p->reverb/300;
         }
-        a=a*l/128;b=b*r/128;
+        w->group_l=a;w->group_r=b;
+        }
+        /* A split inside a group holds its previous wet value until the
+           complete input group is available. No extra delay/LFO ticks. */
+        int32_t a=w->group_l*l/128,b=w->group_r*r/128;
         for(unsigned k=0;k<n;k++){out[2*(j+k)]+=a;out[2*(j+k)+1]+=b;}
+        j+=n;
     }
 }
 void fx_equalize(fx_state *s,const fx_eq *p,int32_t *out,unsigned frames){

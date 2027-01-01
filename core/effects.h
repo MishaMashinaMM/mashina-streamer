@@ -15,11 +15,13 @@ typedef struct {
     uint16_t dp,dv,period,len,phase,cp,cv,lfo;
     uint8_t rp[3],rv[3],rl[3];
     int32_t ds,delay_out,damp[3];
+    int32_t group_sum,group_l,group_r;
+    uint8_t group_count;
 } fx_wet_state;
 typedef struct {
-    fx_track_state track[6];
+    fx_track_state track[6],right[6];
     fx_wet_state wet[6];
-    int32_t scratch[FX_FRAMES];
+    int32_t scratch[FX_FRAMES],stereo[2*FX_FRAMES];
     int8_t delay[FX_DELAY_BYTES],chorus[6][64],reverb[6][128];
     unsigned delay_mask,was_active,bpm;
     int32_t eq_low[2],eq_mid[2];

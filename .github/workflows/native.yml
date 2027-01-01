@@ -1,7 +1,7 @@
 name: STREAMER native checks
 on:
   push:
-    branches: [main]
+    branches: [main, v017-development, v018-development]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -16,16 +16,20 @@ jobs:
       - name: Streaming, three modes, browser, projects, encoder, display and button LED tests
         run: |
           set -e
+          python3 tools/check_manual.py
           python3 tests/test_layout.py
           for flags in "-O2" "-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"; do
-            for t in pitch multisample project effects macros usb_perf record usb_host sample_edit sample_process; do
-              cc -std=c11 $flags -Wall -Wextra -Werror -Icore core/*.c tests/test_$t.c -o /tmp/streamer-$t
+            for t in scene song sequencer pitch multisample project effects macros usb_perf record vban wifi_rec_ap usb_host sample_edit sample_process sample_chop library; do
+              cc -std=c11 $flags -Wall -Wextra -Werror -Icore core/*.c core/wifi/*.c tests/test_$t.c -o /tmp/streamer-$t
               /tmp/streamer-$t
             done
+            # Match the target feature guards, not the host-only crypto helpers.
+            cc -std=c11 $flags -D__PI32V2__ -DFM1B_WIFI_AP=1 -Wall -Wextra -Werror -Icore core/*.c core/wifi/*.c tests/test_wifi_rec_ap.c -o /tmp/streamer-wifi-target-mode
+            /tmp/streamer-wifi-target-mode
             cc -std=c11 $flags -Wall -Wextra -Werror -Ifirmware tests/test_encoder.c -o /tmp/streamer-encoder
             /tmp/streamer-encoder
             cc -std=c11 $flags -Wall -Wextra -Werror -Ifirmware -Icore tests/test_display.c core/sample_edit.c -o /tmp/streamer-display
             /tmp/streamer-display
-            cc -std=c11 $flags -Wall -Wextra -Werror -Ifirmware tests/test_panel_led.c -o /tmp/streamer-panel-led
+            cc -std=c11 $flags -Wall -Wextra -Werror -Ifirmware -Icore tests/test_panel_led.c -o /tmp/streamer-panel-led
             /tmp/streamer-panel-led
           done

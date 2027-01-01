@@ -1,7 +1,7 @@
 name: STREAMER FM1 target and FWSC audit
 on:
   push:
-    branches: [main]
+    branches: [main, v018-development]
     paths: ['firmware/**', 'core/**', 'tools/**', 'Makefile', 'tests/package_chip_gate.c', 'docs/**', 'LICENSES/**', '.github/workflows/target.yml']
   workflow_dispatch:
 permissions:
@@ -14,6 +14,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify firmware-matched user manual
+        run: python3 tools/check_manual.py
       - name: Set up pinned pi32v2 LLVM compiler
         id: toolchain
         uses: jvitkauskas/pi32v2-isa/.github/actions/setup-pi32v2@66ac37bb2ae40e5dbbd5588a6a7c2d7baf829d7f
@@ -51,7 +53,7 @@ jobs:
       - name: Upload gated hardware-test candidate
         uses: actions/upload-artifact@v4
         with:
-          name: MASHINA-STREAMER-v0.9.0
+          name: MASHINA-STREAMER-v0.18.0
           path: build/stream-fwsc/
           if-no-files-found: error
           retention-days: 14
@@ -63,4 +65,5 @@ jobs:
             build/stream.map
             build/stream.symbols.txt
             build/stream-layout.txt
+            build/stream-rf-burst.txt
           if-no-files-found: warn
