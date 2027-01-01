@@ -88,8 +88,8 @@ int lt_resolve(mf_volume *v,uint32_t root,const lt_cmd *c,sg_ref *r,mf_entry *e)
     if((c->op&~LT_ONCE)!=PR_PLAY||mp_name(c->name,name)||mf_find_dir(v,root,c->bank,&dir)!=1||mf_find_file(v,dir.cluster,name,e)!=1||e->size<16||e->size>MP_WIRE_MAX)return -1;
     *r=(sg_ref){dir.cluster,e->cluster,e->size};return 0;
 }
-void lt_filename(char f[13],const char *name,unsigned wav){
-    unsigned n=(unsigned)strlen(name);memcpy(f,name,n);memcpy(f+n,wav?".WAV":".MPR",5);
+void lt_filename(char f[13],const char *name){
+    unsigned n=(unsigned)strlen(name);memcpy(f,name,n);memcpy(f+n,".MPR",5);
 }
 static unsigned upper(unsigned c){return c>='a'&&c<='z'?c-32u:c;}
 int lt_next_name(mf_volume *v,uint32_t dir,char name[9]){
@@ -126,14 +126,8 @@ int lt_edit_copy(mf_volume *v,uint32_t parent,const char *name,mf_file *f,const 
     if(change==LT_EDIT_END)c.new.end=end;
     c.new.legacy=0;c.new.refs=0;
     if(!settings(&c.new))return -1;
-    char file[13];if(mp_name(name,file))return -1;lt_filename(file,name,0);
+    char file[13];if(mp_name(name,file))return -1;lt_filename(file,name);
     return mf_put(v,parent,file,LT_HEADER+c.new.count*LT_ROW,copy_source,&c,replace,out);
-}
-int lt_pcm_push(lt_capture *c,const int32_t *pcm,unsigned frames){
-    uint32_t wr=c->pcm_wr;unsigned bytes=frames*4u;
-    if(frames>LT_AUDIO_BYTES/4u||wr-c->pcm_rd>LT_AUDIO_BYTES-bytes)return -1;
-    for(unsigned i=0;i<frames*2u;i++){uint16_t x=(uint16_t)(pcm[i]>>8);unsigned at=(wr+2u*i)&(LT_AUDIO_BYTES-1u);c->pcm[at]=(uint8_t)x;c->pcm[at+1]=(uint8_t)(x>>8);}
-    __asm__ volatile("" ::: "memory");c->pcm_wr=wr+bytes;return 0;
 }
 int lt_event_push(lt_capture *c,const lt_row *r){
     uint32_t wr=c->event_wr;if(wr-c->event_rd>=LT_EVENT_RING)return -1;

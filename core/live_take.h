@@ -7,21 +7,16 @@
 #define LT_MAX_ROWS ((UINT32_MAX-LT_HEADER)/LT_ROW)
 #define LT_MAX_TIME (INT32_MAX-1024u) /* signed modular deadlines */
 #define LT_ONCE 0x80u
-#define LT_AUDIO_BYTES 16384u
-#define LT_EVENT_RING 16u
-#define LT_ARR 0u
-#define LT_AUDIO 1u
-#define LT_BOTH 2u
+#define LT_EVENT_RING 64u
 typedef struct {uint8_t op,lane;char bank[9],name[9];} lt_cmd;
 typedef struct {uint32_t at;lt_cmd cmd[6];} lt_row;
 typedef struct {uint32_t count,end;uint8_t mode,beats,unit,bpm,legacy;uint16_t refs;} lt_info;
 typedef struct {
-    mf_record wav,mpr;
+    mf_record mpr;
     mf_record_run runs[MF_RECORD_RUN_CAP];
-    uint8_t pcm[LT_AUDIO_BYTES];
     lt_row event[LT_EVENT_RING],pending,held;
-    volatile uint32_t pcm_wr,pcm_rd,event_wr,event_rd;
-    uint32_t rows,last_at,pcm_bytes,underruns,late,misses;
+    volatile uint32_t event_wr,event_rd;
+    uint32_t rows,last_at;
     unsigned held_valid;
     uint32_t folder;
     lt_info info;
@@ -56,8 +51,7 @@ int lt_read_row(mf_file *,const lt_info *,uint32_t,lt_row *);
 int lt_resolve(mf_volume *,uint32_t,const lt_cmd *,sg_ref *,mf_entry *);
 int lt_cmd_equal(const lt_cmd *,const lt_cmd *);
 int lt_next_name(mf_volume *,uint32_t,char [9]);
-void lt_filename(char [13],const char *,unsigned wav);
+void lt_filename(char [13],const char *);
 int lt_edit_copy(mf_volume *,uint32_t,const char *,mf_file *,const lt_info *,uint32_t,unsigned,const lt_row *,uint32_t,int,mf_entry *);
-int lt_pcm_push(lt_capture *,const int32_t *,unsigned frames);
 int lt_event_push(lt_capture *,const lt_row *);
 #endif

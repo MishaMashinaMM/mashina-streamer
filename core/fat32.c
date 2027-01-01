@@ -907,7 +907,4 @@ int mf_record_finish_header(mf_record *r,mf_entry *out,uint32_t keep_pcm,const u
 int mf_record_finish_length(mf_record *r,mf_entry *out,uint32_t keep_pcm){
     uint8_t h[44];if(!r||keep_pcm>UINT32_MAX-44u)return -1;recording_header(h,keep_pcm+44u,r->rate,1);return mf_record_finish_header(r,out,keep_pcm,h);
 }
-int mf_record_finish_stereo(mf_record *r,mf_entry *out){
-    uint8_t h[44];if(!r||r->size<=44u||(r->size-44u)%4u)return -1;recording_header(h,r->size,r->rate,2);return mf_record_finish_header(r,out,r->size-44u,h);
-}
 int mf_record_finish(mf_record *r,mf_entry *out){return r&&r->size>=44u?mf_record_finish_length(r,out,r->size-44u):-1;}

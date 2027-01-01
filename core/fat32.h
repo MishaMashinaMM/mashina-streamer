@@ -110,7 +110,6 @@ int mf_record_append(mf_record *r,const uint8_t *pcm,uint32_t n);
 int mf_record_finish(mf_record *r,mf_entry *out);
 /* Same verified append-only stream, with a caller-defined 44-byte header. */
 int mf_record_finish_header(mf_record *,mf_entry *,uint32_t,const uint8_t [44]);
-int mf_record_finish_stereo(mf_record *,mf_entry *);
 /* Verify the full accepted stream before publishing a shorter PCM prefix. */
 int mf_record_finish_length(mf_record *r,mf_entry *out,uint32_t keep_pcm);
 int mf_record_abort(mf_record *r);

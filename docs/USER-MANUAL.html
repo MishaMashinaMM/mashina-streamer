@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="firmware-version" content="0.21.0">
-<title>MASHINA STREAMER v0.21.0 — User Manual</title>
+<meta name="firmware-version" content="0.21.1">
+<title>MASHINA STREAMER v0.21.1 — User Manual</title>
 <style>
 :root{color-scheme:light;--ink:#18252a;--muted:#52646b;--accent:#096750;--blue:#285c82;--paper:#fff;--line:#d7e1e3;--wash:#f2f7f6}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:1rem}body{margin:0;background:#eaf0ef;color:var(--ink);font:16px/1.63 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}a{color:var(--accent);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}a:focus-visible{outline:3px solid #2a9074;outline-offset:3px}.layout{max-width:1340px;margin:auto;display:grid;grid-template-columns:245px minmax(0,1fr);gap:30px;padding:25px}.toc{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto;padding:15px 17px 20px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}.toc strong{display:block;font-size:13px;letter-spacing:.08em;margin:4px 0 12px}.toc a{display:block;padding:5px 0;text-decoration:none;color:var(--ink);font-size:14px}.toc a:hover{color:var(--accent);text-decoration:underline}.toc .sub{padding-left:17px;color:var(--muted)}main{min-width:0;background:var(--paper);padding:clamp(20px,4vw,55px);border:1px solid var(--line);border-radius:12px}.hero{border-bottom:4px solid var(--accent);padding:0 0 25px;margin-bottom:28px}.eyebrow{font:700 12px/1.5 system-ui;letter-spacing:.13em;color:var(--accent);text-transform:uppercase}h1{font-size:clamp(30px,5vw,50px);letter-spacing:-.045em;line-height:1.05;margin:10px 0 8px}h2{font-size:28px;line-height:1.2;letter-spacing:-.025em;margin:43px 0 12px;border-bottom:1px solid var(--line);padding-bottom:10px}h3{font-size:20px;line-height:1.3;margin:26px 0 8px}h4{margin:17px 0 4px;font-size:16px}p{margin:8px 0 14px}.lead{font-size:19px;color:var(--muted);max-width:760px}.version{font-weight:750;color:var(--accent);font-size:16px}ul,ol{padding-left:24px}li{margin:5px 0}kbd,code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.91em;overflow-wrap:anywhere}kbd{background:#e8f2ef;color:#154b3c;padding:1px 5px;border:1px solid #c4d9d2;border-radius:4px;font-weight:700;white-space:nowrap}code{background:#f1f5f5;padding:1px 4px;border-radius:3px}pre{font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;background:#f2f6f6;padding:16px;border-radius:7px;border:1px solid var(--line);overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;margin:14px 0 20px;font-size:.94em}caption{text-align:left;font-weight:700;margin-bottom:5px}th,td{text-align:left;vertical-align:top;padding:9px 11px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{background:#e9f2ef;color:#184639}tbody tr:nth-child(even){background:#f7f9f9}.scroll{overflow-x:auto}.note,.warning{padding:13px 16px;margin:17px 0;border-left:4px solid var(--accent);background:var(--wash);border-radius:0 6px 6px 0}.warning{background:#fff6e7;border-color:#ae6413}.small{font-size:14px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:15px 0}.card{border:1px solid var(--line);border-radius:8px;padding:14px}.card strong{color:var(--accent)}.card p{margin:5px 0 0}.matrix{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:12px 0}.key{background:#203239;color:white;border-radius:5px;text-align:center;padding:8px 4px;font-size:13px;line-height:1.4}.key b{display:block;color:#b8e8d4;font-size:16px}.key.white{background:#eaf3ef;border:1px solid #c8d9d1;color:#172d27}.key.white b{color:var(--accent)}footer{margin-top:45px;border-top:1px solid var(--line);padding-top:16px;color:var(--muted);font-size:14px}
@@ -44,7 +44,7 @@
 <header class="hero" id="top">
 <div class="eyebrow">FM1 performance sampler · User manual</div>
 <h1>MASHINA<br>STREAMER</h1>
-<p class="version">Firmware v0.21.0</p>
+<p class="version">Firmware v0.21.1</p>
 <p class="lead">Six-track USB-streaming sampler, recorder and live MIDI sequencer. A complete guide to the controls, sounds, USB library, recordings, patterns, songs and scenes.</p>
 <p class="small">Standalone manual · Works offline · Use the contents links or your browser's Find command. The browser's Print option can create a PDF.</p>
 </header>
@@ -56,7 +56,7 @@
 <li>Format a spare compatible USB stick as FAT32 and create the <code>STREAMER</code> folder structure described below. Copy at least one supported WAV into a sample subfolder.</li>
 <li>Connect the stick using a powered USB OTG adapter or suitable hub. Connect your TRS MIDI controller if desired. The splash lasts three seconds; press <kbd>SEL</kbd> (panel label SCL), <kbd>ENV</kbd>, <kbd>GLO</kbd> or <kbd>SAVE</kbd> to mount the stick.</li>
 <li>Open <kbd>GLO</kbd> 1/5. Select T1 with PRESETS, set K2 to MIDI channel 1 and K3 to ON.</li>
-<li>Open <kbd>ENV</kbd>, select MAP with PRESETS, select MIDI note 36 with K1, SAMPLES with K2, a child folder with K3 and a WAV with K4. Hold <kbd>OCT+</kbd> to apply the highlighted WAV if needed.</li>
+<li>Open <kbd>ENV</kbd>, select MAP with PRESETS, select MIDI note 36 with K1, SAMPLES with K2, a child folder with K3 and a WAV with K4. Short-press <kbd>ENV</kbd> to apply the highlighted WAV if needed.</li>
 <li>Play note 36 on the external controller, or transpose the FM1 keyboard with OCT−/OCT+ to reach that note. Adjust the physical MASTER knob for listening level. No PLAY or MIDI arm command is needed.</li>
 <li>Use <kbd>SAVE</kbd> → SAVE AS to create a project before making named patterns, songs or scenes.</li>
 </ol>
@@ -76,7 +76,7 @@
 <tr><td>K1–K4</td><td>Change the displayed parameters or execute the named contextual action by turning the knob.</td></tr>
 <tr><td>ALGORITHM (ALGO)</td><td>Contextual actions, such as new folders, renumbering, EDIT cursor, marker operations, piano-roll track selection and live ONCE/LOOP.</td></tr>
 <tr><td><kbd>PLAY</kbd></td><td>Audition, run/stop the transport, or PANIC depending on page. On SAVE, select and confirm.</td></tr>
-<tr><td><kbd>OCT−</kbd> / <kbd>OCT+</kbd></td><td>Normally shift keyboard octaves. On SEL, LFO, SEQ, SONG and SCENE pages they perform contextual actions. Hold OCT+ in ENV to assign; in EDIT TRIM/LOOP to audition a held note.</td></tr>
+<tr><td><kbd>OCT−</kbd> / <kbd>OCT+</kbd></td><td>Normally shift keyboard octaves. On SEL, LFO, SEQ, SONG and SCENE pages they perform contextual actions. On ENV, OCT−/+ always shift the keyboard octave; in EDIT TRIM/LOOP to audition a held note.</td></tr>
 <tr><td>27 note keys</td><td>Play the selected track, mark LAZY chops, or trigger SONG/SCENE on their LIVE pages.</td></tr>
 <tr><td>MASTER</td><td>Hardware output volume, including previews. Not stored in projects.</td></tr>
 </tbody></table></div>
@@ -197,10 +197,10 @@
 <tr><td>K3</td><td>Child folder</td><td>Child folder</td><td>Assign entire instrument bank</td></tr>
 <tr><td>K4</td><td>WAV to assign</td><td>WAV to assign</td><td>Browse WAVs in bank</td></tr>
 </tbody></table>
-<p><strong>MAP:</strong> changing K1 changes the note being viewed without changing its WAV assignment or the browser selection. K2/K3/K4 changes assign the highlighted source to that note. Hold OCT+ to assign the existing highlighted WAV (or OFF), without changing the browser. MAP status shows SELECTED WAV, OTHER WAV or UNASSIGNED. Press ENV again to recall the current note's actual assignment. K2 OFF clears the selected note. Each note plays at source rate unless transposed or loop-synchronized.</p>
-<p><strong>CLASSIC:</strong> assign one WAV, set the root with K1 (untransposed playback), and play adjacent notes at changed speeds/pitches, up to ±24 semitones relative to the root. Track transpose also affects pitch. K2 OFF clears the source. Hold OCT+ to apply the highlighted source.</p>
+<p><strong>MAP:</strong> select a MIDI note with K1. The MAP line shows its actual assigned WAV filename or UNASSIGNED, independently of the highlighted browser candidate. K2/K3/K4 browse without changing the assignment. Short-press ENV to apply the highlighted WAV (or select OFF and press ENV to clear the note). The confirmation remains visible until you change the selection or page. Entering ENV from another screen recalls the current assignment. Each note plays at source rate unless transposed or loop-synchronized.</p>
+<p><strong>CLASSIC:</strong> assign one WAV, set the root with K1 (untransposed playback), and play adjacent notes at changed speeds/pitches, up to ±24 semitones relative to the root. Track transpose also affects pitch. K2 OFF clears the source. Short-press ENV to apply the highlighted source.</p>
 <p><strong>MULTI:</strong> assign a bank with K3. Each incoming note plays its exact numbered WAV; no fallback pitching for missing notes. K4 only browses individual samples for audition. Project instrument banks may be selected with K2.</p>
-<p>On the assignment page, PLAY previews the highlighted WAV at its original speed and stops on EOF or another PLAY. Short OCT+ transposes up; hold OCT+ in MAP/CLASSIC to assign. OCT− shifts down. Press ENV to recall the assignment.</p>
+<p>On the assignment page, PLAY previews the highlighted WAV at its original speed and stops on EOF or another PLAY. OCT+/− shift the keyboard octave. Short-press ENV on the assignment page to apply the highlighted source in MAP/CLASSIC.</p>
 <h3>ENV 2/3 — MAP note mixer</h3>
 <p>K1 NOTE selects the same note across the MAP pages. K2 VOLUME (0–100%), K3 PAN (L100–R100), K4 TRANSPOSE (±12 semitones). Volume and pan combine with track mixer settings live; pitch adds to track transpose on later triggers.</p>
 <h3>ENV 3/3 — MAP triggers</h3>
@@ -291,7 +291,7 @@
 </ol>
 <p>There is no automatic pitch detection or connected-synth note triggering; play each intended note yourself.</p>
 <h3>Last take, recording length and errors</h3>
-<p>After a successful save (including a verified interrupted prefix), PLAY auditions the last take, EDIT opens it, and ENV selects it for MAP/CLASSIC. Hold OCT+ to explicitly apply that source. MULTI requires an instrument folder instead. Last-take shortcuts are session-local and check the current stick.</p>
+<p>After a successful save (including a verified interrupted prefix), PLAY auditions the last take, EDIT opens it, and ENV selects it for MAP/CLASSIC. Short-press ENV to explicitly apply that source. MULTI requires an instrument folder instead. Last-take shortcuts are session-local and check the current stick.</p>
 <p>Recording duration is limited by usable FAT32 space and WAV file size, not a fixed time setting. Short takes can be buffered first; longer takes stream automatically. Final verification takes time. If packets are lost but recovery is safe, INTERRUPTED – WAV SAVED publishes only the contiguous verified prefix; no fabricated gap audio. If storage is exhausted, writes or verification fail, or shutdown is unsafe, the unpublished take is discarded. On USB DIRTY / CHECK STICK, back up and repair the volume before further writes. BULK MAX or WRITE MAX shows the longest observed storage packet/write latency; STALL and CSR are useful fault details to report.</p>
 </section>
 <section id="edit">
@@ -498,21 +498,17 @@
 <section id="takes">
 <h2>Live performance recording — TAKE (SEQ pages 11–12)</h2>
 <p>Use the TAKE pages to record a live performance to the saved project's USB folder. This is separate from REC, which records external microphones or Wi-Fi VBAN sources. Save the project and its named patterns before recording.</p>
-<table><thead><tr><th>ALGORITHM mode</th><th>What it records</th></tr></thead><tbody>
-<tr><td>ARR (ARRANGEMENT)</td><td>Editable MPR arrangement: actual SONG LIVE or SCENE clip launches, track stops, combinations and ONCE/LOOP behavior, with 96 ticks per quarter note. It references saved patterns; it does not record live notes, tempo or parameter automation.</td></tr>
-<tr><td>AUDIO</td><td>44.1 kHz, 16-bit stereo WAV of the actual final output, including manually played notes, songs, scenes, FX, mixer, metronome, output settings and physical MASTER level. No external mic required.</td></tr>
-<tr><td>BOTH</td><td>Records the editable arrangement and stereo WAV together with the same numbered base name. The WAV includes all sounds; the MPR contains the launch commands only.</td></tr>
-</tbody></table>
-<ol><li>Stop the transport and wait for quiet. In SEQ use SELECT to reach TAKE ARR. Turn ALGORITHM to choose ARR, AUDIO or BOTH. K1 selects SONG or SCENE, or MANUAL in AUDIO mode. K3 selects ARM. Press OCT+; the USB writer prepares space before recording begins.</li>
-<li>SONG/SCENE opens the corresponding LIVE page; MANUAL opens HOME for ordinary playing. Trigger your assigned white keys and black bank/track keys or external MIDI. Scene black keys 7/8 stop the selected track/all tracks, and 9–11 select combination banks. AUDIO can also navigate to the ordinary SEQ transport pages and use PLAY to start/stop a pattern or linear song. For AUDIO/BOTH, use FX, GLO mixer/EQ, HOME or LFO while recording; normal source/file editing is disabled. The WAV starts when armed, including initial silence; MPR timing begins at the containing sixteenth boundary.</li>
-<li>Press <strong>REC</strong> to finish from any available screen. PLAY also finishes ARR/BOTH, or AUDIO on TAKE ARR or non-SEQ screens. Wait for the USB verification to finish; do not remove the stick. Files are automatically saved as TAK00001.MPR / TAK00001.WAV, TAK00002, etc. BOTH normally creates two matching files.</li>
-<li>On TAKE FILE, turn ALGORITHM to browse MPR or WAV. K1 selects a file, K2 selects LOAD, SAVE, SAVE AS, DELETE or REFRESH (WAV supports browse/delete/refresh). OCT+ applies and confirms operations. For SAVE AS, K3 chooses a character and K4 edits the name. OCT− cancels. Load MPR to replay on FM1 using PLAY in TAKE ARR. Stereo WAVs play on a computer or other stereo-capable device; STREAMER's sample playback engine expects mono WAVs.</li></ol>
+<p>TAKE records editable MPR launch arrangements only: SONG LIVE or SCENE clip launches, track stops, combinations and ONCE/LOOP behavior, with 96 ticks per quarter note. It references saved patterns; it does not capture the audio output, manually played notes, tempo or parameter automation.</p>
+<ol><li>Stop the transport and wait for quiet. In SEQ use SELECT to reach TAKE ARR. K1 selects SONG or SCENE. K3 selects ARM. Press OCT+; the USB writer prepares space before recording begins.</li>
+<li>The corresponding LIVE page opens. Trigger your assigned white keys and black bank/track keys or external MIDI. Scene black keys 7/8 stop the selected track/all tracks, and 9–11 select combination banks.</li>
+<li>Press <strong>REC</strong> or PLAY to finish. Wait for USB verification to finish; do not remove the stick. Files are automatically saved as TAK00001.MPR, TAK00002.MPR, etc.</li>
+<li>On TAKE FILE, K1 selects an MPR file, K2 selects LOAD, SAVE, SAVE AS, DELETE or REFRESH. OCT+ applies and confirms operations. For SAVE AS, K3 chooses a character and K4 edits the name. OCT− cancels. Load MPR to replay on FM1 using PLAY in TAKE ARR.</li></ol>
 <h3>Editing a saved arrangement</h3>
 <p>TAKE ARR: K2 selects an event row, PRESETS selects a scene track, K4 shifts the row time in 1/24 of a sixteenth step (96 ticks per quarter note). K3 chooses DELETE, END (K4 adjusts ending), STOP, KEEP or REPLACE (uses selected saved pattern in PATTERN BANKS, with scene source lane chosen on SCENE LIVE). OCT+ stages the selected action; K4 stages time changes. SAVE in TAKE FILE commits the staged edit; SAVE AS writes a new named copy. OCT− on TAKE ARR cancels the staged edit. Save or cancel before selecting another row. Rows stay in chronological order. To remove the last row, delete the entire file from TAKE FILE.</p>
 <p>The new MPR2 format stores actual pattern names on disk in each row, without an in-memory launch-event or unique-reference ceiling. A bounded RAM window is used for capture, editing and staging; storage and FAT32 file size (just under 4 GiB) are the practical limits. Older MPR1 arrangements can be loaded and saved as MPR2. Meter must match HOME for replay; current BPM controls replay. Missing references or a clip that cannot be staged by its recorded deadline stop replay rather than silently launch late.</p>
 <h3>USB performance and file safety</h3>
-<p>Recording and sample streaming share the USB stick's read/write bandwidth. WAV needs 176.4 kB/s in addition to playback reads. Fast sticks, adequate free contiguous space and lower-rate sources improve headroom. If recording falls behind, an audio deadline/underflow occurs, or the stick cannot allocate another safe extent, recording stops and attempts to publish only its verified contiguous prefix. On USB ERROR / CHECK STICK, repair and back up the volume before further writes. Very fragmented or full media may stop sooner than the FAT32 size limit; zero-length arrangements are not published. Neither recording mode inserts invented samples or overwrites existing takes. The stereo file is limited to approximately 6 h 45 min by FAT32 even with sufficient free space.</p>
-<p>Files are under <code>STREAMER/PROJECTS/&lt;PROJECT&gt;/TAKES/</code>. Project SAVE AS copies both saved MPR and WAV files. The active capture workspace shares memory with sample EDIT and pattern undo history; normal sample streaming memory is unchanged. Parameter automation is not yet part of MPR; the WAV captures its audible effects. Test simultaneous reading and writing on your own stick before relying on it for a performance.</p>
+<p>Arrangement capture writes compact launch rows to USB while prioritizing sample refill. If the launch buffer fills or the stick cannot allocate another safe extent, capture stops and attempts to publish only the verified prefix. On USB ERROR / CHECK STICK, repair and back up the volume before further writes. Empty arrangements are not published.</p>
+<p>Files are under <code>STREAMER/PROJECTS/&lt;PROJECT&gt;/TAKES/</code>. Project SAVE AS copies saved MPR files and preserves historical WAV files from older firmware. The capture workspace shares memory with sample EDIT and pattern undo history; normal sample streaming memory is unchanged. Test capture on your own stick before relying on it for a performance. External microphone and Wi-Fi recording in REC remain available.</p>
 </section>
 <section id="midi">
 <h2>16. MIDI, playback and performance</h2>
@@ -555,12 +551,12 @@
 <tr><td>.MSG</td><td>Song arrangement, live key assignments and launch settings. SONGS/.</td></tr>
 <tr><td>.MSC</td><td>Scene clip references, combinations and launch settings. SCENES/.</td></tr>
 <tr><td>.MPR</td><td>Editable timed live song/scene arrangement (MPR2; older MPR1 readable). TAKES/.</td></tr>
-<tr><td>TAKES/*.WAV</td><td>44.1 kHz stereo PCM16 final-mix performance recording, playable on other devices.</td></tr>
+<tr><td>TAKES/*.WAV</td><td>Historical v0.21.0 stereo recording; preserved, not produced by current firmware.</td></tr>
 <tr><td>.MID</td><td>Exported Standard MIDI File for another sequencer/DAW. Project root.</td></tr>
 <tr><td>WIFI.KEY</td><td>USB-specific private hotspot credentials. STREAMER root; not a preset or sample.</td></tr>
 <tr><td>.FWSC</td><td>Audited firmware package for MASHINA LOADER; not a project, song or sample. Keep a recovery package and verified backup.</td></tr>
 </tbody></table>
 </section>
-<footer><strong>MASHINA STREAMER v0.21.0</strong> · FM1 user manual<br>Matches the v0.21.0 firmware controls. Development guide; physical testing of simultaneous USB playback and stereo recording remains necessary. <a href="#top">Back to top</a></footer>
+<footer><strong>MASHINA STREAMER v0.21.1</strong> · FM1 user manual<br>Matches the v0.21.1 firmware controls. Development guide; physical testing of MPR capture and MAP controls remains necessary. <a href="#top">Back to top</a></footer>
 </main></div>
 </body></html>

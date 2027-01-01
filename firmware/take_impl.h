@@ -1,8 +1,7 @@
 /* Live capture/replay borrows CHOP only; USB is exclusively foreground-owned.
- * WAV is a final-mix stereo PCM16 stream, MPR2 is a stream of named commands. */
+ * MPR2 is a stream of named launch commands. */
 static const char *const take_actions[]={"ARM","DELETE","END","STOP","KEEP","REPLACE","CLOSE"};
 static const char *const take_file_actions[]={"LOAD","SAVE","SAVE AS","DELETE","REFRESH"};
-static const char *const take_formats[]={"ARR","AUDIO","BOTH"};
 static unsigned take_files_ready,take_slot;
 static int take_lease(void){
     if(take_work)return 1;
@@ -22,22 +21,14 @@ static void take_cancel(const char *why){
     }else if(!take_playing)return;
     take_playing=0;take_status=why;dirty=1;
 }
-static unsigned take_underruns(void){unsigned n=0;for(unsigned t=0;t<PV_TRACKS;t++)n+=player.track[t].underruns;return n;}
-static void take_capture_irq(uint32_t before,const int32_t *pcm){
-    if(!take_recording||!take_work||take_fault)return;
+static void take_capture_irq(uint32_t before){
+    if(!take_recording||!take_work||take_fault||before==sequence_transport.launch_serial||!take_pending_valid)return;
     lt_capture *c=&take_work->cap;
-    /* Stop at the first detected discontinuity rather than insert silence. */
-    unsigned event=take_format!=LT_AUDIO&&before!=sequence_transport.launch_serial&&take_pending_valid;
-    if(take_format!=LT_ARR){
-        if(audio_late!=c->late||take_underruns()!=c->underruns||player.sequence_misses!=c->misses){take_fault=2;return;}
-        if(c->pcm_wr-c->pcm_rd>LT_AUDIO_BYTES-HALF_FRAMES*4u){take_fault=1;return;}
-    }
-    if(event){
-        c->pending.at=sequence_transport.launch_time-take_origin;
-        if(c->pending.at>=LT_MAX_TIME||c->event_wr-c->event_rd>=LT_EVENT_RING){take_fault=1;return;}
-    }
-    if(take_format!=LT_ARR&&lt_pcm_push(c,pcm,HALF_FRAMES)){take_fault=1;return;}
-    if(event){take_pending_valid=0;if(lt_event_push(c,&c->pending)){take_fault=1;return;}dirty=1;}
+    c->pending.at=sequence_transport.launch_time-take_origin;
+    if(c->pending.at>=LT_MAX_TIME){take_fault=1;return;}
+    take_pending_valid=0;
+    if(lt_event_push(c,&c->pending)){take_fault=1;return;}
+    dirty=1;
 }
 static void take_command(lt_cmd *c,const char *bank,const char *name,unsigned lane,unsigned once){
     *c=(lt_cmd){.op=(uint8_t)(PR_PLAY|(once?LT_ONCE:0)),.lane=(uint8_t)lane};
@@ -71,28 +62,18 @@ static int take_drain_event(lt_capture *c){
     else for(unsigned t=0;t<6;t++)if(r->cmd[t].op)c->held.cmd[t]=r->cmd[t];
     __asm__ volatile("" ::: "memory");c->event_rd=rd+1u;return 0;
 }
-static int take_drain_pcm(lt_capture *c,unsigned final){
-    uint32_t rd=c->pcm_rd,n=c->pcm_wr-rd;
-    if(!n||(!final&&n<MF_RECORD_BATCH_BYTES))return 0;
-    unsigned off=rd&(LT_AUDIO_BYTES-1u);if(n>MF_RECORD_BATCH_BYTES)n=MF_RECORD_BATCH_BYTES;if(n>LT_AUDIO_BYTES-off)n=LT_AUDIO_BYTES-off;
-    if(n>MF_RECORD_MAX_PCM-(c->wav.size-44u))return -2;
-    __asm__ volatile("" ::: "memory");int rc=mf_record_append(&c->wav,c->pcm+off,n);if(rc)return rc;
-    c->pcm_bytes+=n;__asm__ volatile("" ::: "memory");c->pcm_rd=rd+n;return 0;
-}
 static void take_drain_live(void){
     if(!take_recording||take_fault||!take_work||!pv_headroom(&player))return;
-    lt_capture *c=&take_work->cap;int rc=0;
-    /* At most one audio batch plus one arrangement row; refill gets the next
-       foreground opportunity. An append may grow a bounded FAT extent. */
-    if(take_format!=LT_ARR)rc=take_drain_pcm(c,0);
-    if(!rc&&take_format!=LT_AUDIO)rc=take_drain_event(c);
+    lt_capture *c=&take_work->cap;
+    /* One arrangement row at most, then give sample refill priority. */
+    int rc=take_drain_event(c);
     if(rc)take_fault=rc==-2?3u:4u;
 }
 static void take_verify_progress(void *ctx,unsigned pct){
     (void)ctx;char s[40]={0};unsigned n=0;str_add(s,&n,"VERIFYING TAKE ");num_add(s,&n,pct);str_add(s,&n,"%");probe_status(s);fm1_wdt_feed();
 }
-static int take_open_stream(lt_capture *c,mf_record *r,unsigned wav,mf_record_run *runs,unsigned cap){
-    char file[13];lt_filename(file,c->base,wav);
+static int take_open_stream(lt_capture *c,mf_record *r,mf_record_run *runs,unsigned cap){
+    char file[13];lt_filename(file,c->base);
     int rc=mf_record_open_stream(&vol,r,c->folder,file,44100,runs,cap);
     if(!rc)rc=mf_record_set_stream(r,us_record_blocks,us_record_readback,take_verify_progress);
     /* First reservation is large and made while quiet. Live growth is shorter
@@ -103,7 +84,6 @@ static int take_open_stream(lt_capture *c,mf_record *r,unsigned wav,mf_record_ru
 static void take_abort_files(lt_capture *c){
     if(!vol.write_failed&&!sie_fault){
         if(c->mpr.v)mf_record_abort(&c->mpr);
-        if(c->wav.v&&!vol.write_failed)mf_record_abort(&c->wav);
     }
     if(vol.writing){if(sie_fault){vol.write_failed=1;vol.writing=0;}else mf_write_end(&vol);}
 }
@@ -113,26 +93,18 @@ static void take_finalize_files(void){
     if(!take_finalize||!take_work)return;
     lt_capture *c=&take_work->cap;unsigned fault=take_fault,paused=suspend_performance();
     buffering=1;take_status="FINALIZING USB TAKE";probe_status(take_status);
-    int rc=0,arr_saved=0,wav_saved=0;mf_entry mpr={0},wav={0};uint32_t parent=c->folder;
-    char base[9];memcpy(base,c->base,9);
+    int rc=0,arr_saved=0;mf_entry mpr={0};uint32_t parent=c->folder;
     if(!vol.write_failed&&!sie_fault){
         /* Capture is stopped. Drain only contiguous accepted data; clean
            no-space leaves the persisted prefix eligible for verification. */
-        if(take_format!=LT_ARR)while(c->pcm_rd!=c->pcm_wr){rc=take_drain_pcm(c,1);if(rc)break;fm1_wdt_feed();}
+        rc=0;while(c->event_rd!=c->event_wr){rc=take_drain_event(c);if(rc)break;fm1_wdt_feed();}
+        if(!rc)rc=take_write_event(c);
         if(rc)fault=rc==-2?3u:4u;
-        if(take_format!=LT_AUDIO&&!vol.write_failed&&!sie_fault){
-            rc=0;while(c->event_rd!=c->event_wr){rc=take_drain_event(c);if(rc)break;fm1_wdt_feed();}
-            if(!rc)rc=take_write_event(c);
-            if(rc)fault=rc==-2?3u:4u;
-            if(c->rows&&!vol.write_failed&&!sie_fault){
-                c->info.count=c->rows;c->info.end=take_end;
-                if(c->info.end<=c->last_at)c->info.end=c->last_at+1u;
-                if(c->info.end>LT_MAX_TIME)c->info.end=LT_MAX_TIME;
-                uint8_t h[LT_HEADER];if(!lt_header_encode(&c->info,h)&&!mf_record_finish_header(&c->mpr,&mpr,c->rows*LT_ROW,h))arr_saved=1;else fault=4;
-            }
-        }
-        if(take_format!=LT_ARR&&c->pcm_bytes&&!sie_fault&&!vol.write_failed){
-            if(!mf_record_finish_stereo(&c->wav,&wav))wav_saved=1;else fault=4;
+        if(c->rows&&!vol.write_failed&&!sie_fault){
+            c->info.count=c->rows;c->info.end=take_end;
+            if(c->info.end<=c->last_at)c->info.end=c->last_at+1u;
+            if(c->info.end>LT_MAX_TIME)c->info.end=LT_MAX_TIME;
+            uint8_t h[LT_HEADER];if(!lt_header_encode(&c->info,h)&&!mf_record_finish_header(&c->mpr,&mpr,c->rows*LT_ROW,h))arr_saved=1;else fault=4;
         }
     }
     take_abort_files(c);if(vol.write_failed||sie_fault)fault=4;
@@ -141,9 +113,8 @@ static void take_finalize_files(void){
     take_active_name[0]=0;
     if(arr_saved&&!fault){(void)take_select_file(&mpr,parent);}
     else if(arr_saved&&!vol.write_failed&&!sie_fault){(void)take_select_file(&mpr,parent);}
-    if(wav_saved&&!arr_saved)memcpy(take_active_name,base,9);
-    take_status=fault==4?"USB ERROR / CHECK STICK":fault?(arr_saved||wav_saved?"INTERRUPTED | PREFIX SAVED":"INTERRUPTED | NO TAKE"):
-        arr_saved&&wav_saved?"WAV + MPR SAVED":wav_saved?"STEREO WAV SAVED":arr_saved?"ARRANGEMENT SAVED":"NO LAUNCHES / EMPTY TAKE";
+    take_status=fault==4?"USB ERROR / CHECK STICK":fault?(arr_saved?"INTERRUPTED | PREFIX SAVED":"INTERRUPTED | NO TAKE"):
+        arr_saved?"ARRANGEMENT SAVED":"NO LAUNCHES / EMPTY TAKE";
     buffering=0;
     if(vol.write_failed||sie_fault){disconnect("USB ERROR - CHECK STICK");return;}
     if(auto_pending)request_prepare();else resume_performance(paused);
@@ -158,10 +129,8 @@ static void take_finish(const char *why){
 static void take_arm(void){
     if(take_dirty&&take_confirm!=1){take_confirm=1;take_status="DISCARD EDIT? OCT+ AGAIN";return;}
     if(!project_name[0]||!mounted||!sel_quiet()||sequence_record||song_run||scene_mode||pattern_loading){take_status="SAVE PROJECT / STOP SOUND FIRST";return;}
-    if(take_source==PR_SONG){song_prepare();if(take_format!=LT_AUDIO&&(!song_indexed||!song.count)){take_status="PREPARE SONG FIRST";return;}}
-    else if(take_source==PR_SCENE){scene_prepare();if(take_format!=LT_AUDIO&&!scene_indexed){take_status="PREPARE SCENE FIRST";return;}}
-    if(take_format==LT_AUDIO){if(!song_indexed&&song.count)song_prepare();if(!scene_indexed)scene_prepare();}
-    if(take_format!=LT_AUDIO&&take_source>PR_SCENE){take_status="CHOOSE SONG OR SCENE";return;}
+    if(take_source==PR_SONG){song_prepare();if((!song_indexed||!song.count)){take_status="PREPARE SONG FIRST";return;}}
+    else if(take_source==PR_SCENE){scene_prepare();if(!scene_indexed){take_status="PREPARE SCENE FIRST";return;}}
     if(render_gate!=1u||!player.sequence||!take_lease()){take_status="WAIT MIDI / WORKSPACE";return;}
     unsigned paused;if(!sel_lock(&paused)){take_status="STOP SOUND FIRST";return;}
     lt_capture *c=&take_work->cap;memset(c,0,sizeof *c);
@@ -170,9 +139,7 @@ static void take_arm(void){
     if(!rc)rc=mf_write_begin(&vol,write_sector,sync_usb);
     if(!rc)rc=mf_mkdir(&vol,project.cluster,"TAKES",&root);
     if(!rc){c->folder=root.cluster;rc=lt_next_name(&vol,c->folder,c->base);}
-    unsigned arr_cap=take_format==LT_BOTH?256u:MF_RECORD_RUN_CAP;
-    if(!rc&&take_format!=LT_AUDIO)rc=take_open_stream(c,&c->mpr,0,c->runs,arr_cap);
-    if(!rc&&take_format!=LT_ARR)rc=take_open_stream(c,&c->wav,1,c->runs+(take_format==LT_BOTH?arr_cap:0),take_format==LT_BOTH?MF_RECORD_RUN_CAP-arr_cap:MF_RECORD_RUN_CAP);
+    if(!rc)rc=take_open_stream(c,&c->mpr,c->runs,MF_RECORD_RUN_CAP);
     if(rc){
         take_abort_files(c);memset(&take_work->edit,0,sizeof take_work->edit);take_files_ready=0;take_dirty=0;take_active_name[0]=0;buffering=0;
         if(vol.write_failed||sie_fault){disconnect("USB ERROR - CHECK STICK");return;}
@@ -181,14 +148,12 @@ static void take_arm(void){
     take_active_name[0]=0;take_confirm=take_fault=take_dirty=take_pending_valid=take_finalize=take_files_ready=0;
     buffering=0;resume_performance(paused);
     uint32_t ie=fm1_icfg();fm1_irq_off();
-    /* Snapshot the actual clock and error counters after the idle reservation. */
+    /* Snapshot the actual clock after the idle reservation. */
     uint32_t now=pv_clock_time(&player);take_origin=now-now%SQ_PHASES;
-    c->late=audio_late;c->underruns=take_underruns();c->misses=player.sequence_misses;
     take_recording=1;fm1_icfg_set(ie);fm1_irq_on();
     take_row=0;scene_bank_mode=0;
-    if(take_source<=PR_SCENE){seq_page=take_source==PR_SONG?6u:8u;song_routes();}
-    else {seq_page=TAKE_ARR_PAGE;(void)enter_screen(HOME);}
-    take_status=take_format==LT_ARR?"ARMED | LAUNCH A CLIP":"RECORDING | REC: FINISH";dirty=1;
+    seq_page=take_source==PR_SONG?6u:8u;song_routes();
+    take_status="ARMED | LAUNCH A CLIP";dirty=1;
 }
 static void take_load_failed(void){take_finish("TAKE STOPPED: CLIP NOT READY");}
 static void take_loaded(unsigned slot,unsigned kind){
@@ -331,7 +296,7 @@ static void take_play_action(void){
 static int take_files_locked(void){
     mf_entry p,e;if(song_project(&p))return -1;
     int rc=mf_find_dir(&vol,p.cluster,"TAKES",&e);if(rc<0)return -1;
-    if(mp_list_scan(&vol,&take_work->edit.files,rc?e.cluster:0,take_file_wav?5u:4u,0))return -1;
+    if(mp_list_scan(&vol,&take_work->edit.files,rc?e.cluster:0,4u,0))return -1;
     take_files_ready=1;return 0;
 }
 static void take_file_refresh(void){
@@ -345,7 +310,6 @@ static void take_file_action(unsigned b){
     if(!take_work||!take_files_ready||take_file_op==4){take_file_refresh();return;}
     if(!sel_quiet()){take_status="STOP SOUND FIRST";return;}
     lt_edit *w=&take_work->edit;unsigned op=take_file_op;const mf_entry *sel=pattern_selected(&w->files);
-    if(take_file_wav&&op!=3){take_status="WAV: PLAY ON COMPUTER / DELETE";return;}
     if((op==0||op==3)&&!sel){take_status="SELECT TAKE FILE";return;}
     if((op==1||op==2)&&!w->info.count){take_status="NO ARRANGEMENT";return;}
     if(!take_confirm){
@@ -363,7 +327,7 @@ static void take_file_action(unsigned b){
         }
         if(mf_write_end(&vol))rc=-1;
         if(!rc){
-            if(op==3){if(!take_file_wav&&e.cluster==w->entry.cluster){w->info.count=0;take_dirty=0;take_active_name[0]=0;}}
+            if(op==3){if(e.cluster==w->entry.cluster){w->info.count=0;take_dirty=0;take_active_name[0]=0;}}
             else rc=take_select_file(&saved,w->parent);
             if(!rc)rc=take_files_locked();
             if(!rc&&op!=3)rc=mp_list_focus(&vol,&w->files,saved.cluster);
@@ -375,14 +339,12 @@ static void take_knobs(const int32_t *k){
     if(take_active())return;
     dirty=1;
     if(seq_page==TAKE_FILE_PAGE){
-        if(k[6]&&!take_confirm){take_file_wav=k[6]>0;take_files_ready=0;take_file_refresh();}
         if(k[1]){take_file_op=clamped(take_file_op,k[1],4);take_confirm=0;}
         if(take_confirm==1){if(k[2])take_char=clamped(take_char,k[2],7);if(k[3]){memcpy(pattern_name,take_name,9);pattern_char=take_char;pattern_name_edit(k[3]);memcpy(take_name,pattern_name,9);}}
         else if(k[0]&&take_work){unsigned paused;if(sel_lock(&paused)){if(!take_files_ready)take_files_locked();if(pattern_move_locked(&take_work->edit.files,k[0]))take_status="TAKE LIST FAILED";buffering=0;resume_performance(paused);}else take_status="STOP SOUND FIRST";take_confirm=0;}
         return;
     }
-    if(k[6]){take_format=clamped(take_format,k[6],2);if(take_format!=LT_AUDIO&&take_source>PR_SCENE){take_source=PR_SONG;}take_confirm=0;}
-    if(k[0]){take_source=clamped(take_source,k[0],take_format==LT_AUDIO?2:1);take_confirm=0;}
+    if(k[0]){take_source=clamped(take_source,k[0],1);take_confirm=0;}
     if(k[2]){take_action=clamped(take_action,k[2],6);take_confirm=0;}
     if(!take_work||!take_work->edit.info.count)return;
     lt_edit *w=&take_work->edit;
@@ -429,8 +391,7 @@ static void ui_take(void){
     text_region(0,25,240,seq_page==TAKE_ARR_PAGE?"TAKE ARR 11/12":"TAKE FILE 12/12",BLUE,0,2,1);
     if(take_recording||take_finalize){
         lt_capture *c=&take_work->cap;n=0;s[0]=0;
-        if(take_format!=LT_AUDIO){str_add(s,&n,"ROWS ");num_add(s,&n,c->rows+c->event_wr-c->event_rd+c->held_valid);}
-        if(take_format!=LT_ARR){str_add(s,&n," S ");num_add(s,&n,c->pcm_wr/(44100u*4u));}
+        str_add(s,&n,"ROWS ");num_add(s,&n,c->rows+c->event_wr-c->event_rd+c->held_valid);
         text_region(0,70,240,s,GREEN,0,2,1);textline(130,"REC: FINISH",WHITE,2);return;
     }
     lt_edit *w=take_work?&take_work->edit:0;
@@ -438,11 +399,11 @@ static void ui_take(void){
         const mf_entry *e=w?pattern_selected(&w->files):0;
         n=0;s[0]=0;if(e)name_add(s,&n,e->name,strlen(e->name)-4u);else str_add(s,&n,"NONE");pattern_cell(0,"K1 FILE",s);pattern_cell(1,"K2 ACTION",take_file_actions[take_file_op]);
         n=0;s[0]=0;num_add(s,&n,take_char+1u);pattern_cell(2,"K3 CHAR",take_confirm==1?s:"--");pattern_cell(3,"K4 NAME",take_confirm==1?take_name:take_active_name);
-        textline(174,take_dirty?"UNSAVED EDIT":take_file_wav?"STEREO WAV / PC PLAYBACK":"MPR ARRANGEMENTS",take_dirty?GREEN:WHITE,1);
-        textline(198,"ALGO: MPR / WAV",BLUE,1);textline(215,"OCT+: APPLY | OCT-: CANCEL",BLUE,1);return;
+        textline(174,take_dirty?"UNSAVED EDIT":"MPR ARRANGEMENTS",take_dirty?GREEN:WHITE,1);
+        textline(198,"SELECT: PAGE",BLUE,1);textline(215,"OCT+: APPLY | OCT-: CANCEL",BLUE,1);return;
     }
     if(take_playing){n=0;s[0]=0;str_add(s,&n,"REPLAY ROW ");num_add(s,&n,take_play_row+1u);str_add(s,&n," / ");num_add(s,&n,w->info.count);text_region(0,70,240,s,GREEN,0,2,1);textline(130,"PLAY: STOP",WHITE,2);return;}
-    pattern_cell(0,"K1 ARM SOURCE",take_source==PR_SONG?"SONG":take_source==PR_SCENE?"SCENE":"MANUAL");
+    pattern_cell(0,"K1 ARM SOURCE",take_source==PR_SONG?"SONG":"SCENE");
     n=0;s[0]=0;num_add(s,&n,w&&w->info.count?take_row+1u:0);str_add(s,&n," / ");num_add(s,&n,w?w->info.count:0);pattern_cell(1,"K2 ROW",s);
     pattern_cell(2,"K3 ACTION",take_actions[take_action]);
     n=0;s[0]=0;uint32_t at=w&&w->selected_valid?(take_action==2?(w->change==LT_EDIT_END?w->max_time:w->info.end):w->selected.at):0;num_add(s,&n,at/SQ_PHASES);str_add(s,&n,"+");num_add(s,&n,at%SQ_PHASES);pattern_cell(3,take_action==2?"K4 END":"K4 TIME",s);
@@ -453,6 +414,6 @@ static void ui_take(void){
         textline(139,s,GREEN,1);
         n=0;s[0]=0;str_add(s,&n,"END ");num_add(s,&n,w->info.end/SQ_PHASES);str_add(s,&n," | BPM ");num_add(s,&n,w->info.bpm);textline(153,s,WHITE,1);
     }
-    n=0;s[0]=0;str_add(s,&n,"ALGO: ");str_add(s,&n,take_formats[take_format]);str_add(s,&n," | ");str_add(s,&n,take_dirty?"SAVE EDIT":"AUTO SAVE");textline(178,s,GREEN,1);
+    n=0;s[0]=0;str_add(s,&n,"MPR | ");str_add(s,&n,take_dirty?"SAVE EDIT":"AUTO SAVE");textline(178,s,GREEN,1);
     textline(201,"PRESET: TRACK | OCT+: ACTION",BLUE,1);textline(215,"PLAY: REPLAY | SELECT: PAGE",BLUE,1);
 }
