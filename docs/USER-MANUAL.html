@@ -118,13 +118,13 @@
 </section>
 <section id="home">
 <h2>4. HOME — 3 pages</h2>
-<p>HOME contains device settings. Turn SELECT to switch between CONTROLS, AUDIO and METRONOME. Use the physical SEQ button to open the piano roll, pattern banks, songs and scenes.</p>
+<p>HOME contains device settings in four readable rows, one per K knob. The status bar on every page shows the keyboard octave, actual audio processing duty cycle (CPU, green below 70%, yellow at 70–89%, red at 90% or more) and battery level (0–3 bars from the FM1 battery sensor; ? if unavailable). CPU is audio deadline utilization, not an estimate of all foreground USB/Wi-Fi work. During exclusive audio recording the last battery reading is retained to avoid ADC interference. Turn SELECT to switch between CONTROLS, AUDIO and METRONOME. Use the physical SEQ button to open the piano roll, pattern banks, songs and scenes.</p>
 <h3>HOME 1/3 — CONTROLS</h3>
 <table><thead><tr><th>Knob</th><th>Function</th></tr></thead><tbody>
 <tr><td>K1 HOLD TIME</td><td>0.3, 0.4, 0.5 or 0.6 seconds for long-press actions.</td></tr>
-<tr><td>K2 KNOB SPEEDUP</td><td>ON/OFF: accelerate continuous knob turns.</td></tr>
+<tr><td>K2 KNOB SPEED</td><td>ON/OFF: accelerate continuous knob turns.</td></tr>
 <tr><td>K3 LED GLOW</td><td>OFF, DIM or HIGH for idle buttons and note keys. Active/pressed controls use bright indications.</td></tr>
-<tr><td>K4 CALIBRATION</td><td>Turn clockwise to open. Hold PLAY, then turn each indicated knob clockwise in turn. HOME cancels; K4 left or SELECT exits the initial prompt.</td></tr>
+<tr><td>K4 CALIBRATE</td><td>Turn clockwise to open. Hold PLAY, then turn each indicated knob clockwise in turn. HOME cancels; K4 left or SELECT exits the initial prompt.</td></tr>
 </tbody></table>
 <h3>HOME 2/3 — AUDIO</h3>
 <table><thead><tr><th>Knob</th><th>Function</th></tr></thead><tbody>
@@ -135,14 +135,14 @@
 </tbody></table>
 <h3>HOME 3/3 — METRONOME</h3>
 <table><thead><tr><th>Control</th><th>Function</th></tr></thead><tbody>
-<tr><td>K1 CLICK VOL</td><td>0–100%. Zero is silent, including during count-in. Clicks use the shared output and hardware MASTER, not a sampler voice or USB stream.</td></tr>
+<tr><td>K1 CLICK VOL</td><td>0–100%. Three times the previous firmware’s click amplitude at the same setting. Zero is silent, including during count-in. Clicks use the shared output and hardware MASTER, not a sampler voice or USB stream.</td></tr>
 <tr><td>K2 NUMERATOR</td><td>1–16 beats per bar.</td></tr>
-<tr><td>K3 DENOMINATOR</td><td>2, 4, 8 or 16. The beat unit determines the click spacing; BPM remains quarter notes per minute.</td></tr>
-<tr><td>K4 CLICK MODE</td><td>REC ONLY: clicks while realtime recording is queued or running. ALWAYS: clicks whenever normal MIDI playback is ready, including during song/scene performance. Preview and exclusive recording/storage operations pause the click.</td></tr>
+<tr><td>K3 DENOM.</td><td>2, 4, 8 or 16. The beat unit determines the click spacing; BPM remains quarter notes per minute.</td></tr>
+<tr><td>K4 CLICK MODE</td><td>REC: clicks while realtime recording is queued or running. ALWAYS: clicks whenever normal MIDI playback is ready, including during song/scene performance. Preview and exclusive recording/storage operations pause the click.</td></tr>
 <tr><td>PRESETS</td><td>COUNT-IN OFF, 1 BAR or 2 BARS. Applies only to realtime MIDI pattern recording.</td></tr>
 </tbody></table>
 <p>For example, 4/4 is 16 sixteenth steps per bar, 5/4 is 20, and 7/8 is 14. The first beat is accented. Release notes and stop the transport before changing meter. Pattern lanes keep their individual lengths (1–64 steps); beats and bar lines on the piano roll follow the meter, and bar-based quantization, loop sync, song repeats, scene launches and MIDI export use it. The time signature is saved with the project; older projects default to 4/4.</p>
-<p>With count-in enabled, choose REALTIME on SEQ SETUP and press PLAY. REC ONLY starts the count immediately if the engine is silent; otherwise the count starts at the next shared downbeat. The status shows the countdown in bars and beats. MIDI is monitored but not written during count-in; recording starts on the downbeat after the selected number of complete bars. PLAY again cancels before recording or stops recording afterward. With count-in OFF, recording starts at the next downbeat without extra bars. At volume 0 the countdown is visual only.</p>
+<p>With count-in enabled, choose OVERDUB or REPLACE on SEQ SETUP and press PLAY. REC ONLY starts the count immediately if the engine is silent; otherwise the count starts at the next shared downbeat. The status shows the countdown in bars and beats. MIDI is monitored but not written during count-in; recording starts on the downbeat after the selected number of complete bars. PLAY again cancels before recording or stops recording afterward. With count-in OFF, recording starts at the next downbeat without extra bars. At volume 0 the countdown is visual only.</p>
 <p>Other HOME device preferences, including click volume, click mode and count-in, are session-only. PLAY acts as PANIC on HOME.</p>
 </section>
 <section id="sel">
@@ -388,13 +388,13 @@
 </tbody></table>
 <p>To write a chord, add different pitches in the same column. Alternatively choose STEP KEYS in SETUP, return to the piano roll, select a step, then play a chord on FM1 or TRS on the selected track’s channel. All played notes are stored at that step, with played velocity; advance the cursor with K1. Turn STEP KEYS OFF when you want to play without writing. Manual editing requires stopped transport.</p>
 <h3 id="seq-length">SEQ 2/4 — SETUP / realtime record</h3>
-<p>PRESETS selects a track; K1 chooses a resident working pattern, K2 lane length (1–64 steps), K3 entry mode (OFF, STEP KEYS, REALTIME), K4 global BPM. The four 16-step overview rows show X for an event, a dot for empty steps and blanks beyond the chosen length. Shortening a lane hides its subsequent steps rather than deleting them.</p>
+<p>PRESETS selects a track; K1 chooses a resident working pattern, K2 lane length (1–64 steps), K3 entry mode (OFF, STEP KEYS, OVERDUB, REPLACE), K4 global BPM. The four 16-step overview rows show X for an event, a dot for empty steps and blanks beyond the chosen length. Shortening a lane hides its subsequent steps rather than deleting them.</p>
 <ol>
-<li>Choose an assigned sampler track, set the lane length, and choose K3 REALTIME.</li>
-<li>Press PLAY; wait for the downbeat after any optional HOME count-in. Play the FM1 note keys or TRS notes on the selected track's MIDI channel. Notes are overdubbed to the nearest sixteenth; TRS velocity and held duration are recorded (internal key velocity is 127).</li>
+<li>Choose an assigned sampler track, set the lane length, and choose K3 OVERDUB or REPLACE. OVERDUB adds notes; REPLACE erases the selected lane only once, at the actual recording downbeat, including hidden steps. Other tracks remain unchanged. The selected recording track is latched for the take. Cancel count-in with PLAY to keep all existing notes. After stopping, UNDO restores the previous lane.</li>
+<li>Press PLAY; wait for the downbeat after any optional HOME count-in. Play the FM1 note keys or TRS notes on the selected track's MIDI channel. Notes use the selected QUANT strength, from the original measured onset to the nearest sixteenth; TRS velocity and held duration are recorded (internal key velocity is 127).</li>
 <li>Choose OFF or press PLAY to stop and finalize held notes. Notes are monitored live when played, not immediately duplicated on the next sequencer boundary. Return to the piano roll to see the playhead and held notes while overdubbing.</li>
 </ol>
-<p>PLAY on SEQ pages starts on a shared downbeat of the selected meter, stops sequence voices or cancels a queued start. While playing, K1 can queue a different cached pattern for the next bar; capture stays on the currently sounding pattern until the boundary. Gate durations affect GATE samples; ONE SHOT plays naturally. Existing FX and loop sync apply.</p>
+<p>PLAY on SEQ pages starts on a shared downbeat of the selected meter, stops sequence voices or cancels a queued start. While playing without REPLACE, K1 can queue a different cached pattern for the next bar; capture stays on the currently sounding pattern until the boundary. Gate durations affect GATE samples; ONE SHOT plays naturally. Existing FX and loop sync apply.</p>
 <h3 id="seq-tools">SEQ 3/4 — EDIT TOOLS</h3>
 <p>First select the note and step on the piano roll. Turn SELECT right twice to open EDIT TOOLS. K1 selects NOTE, STEP, RANGE or TRACK; NOTE includes the selected note body, STEP includes all onsets in that step, RANGE includes all onsets between the start and end (inclusive), TRACK includes the complete lane, even hidden steps. K2 selects range end, ALGORITHM changes start step, PRESETS selects the destination track. K3 selects an action, K4 changes its amount where relevant. OCT+ applies; OCT− returns to the piano roll.</p>
 <table><thead><tr><th>Action</th><th>Result</th></tr></thead><tbody>
@@ -405,6 +405,8 @@
 <tr><td>VELOCITY</td><td>Scale selected velocities by 1–200%, bounded to 1–127.</td></tr>
 <tr><td>RAND VEL</td><td>Random variation ±0–126, bounded to valid MIDI velocity.</td></tr>
 <tr><td>DELETE</td><td>Remove selected onsets. Undo restores them.</td></tr>
+<tr><td>QUANT</td><td>Set realtime recording onset quantization strength from 0% (retain measured timing at 96 MIDI ticks per quarter) to 100% (nearest sixteenth). Intermediate values move proportionally toward the grid. Does not rewrite existing notes. OCT+ applies; saved with the project. Note lengths are whole sixteenth durations.</td></tr>
+<tr><td>SWING</td><td>50% straight to 75% shuffle. Delays alternate sixteenth steps in each lane without changing the shared clock, bar length or samples’ BPM. Existing recorded timing is retained; combined offsets cannot extend past the current step. Applies to pattern, song, scene and MIDI export; saved with the project.</td></tr>
 <tr><td>MUTE / SOLO / ALL ON</td><td>Toggle the selected track's sequenced output, solo selected tracks, or clear both masks. May be used during pattern, song or scene performance; playheads continue, live input is independent, newly unmuted notes resume on subsequent onsets. Mute takes precedence over solo. These session masks do not alter saved notes or their MIDI export.</td></tr>
 </tbody></table>
 <p>Other edit actions require stopped transport and REC OFF. Clipboard and history share the temporary sample-editor workspace; entering sample EDIT or loading a project clears them, leaving the full CHOP workspace available. This does not discard edits to the pattern itself.</p>
@@ -423,7 +425,7 @@
 </tbody></table>
 <p>For first-time SAVE, SAVE AS or SAVE LANE, the default name increments from the highest generic name in that bank: PAT00001, PAT00002, etc. Use a custom 1–8 character FAT-safe name if desired. An asterisk indicates unsaved RAM edits. Create and browse any number of banks within USB capacity. New directory scans, writes and mutations require silence; cached selection and background pattern loads are allowed during performance. Unsaved, selected, queued and sounding slots are protected against eviction. If cache space runs out, save dirty working patterns before trying again.</p>
 <h3>MIDI export from SEQ 2/4</h3>
-<p>Save a project, stop all sound and press OCT+ twice on SETUP. OCT− cancels. The firmware creates <code>P01_0001.MID</code> or the next unused name in the active project folder. It is Standard MIDI File type 1: tempo/current time signature track plus six channel/velocity-aware MIDI tracks. The longest lane rounded up to a bar determines export duration; shorter lanes repeat and final note-offs are clipped at the end. MIDI export contains no audio or effects. Named pattern files are separate from MIDI exports; song and scene MIDI export are not provided in this version.</p>
+<p>Save a project, stop all sound and press OCT+ twice on SETUP. OCT− cancels. The firmware creates <code>P01_0001.MID</code> or the next unused name in the active project folder. It is Standard MIDI File type 1: tempo/current time signature track plus six channel/velocity-aware MIDI tracks. The longest lane rounded up to a bar determines export duration; shorter lanes repeat and final note-offs are clipped at the end. MIDI export includes recorded substep timing and swing; it contains no audio or effects. New MPT2 files preserve substep offsets; earlier MPT1 files remain readable with zero timing offsets. Named pattern files are separate from MIDI exports; song and scene MIDI export are not provided in this version.</p>
 </section>
 <section id="song">
 <h2>14. SONG — arrangement and whole-pattern launching (SEQ pages 5–7)</h2>

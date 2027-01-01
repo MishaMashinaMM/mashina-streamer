@@ -2,16 +2,16 @@
 #include "macros.h"
 #include <string.h>
 _Static_assert(sizeof(fx_params)==24,"FX parameter byte order");
-_Static_assert(sizeof(cc_bank)==CC_WIRE_SIZE+2u,"CC bank byte order");
+_Static_assert(sizeof(cc_bank)==CC_WIRE_SIZE+4u,"CC bank byte order");
 const cc_spec cc_specs[CT_COUNT]={
  {"DRIVE",100},{"CHORUS",100},{"DELAY",100},{"REVERB",100},{"CUTOFF",31},{"FILTER",4},{"RESON",100},{"F MIX",100},{"CRUSH",15},{"B MIX",100},{"DOWN",63},{"D MIX",100},
  {"DRV MIX",100},{"SHAPE",2},{"DRV TONE",100},{"DLY TIME",98},{"FEEDBACK",90},{"DLY SYNC",5},{"REV SIZE",100},{"DECAY",100},{"DAMP",100},{"CHO RATE",100},{"DEPTH",100},{"WIDTH",100},
  {"VOL",100},{"PAN",200},{"TRANS",24},{"OFFSET",250},{"BPM",200},{"EQ LOW",30},{"EQ MID",30},{"EQ HIGH",30},{"EQ ON",1}
 };
 static int inverted(unsigned id){return id==CT_FILTER_MIX||id==CT_CRUSH_MIX||id==CT_DOWN_MIX||id==CT_DRIVE_MIX;}
-void cc_defaults(cc_bank *b){memset(b,0,sizeof *b);b->bpm=120;b->meter_beats=b->meter_unit=4;}
+void cc_defaults(cc_bank *b){memset(b,0,sizeof *b);b->bpm=120;b->meter_beats=b->meter_unit=4;b->quant_strength=100;}
 int cc_valid(const cc_bank *b){
-    if(b->bpm<40||b->bpm>240||b->count>CC_MAX||!sq_meter_valid(b->meter_beats,b->meter_unit))return 0;
+    if(b->bpm<40||b->bpm>240||b->count>CC_MAX||!sq_meter_valid(b->meter_beats,b->meter_unit)||b->quant_strength>100u||b->swing>12u)return 0;
     for(unsigned i=0;i<b->count;i++){const cc_row *r=&b->row[i];if(r->cc>119||r->ch>15||r->target>=CT_COUNT||r->flags>7||r->lo>127||r->hi>127||r->track>CC_GLOBAL||((r->target>=CT_BPM)!=(r->track==CC_GLOBAL)))return 0;}
     return 1;
 }

@@ -93,7 +93,57 @@ static void mixer_test(void){
     sq_mixer(&q,0,0,emit,0);assert(!q.mute_mask&&!q.solo_mask);
     puts("sequencer: mute/solo keeps playheads advancing and releases only disabled lanes PASS");
 }
+static void timing_replace_test(void){
+    unsigned next=99;
+    assert(sq_quant_phase(9,0,&next)==9&&!next);
+    assert(sq_quant_phase(10,50,&next)==5&&!next);
+    assert(sq_quant_phase(18,50,&next)==21&&!next);
+    assert(sq_quant_phase(18,100,&next)==0&&next);
+    assert(sq_quant_phase(9,100,&next)==0&&!next);
+    sq_init(&bank);sq_length(&bank,0,0,4);bank.swing=6;
+    assert(sq_put_timed(&bank,0,0,1,60,91,1,5)==1);
+    assert(sq_put_timed(&bank,0,0,2,60,80,1,3)==1);
+    assert(!sq_encode(&bank,wire)&&!sq_decode(&decoded,wire));
+    assert(sq_get(&decoded,0,0,1,60)->phase==5);
+    uint8_t pattern[MP_WIRE_MAX];int len=mp_encode(&bank,0,pattern,sizeof pattern);
+    assert(len>0&&!memcmp(pattern,"MPT2",4)&&!mp_decode(&decoded,1,pattern,(unsigned)len));
+    assert(sq_get(&decoded,1,0,2,60)->phase==3);
+    sq_transport q;sq_bind(&q,&bank);count=0;grid=0;sq_start(&q,0);sq_tick(&q,0,emit,0);
+    grid=1;sq_tick(&q,1,emit,0);assert(!occurred(SQ_ON,0,60,1)&&sq_next_phase(&q)==11);
+    assert(occurred(SQ_PREPARE,0,60,1)==1); /* next step already staged */
+    sq_phase(&q,11,emit,0);assert(occurred(SQ_ON,0,60,1)==1);
+    grid=2;sq_tick(&q,2,emit,0);assert(sq_next_phase(&q)==3);
+    sq_phase(&q,3,emit,0);assert(occurred(SQ_OFF,0,60,2)==1&&occurred(SQ_ON,0,60,2)==1);
+    sq_phase(&q,11,emit,0);assert(occurred(SQ_OFF,0,60,2)==1); /* old delayed off cannot cut retrigger */
+    grid=3;sq_tick(&q,3,emit,0);assert(sq_next_phase(&q)==3);sq_phase(&q,3,emit,0);
+    assert(occurred(SQ_OFF,0,60,3)==1);
+    static uint8_t midi[16384];uint8_t channels[SQ_TRACKS]={0};
+    len=sq_midi_export(&bank,0,120,channels,midi,sizeof midi);assert(len>0);
+    const uint8_t *p=midi+22+be32(midi+18);assert(!memcmp(p,"MTrk",4));p+=8;
+    assert(vlq(&p,midi+len)==35&&*p++==0x90&&*p++==60&&*p++==91);
+    assert(vlq(&p,midi+len)==16&&*p++==0x80&&*p++==60&&*p++==0);
+    assert(vlq(&p,midi+len)==0&&*p++==0x90&&*p++==60&&*p++==80);
+    sq_stop(&q,emit,0);sq_init(&bank);sq_bind(&q,&bank);count=0;
+    /* A completely full pool is recycled in constant list splices only
+       when the counted take truly launches; cancel is nondestructive. */
+    for(unsigned ptn=0;ptn<3;ptn++)for(unsigned i=0;i<SQ_EVENTS;i++)
+        assert(sq_put(&bank,ptn,ptn==0&&i==SQ_EVENTS-1?1:0,i/128,i%128,100,1)==1);
+    assert(bank.count==SQ_POOL_EVENTS&&!bank.free);
+    assert(!sq_prepare_replace(&q,0,0));sq_start_counted(&q,0,16,1);q.replace_armed=1;
+    sq_tick(&q,0,emit,0);assert(q.count_in==1&&bank.count==SQ_POOL_EVENTS);sq_stop(&q,emit,0);
+    assert(bank.count==SQ_POOL_EVENTS&&sq_get(&bank,0,0,0,0));
+    assert(!sq_prepare_replace(&q,0,0));sq_start_counted(&q,0,16,1);q.replace_armed=1;
+    sq_tick(&q,16,emit,0);sq_tick(&q,31,emit,0);assert(q.prepared&&bank.count==SQ_POOL_EVENTS);
+    sq_tick(&q,32,emit,0);assert(q.running&&!q.replace_armed&&bank.count==SQ_POOL_EVENTS-SQ_EVENTS+1u&&bank.used[0]==1);
+    assert(sq_get(&bank,0,1,7,127)&&!sq_get(&bank,0,0,0,0));
+    static sq_capture capture;assert(sq_record_on_timed(&bank,&q,&capture,0,0,60,100,0,7)==1);
+    sq_record_off(&bank,&q,&capture,0,60,1);assert(sq_get(&bank,0,0,0,60)->phase==7);
+    for(unsigned i=0;i<SQ_EVENTS-2u;i++)assert(sq_put(&bank,0,0,1+i/128,i%128,90,1)==1);
+    assert(bank.count==SQ_POOL_EVENTS&&!bank.free);
+    puts("substep quantization, swing, timed releases/retrigger, MPT/MSP/MIDI, replace count-in cancel and full-pool recycle PASS");
+}
 int main(void){
+    timing_replace_test();count=0;
     sq_init(&bank);assert(!bank.count&&bank.free==1);
     assert(sq_put(&bank,0,0,0,60,100,2)==1);
     assert(sq_put(&bank,0,0,0,64,80,1)==1);

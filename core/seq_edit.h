@@ -6,7 +6,7 @@
 enum {SQE_NOTE,SQE_STEP,SQE_RANGE,SQE_TRACK,SQE_SCOPES};
 enum {SQE_TRANSPOSE,SQE_VELOCITY,SQE_RANDOMIZE,SQE_DELETE};
 typedef struct {uint8_t track,first,last,note,scope;} sqe_selection;
-typedef struct {uint8_t step,note,velocity,duration;} sqe_clip_note;
+typedef struct {uint8_t step,note,velocity,duration,phase;} sqe_clip_note;
 /* Caller leases the idle CHOP workspace, never the audio arena. Snapshots
  * and clipboard are RAM-only and never serialize to disk or enter an ISR. */
 typedef struct {

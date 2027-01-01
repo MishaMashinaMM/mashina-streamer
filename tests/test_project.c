@@ -152,18 +152,18 @@ int main(void){
     /* MSP8 uses the same verified transaction, with staged sequence validation.
        Empty old projects initialize an empty sequence; bad CRC cannot publish. */
     st_catalog seqcat=cat;static sq_bank seq,seq_loaded;sq_init(&seq);sq_init(&seq_loaded);
-    assert(sq_put(&seq,7,5,63,127,82,64)==1&&!sq_length(&seq,7,5,64));
-    bank.meter_beats=7;bank.meter_unit=8;
+    assert(sq_put_timed(&seq,7,5,63,127,82,64,13)==1&&!sq_length(&seq,7,5,64));
+    bank.meter_beats=7;bank.meter_unit=8;bank.quant_strength=62;bank.swing=6;seq.swing=6;
     assert(!sp_save_sequence(&v,&seqcat,"SEQTEST",0,&w,empty,wr,sync_cb,0,0,&saved_eq,&bank,&seq));
     assert(!sp_load_sequence(&v,&seqcat,"SEQTEST",&w,loaded,&active,&loaded_eq,&loaded_bank,&seq_loaded));
-    assert(loaded_bank.meter_beats==7&&loaded_bank.meter_unit==8);
+    assert(loaded_bank.meter_beats==7&&loaded_bank.meter_unit==8&&loaded_bank.quant_strength==62&&loaded_bank.swing==6&&seq_loaded.swing==6);
     static uint8_t midi[16384];uint8_t channels[SQ_TRACKS]={0,1,2,3,4,5};char midname[13];
     unsigned writes_before=writes;
     assert(sp_export_midi(&v,&seqcat,"SEQTEST",&seq,7,173,channels,midi,8,wr,sync_cb,midname)<0&&writes==writes_before);
     assert(sp_export_midi(&v,&seqcat,"MISSING",&seq,7,173,channels,midi,sizeof midi,wr,sync_cb,midname)<0&&writes==writes_before);
     assert(!sp_export_midi_meter(&v,&seqcat,"SEQTEST",&seq,7,173,7,8,channels,midi,sizeof midi,wr,sync_cb,midname)&&!strcmp(midname,"P08_0001.MID"));
     assert(!sp_export_midi_meter(&v,&seqcat,"SEQTEST",&seq,7,173,7,8,channels,midi,sizeof midi,wr,sync_cb,midname)&&!strcmp(midname,"P08_0002.MID"));
-    assert(seq_loaded.count==1&&seq_loaded.length[7][5]==64&&sq_get(&seq_loaded,7,5,63,127)->velocity==82);
+    assert(seq_loaded.count==1&&seq_loaded.length[7][5]==64&&sq_get(&seq_loaded,7,5,63,127)->velocity==82&&sq_get(&seq_loaded,7,5,63,127)->phase==13);
     assert(mf_find_dir(&v,seqcat.category[3],"SEQTEST",&project)==1);
     assert(mf_find_file(&v,project.cluster,"P08_0001.MID",&e)==1);
     assert(!mf_open(&v,&f,&e)&&!mf_read_at(&f,0,w.bytes,e.size)&&!memcmp(w.bytes,midi,e.size));

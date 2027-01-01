@@ -407,7 +407,7 @@ static void sequence_emit(void *ctx,unsigned kind,unsigned t,unsigned note,unsig
     if(kind==SQ_STOP||kind==SQ_CLEAR_STAGE||kind==SQ_CLEAR_TRACK||kind==SQ_MUTE_TRACK){
         for(unsigned i=0;i<p->capacity;i++){
             pv_voice *a=&p->voice[i];
-            if(a->active&&a->note>=256u&&(kind==SQ_STOP||(kind==SQ_MUTE_TRACK&&a->track==t)||(kind!=SQ_MUTE_TRACK&&a->active==3u&&(kind==SQ_CLEAR_STAGE||a->track==t))))stop(a);
+            if(a->active&&a->note>=256u&&(kind==SQ_STOP||(kind==SQ_MUTE_TRACK&&a->track==t)||(kind!=SQ_MUTE_TRACK&&a->active==3u&&((kind==SQ_CLEAR_STAGE&&!(a->note&512u))||(kind==SQ_CLEAR_TRACK&&a->track==t)))))stop(a);
         }return;
     }
     if(t>=PV_TRACKS||note>127u)return;
@@ -420,12 +420,17 @@ static void sequence_emit(void *ctx,unsigned kind,unsigned t,unsigned note,unsig
     }
     if(!(p->mask&(1u<<t)))return;
     unsigned gate=gate_for(&p->track[t],note,p->sequence_gate&(1u<<t));
-    int i=staged_voice(p,t,identity);
+    /* A staged onset delayed within the current step gets a distinct
+       temporary identity, preserving full next-step USB lookahead. */
+    int i=kind==SQ_ON?staged_voice(p,t,identity|512u):-1;
+    if(i<0)i=staged_voice(p,t,identity);
     if(i>=0&&!!(p->voice[i].note_flags&PV_NOTE_GATE)!=gate){stop(&p->voice[i]);i=-1;}
     if(i<0)i=prepare_note(p,t,note,2,gate,1,kind==SQ_ON);
     if(i<0){if(kind==SQ_ON)p->sequence_misses++;return;}
     pv_voice *a=&p->voice[i];a->velocity=(uint8_t)velocity;
+    if(kind==SQ_PREPARE_DELAY)a->note=identity|512u;
     if(kind==SQ_ON){
+        a->note=identity;
         if(onset_ready(a,a->source))activate_voice(p,a,1);
         else {stop(a);p->sequence_misses++;}
     }
@@ -893,6 +898,11 @@ static uint32_t clock_slice(pv_player *p,uint32_t frames){
         if(p->sequence->scene)sq_scene_tick(p->sequence,p->clock_tick,p->clock_edge,sequence_emit,p);
         else sq_tick(p->sequence,p->clock_tick,sequence_emit,p);
     }
+    if(seq){
+        unsigned phase;
+        while((phase=sq_next_phase(p->sequence))<SQ_PHASES&&p->clock_phase>=PV_GRID_DEN*phase/SQ_PHASES)
+            sq_phase(p->sequence,phase,sequence_emit,p);
+    }
     grid_dispatch(p);
     if(p->metro_enabled&&p->clock_edge&&p->clock_tick%pv_beat(p)==0){
         p->metro_left=384;p->metro_accent=(uint8_t)(p->clock_tick%pv_bar(p)==0);
@@ -900,6 +910,13 @@ static uint32_t clock_slice(pv_player *p,uint32_t frames){
     if(!p->pending_count&&!seq&&!p->metro_enabled)return frames;
     unsigned rate=clock_rate(p);
     uint32_t n=(PV_GRID_DEN-p->clock_phase+rate-1u)/rate;
+    if(seq){
+        unsigned phase=sq_next_phase(p->sequence);
+        if(phase<SQ_PHASES){
+            uint32_t boundary=PV_GRID_DEN*phase/SQ_PHASES;
+            if(boundary>p->clock_phase){uint32_t sub=(boundary-p->clock_phase+rate-1u)/rate;if(sub<n)n=sub;}
+        }
+    }
     return n<frames?n:frames;
 }
 static void clock_advance(pv_player *p,uint32_t frames){
@@ -1055,7 +1072,7 @@ static void metro_mix(pv_player *p,int32_t *out,uint32_t frames){
     unsigned left=p->metro_left,level=p->metro_volume,mask=p->metro_accent?8u:16u;
     if(!p->metro_accent)level=(level+1u)/2u;
     for(unsigned j=0;j<frames&&left;j++,left--){
-        int32_t x=(int32_t)((left*level)>>2);if(left&mask)x=-x;
+        int32_t x=(int32_t)((left*level*3u)>>2);if(left&mask)x=-x;
         out[2u*j]+=x;out[2u*j+1u]+=x;
     }
     p->metro_left=(uint16_t)left;

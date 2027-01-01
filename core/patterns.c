@@ -60,12 +60,12 @@ void mp_clear(sq_bank *b,unsigned p){
 }
 int mp_encode(const sq_bank *b,unsigned p,uint8_t *out,uint32_t cap){
     if(p>=SQ_PATTERNS||cap<16)return -1;
-    memcpy(out,"MPT1",4);unsigned n=0,at=12;
+    memcpy(out,"MPT2",4);unsigned n=0,at=12;
     for(unsigned t=0;t<SQ_TRACKS;t++){
         out[4+t]=b->length[p][t];if(!out[4+t]||out[4+t]>SQ_STEPS)return -1;
         for(unsigned s=0;s<SQ_STEPS;s++)for(unsigned i=b->head[p][t][s];i;i=b->event[i-1].next){
             if(i>SQ_POOL_EVENTS||n>=SQ_EVENTS||at+9>cap)return -1;
-            const sq_note *a=&b->event[i-1];out[at++]=(uint8_t)t;out[at++]=(uint8_t)s;out[at++]=a->note;out[at++]=a->velocity;out[at++]=a->duration;n++;
+            const sq_note *a=&b->event[i-1];if(a->phase>=SQ_PHASES)return -1;out[at++]=(uint8_t)(t|(a->phase<<3));out[at++]=(uint8_t)s;out[at++]=a->note;out[at++]=a->velocity;out[at++]=a->duration;n++;
         }
     }
     out[10]=(uint8_t)n;out[11]=(uint8_t)(n>>8);uint32_t c=crc(out,at);
@@ -73,14 +73,15 @@ int mp_encode(const sq_bank *b,unsigned p,uint8_t *out,uint32_t cap){
     return (int)at;
 }
 int mp_validate(const uint8_t *in,uint32_t size){
-    if(size<16||size>MP_WIRE_MAX||memcmp(in,"MPT1",4))return -1;
+    if(size<16||size>MP_WIRE_MAX||(memcmp(in,"MPT1",4)&&memcmp(in,"MPT2",4)))return -1;
+    unsigned legacy=in[3]=='1';
     unsigned n=in[10]|(unsigned)in[11]<<8;
     if(n>SQ_EVENTS||size!=16u+n*5u||crc(in,size-4)!=get32(in+size-4))return -1;
     for(unsigned t=0;t<SQ_TRACKS;t++)if(!in[4+t]||in[4+t]>SQ_STEPS)return -1;
     unsigned last=0;for(unsigned j=0;j<n;j++){
         const uint8_t *a=in+12+j*5u;
-        if(a[0]>=SQ_TRACKS||a[1]>=SQ_STEPS||a[2]>=128||!a[3]||a[3]>127||!a[4]||a[4]>SQ_STEPS)return -1;
-        unsigned k=(a[0]*SQ_STEPS+a[1])*128u+a[2];if(j&&k<=last)return -1;last=k;
+        if((legacy&&(a[0]>>3))||(a[0]&7u)>=SQ_TRACKS||(a[0]>>3)>=SQ_PHASES||a[1]>=SQ_STEPS||a[2]>=128||!a[3]||a[3]>127||!a[4]||a[4]>SQ_STEPS)return -1;
+        unsigned k=((a[0]&7u)*SQ_STEPS+a[1])*128u+a[2];if(j&&k<=last)return -1;last=k;
     }return (int)n;
 }
 int mp_decode(sq_bank *b,unsigned p,const uint8_t *in,uint32_t size){
@@ -90,9 +91,9 @@ int mp_decode(sq_bank *b,unsigned p,const uint8_t *in,uint32_t size){
     uint16_t *tail=0;unsigned lane=SQ_TRACKS,step=0;
     for(int j=0;j<n;j++){
         const uint8_t *a=in+12+j*5u;
-        if(lane!=a[0]||step!=a[1]){lane=a[0];step=a[1];tail=&b->head[p][lane][step];}
+        if(lane!=(a[0]&7u)||step!=a[1]){lane=a[0]&7u;step=a[1];tail=&b->head[p][lane][step];}
         uint16_t i=b->free;sq_note *event=&b->event[i-1u];b->free=event->next;
-        *event=(sq_note){0,a[2],a[3],a[4]};*tail=i;tail=&event->next;b->count++;b->used[p]++;
+        *event=(sq_note){0,a[2],a[3],a[4],(uint8_t)(a[0]>>3)};*tail=i;tail=&event->next;b->count++;b->used[p]++;
     }return 0;
 }
 unsigned mp_lane_count(const sq_bank *b,unsigned p,unsigned t){
@@ -106,7 +107,7 @@ void mp_lane_clear(sq_bank *b,unsigned p,unsigned t){
 }
 int mp_lane_events(const uint8_t *in,uint32_t size,unsigned t){
     int n=mp_validate(in,size);if(n<0||t>=SQ_TRACKS)return -1;
-    unsigned found=0;for(int j=0;j<n;j++)if(in[12u+(unsigned)j*5u]==t)found++;return (int)found;
+    unsigned found=0;for(int j=0;j<n;j++)if((in[12u+(unsigned)j*5u]&7u)==t)found++;return (int)found;
 }
 int mp_lane_decode(sq_bank *b,unsigned p,unsigned dest,const uint8_t *in,uint32_t size,unsigned src){
     int n=mp_lane_events(in,size,src);
@@ -115,10 +116,10 @@ int mp_lane_decode(sq_bank *b,unsigned p,unsigned dest,const uint8_t *in,uint32_
     mp_lane_clear(b,p,dest);b->length[p][dest]=in[4+src];
     unsigned total=in[10]|(unsigned)in[11]<<8,step=SQ_STEPS;uint16_t *tail=0;
     for(unsigned j=0;j<total;j++){
-        const uint8_t *a=in+12+j*5u;if(a[0]!=src)continue;
+        const uint8_t *a=in+12+j*5u;if((a[0]&7u)!=src)continue;
         if(step!=a[1]){step=a[1];tail=&b->head[p][dest][step];}
         uint16_t i=b->free;sq_note *event=&b->event[i-1u];b->free=event->next;
-        *event=(sq_note){0,a[2],a[3],a[4]};*tail=i;tail=&event->next;b->count++;b->used[p]++;
+        *event=(sq_note){0,a[2],a[3],a[4],(uint8_t)(a[0]>>3)};*tail=i;tail=&event->next;b->count++;b->used[p]++;
     }
     return 0;
 }
@@ -130,11 +131,11 @@ int mp_save(mf_volume *v,uint32_t parent,const char *base,const sq_bank *b,unsig
 }
 int mp_save_lane(mf_volume *v,uint32_t parent,const char *base,const sq_bank *b,unsigned p,unsigned t,uint8_t *scratch,mf_entry *e){
     char file[13];if(mp_name(base,file)||p>=SQ_PATTERNS||t>=SQ_TRACKS)return -1;
-    memcpy(scratch,"MPT1",4);for(unsigned k=0;k<SQ_TRACKS;k++)scratch[4+k]=k==t?b->length[p][t]:16;
+    memcpy(scratch,"MPT2",4);for(unsigned k=0;k<SQ_TRACKS;k++)scratch[4+k]=k==t?b->length[p][t]:16;
     unsigned n=0,at=12;
     for(unsigned s=0;s<SQ_STEPS;s++)for(unsigned i=b->head[p][t][s];i;i=b->event[i-1u].next){
         if(n>=SQ_EVENTS)return -1;
-        const sq_note *a=&b->event[i-1u];scratch[at++]=(uint8_t)t;scratch[at++]=(uint8_t)s;scratch[at++]=a->note;scratch[at++]=a->velocity;scratch[at++]=a->duration;n++;
+        const sq_note *a=&b->event[i-1u];if(a->phase>=SQ_PHASES)return -1;scratch[at++]=(uint8_t)(t|(a->phase<<3));scratch[at++]=(uint8_t)s;scratch[at++]=a->note;scratch[at++]=a->velocity;scratch[at++]=a->duration;n++;
     }
     scratch[10]=(uint8_t)n;scratch[11]=(uint8_t)(n>>8);uint32_t c=crc(scratch,at);for(unsigned j=0;j<4;j++)scratch[at++]=(uint8_t)(c>>(8*j));
     return mf_put(v,parent,file,at,source,scratch,0,e);

@@ -2,7 +2,7 @@
 
 **[User Manual — HTML (offline, firmware v0.19.0)](docs/USER-MANUAL.html)** — download the HTML file and open in your browser. Included in all newly packaged FWSC artifacts.
 
-Six-track FM1 USB-streaming sampler. v0.19.0 development adds pattern edit tools and sequenced-track mute/solo. v0.18.0 introduces a dedicated SEQ navigation mode, polyphonic piano roll, step-key entry, visible pattern management, variable time signature, metronome and optional count-in. v0.17.0 adds independent track scenes (96 clip slots and 48 combination presets); v0.16.0 adds linear song arrangement and live pattern launching; v0.15.1 adds USB-backed named pattern banks; v0.15.0 adds a six-track MIDI pattern sequencer with realtime overdub, independent lengths and MIDI export. v0.14.1 adds independent EDIT audition cursor, hold-to-audition full loops and fixed SEL modal redraw. v0.14.0 adds a shared BPM grid, per-track trigger quantization and tempo-synchronized loop playback. v0.13.0 adds sample loop editing, forward sustain loops, optional natural release tails, seam crossfades and zero-crossing snapping. v0.12.0 adds idle-only SEL file management, instrument renaming/renumbering and RAM-sized chopping without a fixed slice ceiling. v0.11.0 adds permanent per-USB WPA2 identity, storage-limited USB/Wi-Fi recording, adjustable chop spacing, trimmed instrument export, and assisted note-by-note multisampling. v0.10.0 adds Wi-Fi VBAN recording (first hardware-test candidate), internal keyboard, sample chopping and MAP per-note controls/choke groups. v0.9.0 adds threshold-triggered recording, pre-roll, silence auto-stop and trim, adjustable recording limit and saved-take shortcuts. v0.8.4 buffers short recordings before writing, adds an explicitly confirmed USB write benchmark and retains the exact failed bulk packet diagnostic. v0.8.3 adds adaptive recording write pacing, EP4 session cleanup and verified recovery of interrupted recordings. v0.8.2 adds deferred recording readback verification, a wider microphone scheduling window, and specific REC errors. v0.8.1 adds non-destructive EDIT trim, normalization/gain, fades, reverse and new-WAV export. v0.8.0 combines exclusive direct-to-USB recording with checked four-sector writes, USB transaction pacing and retained storage-phase error reporting, improved panel LED timing, the EDIT waveform/trim audition screen, and expanded RAM and application flash budgets. v0.6.0 adds USB performance metrics and 64 MIDI CC macros on LFO, with nine FX pages, independent track effects and tempo-synced delay. Includes automatic MIDI readiness, global EQ, HOME device settings, GLO mixer/tuning, stereo output, selectable mix gain, self-contained USB projects and three simultaneous track modes.
+Six-track FM1 USB-streaming sampler. v0.19.0 adds pattern edit tools, sequenced-track mute/solo, replace recording, adjustable onset quantization and swing, four-row HOME settings, universal octave/audio CPU/battery status, and a three-times-louder metronome. v0.18.0 introduces a dedicated SEQ navigation mode, polyphonic piano roll, step-key entry, visible pattern management, variable time signature, metronome and optional count-in. v0.17.0 adds independent track scenes (96 clip slots and 48 combination presets); v0.16.0 adds linear song arrangement and live pattern launching; v0.15.1 adds USB-backed named pattern banks; v0.15.0 adds a six-track MIDI pattern sequencer with realtime overdub, independent lengths and MIDI export. v0.14.1 adds independent EDIT audition cursor, hold-to-audition full loops and fixed SEL modal redraw. v0.14.0 adds a shared BPM grid, per-track trigger quantization and tempo-synchronized loop playback. v0.13.0 adds sample loop editing, forward sustain loops, optional natural release tails, seam crossfades and zero-crossing snapping. v0.12.0 adds idle-only SEL file management, instrument renaming/renumbering and RAM-sized chopping without a fixed slice ceiling. v0.11.0 adds permanent per-USB WPA2 identity, storage-limited USB/Wi-Fi recording, adjustable chop spacing, trimmed instrument export, and assisted note-by-note multisampling. v0.10.0 adds Wi-Fi VBAN recording (first hardware-test candidate), internal keyboard, sample chopping and MAP per-note controls/choke groups. v0.9.0 adds threshold-triggered recording, pre-roll, silence auto-stop and trim, adjustable recording limit and saved-take shortcuts. v0.8.4 buffers short recordings before writing, adds an explicitly confirmed USB write benchmark and retains the exact failed bulk packet diagnostic. v0.8.3 adds adaptive recording write pacing, EP4 session cleanup and verified recovery of interrupted recordings. v0.8.2 adds deferred recording readback verification, a wider microphone scheduling window, and specific REC errors. v0.8.1 adds non-destructive EDIT trim, normalization/gain, fades, reverse and new-WAV export. v0.8.0 combines exclusive direct-to-USB recording with checked four-sector writes, USB transaction pacing and retained storage-phase error reporting, improved panel LED timing, the EDIT waveform/trim audition screen, and expanded RAM and application flash budgets. v0.6.0 adds USB performance metrics and 64 MIDI CC macros on LFO, with nine FX pages, independent track effects and tempo-synced delay. Includes automatic MIDI readiness, global EQ, HOME device settings, GLO mixer/tuning, stereo output, selectable mix gain, self-contained USB projects and three simultaneous track modes.
 Derived from the MASHINA STREAM experimental engine; that repository remains separate.
 
 At power-on, the monochrome MASHINA STREAMER splash displays the firmware version and a vertically pulsating waveform for three seconds before HOME. The bootloader shortcut bypasses the splash.
@@ -261,7 +261,7 @@ the downbeat is accented. BPM remains quarter notes per minute.
 The meter is saved in the project, with 4/4 as the old-project default.
 Click volume, mode and count-in are session preferences.
 
-In SEQ SETUP choose REALTIME and press PLAY. With count-in enabled,
+In SEQ SETUP choose OVERDUB or REPLACE and press PLAY. With count-in enabled,
 silent REC ONLY begins immediately; otherwise it waits for the next
 downbeat. After the selected complete bars, recording starts; PLAY
 cancels a pending count-in. Count-in OFF keeps the normal next-downbeat
@@ -281,13 +281,13 @@ the shared pool and 17 simultaneous hardware voice descriptors.
 At most 17 new sequencer onsets per grid boundary; any additional hits
 or not-ready streams are reported in MISS rather than sounding late.
 
-- **SEQ 1/3 Piano roll**: 16 steps × 12 pitches, K1 step, K2 pitch,
+- **SEQ 1/4 Piano roll**: 16 steps × 12 pitches, K1 step, K2 pitch,
   K3 velocity, K4 gate duration. PRESETS changes step batch, ALGORITHM track.
   OCT+ adds; hold OCT+ and turn K1 to extend. OCT- removes the selected note,
   including its body; hold OCT- to clear all onsets at the selected step.
   Chords can occupy the same step. Manual editing requires stopped transport.
 - **SEQ 2/4 SETUP**: K1 working pattern, K2 track length, K3 entry
-  (OFF / STEP KEYS / REALTIME), K4 BPM, PRESETS track. STEP KEYS writes
+  (OFF / STEP KEYS / OVERDUB / REPLACE), K4 BPM, PRESETS track. STEP KEYS writes
   a chord at the cursor while stopped on the piano roll. Shortening hides
   rather than deletes later steps.
 - **PLAY** on any SEQ page starts on a shared musical downbeat, stops
@@ -297,13 +297,15 @@ or not-ready streams are reported in MISS rather than sounding late.
   Existing loop BPM sync and effects apply; track trigger quantization
   does not re-quantize sequenced notes. Foreground lookahead stages
   the next sixteenth without reading USB in the audio IRQ.
-- **Realtime overdub**: arm K3 REALTIME and start PLAY; once running, play FM1
+- **Realtime overdub**: arm K3 OVERDUB and start PLAY; once running, play FM1
   keys or TRS notes on the selected track's MIDI channel. Captures
-  nearest sixteenth, incoming TRS velocity (internal keys use 127),
+  the selected onset quantization strength, incoming TRS velocity (internal keys use 127),
   and quantized held duration. A note is monitored live, not immediately
   duplicated at an upcoming sequencer boundary. Turn REC OFF or stop to
   finalize held notes. During an armed pattern switch capture stays on
-  the currently playing pattern until the downbeat.
+  the currently playing pattern until the downbeat. REPLACE latches the
+  selected lane and clears it only at the actual recording downbeat; cancel
+  count-in without loss, or undo the take after stopping.
 - **SEQ 3/4 EDIT TOOLS**: NOTE/STEP/RANGE/TRACK scopes, copy/paste,
   five-action undo/redo of the active working pattern, full-pattern
   duplication, transpose, velocity scale/randomization and delete.
@@ -311,7 +313,9 @@ or not-ready streams are reported in MISS rather than sounding late.
   OCT+ apply, OCT- roll. Whole-track paste replaces the lane; smaller
   pastes overlay onsets at the cursor. Editing is stopped-only;
   sequenced-track mute/solo and ALL ON may operate during performance.
-  History/clipboard reuse the CHOP workspace and are discarded before
+  QUANT 0–100% controls realtime onset correction; SWING 50–75% delays alternate
+  steps. Both save with the project; recorded offsets persist in MPT2
+  pattern files and MIDI export. History/clipboard reuse the CHOP workspace and are discarded before
   sample EDIT; no permanent reduction to CHOP or audio RAM.
 - **SEQ 4/4 BANKS**: first SAVE AS a project. K1 browses banks, K2 browses
   pattern files in the selected bank, K3 chooses action and OCT+ executes.

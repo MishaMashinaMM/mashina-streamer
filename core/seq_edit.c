@@ -51,7 +51,7 @@ int sqe_copy(sqe_work *w,const sq_bank *b,unsigned p,sqe_selection sel){
     for(unsigned s=first;s<=last;s++)for(unsigned i=b->head[p][sel.track][s];i;i=b->event[i-1u].next){
         const sq_note *a=&b->event[i-1u];if(!matches(sel,sel.track,s,a->note))continue;
         if(n>=SQ_EVENTS)return -1;
-        w->clip[n++]=(sqe_clip_note){(uint8_t)(s-first),a->note,a->velocity,a->duration};
+        w->clip[n++]=(sqe_clip_note){(uint8_t)(s-first),a->note,a->velocity,a->duration,a->phase};
     }
     if(!n&&sel.scope!=SQE_TRACK)return 0;
     w->clip_count=(uint16_t)n;w->clip_length=b->length[p][sel.track];w->clip_track=(uint8_t)(sel.scope==SQE_TRACK);w->clip_valid=1;return 1;
@@ -72,7 +72,7 @@ int sqe_paste(sqe_work *w,sq_bank *b,unsigned p,unsigned t,unsigned start){
     if(sqe_begin(w,b,p))return -1;
     if(w->clip_track){mp_lane_clear(b,p,t);sq_length(b,p,t,w->clip_length);}
     for(unsigned i=0;i<w->clip_count;i++){
-        const sqe_clip_note *a=&w->clip[i];if(sq_put(b,p,t,start+a->step,a->note,a->velocity,a->duration)!=1)return rollback(w,b,p);
+        const sqe_clip_note *a=&w->clip[i];if(sq_put_timed(b,p,t,start+a->step,a->note,a->velocity,a->duration,a->phase)!=1)return rollback(w,b,p);
     }
     sqe_commit(w);return 1;
 }
@@ -87,28 +87,28 @@ int sqe_transform(sqe_work *w,sq_bank *b,unsigned p,sqe_selection sel,unsigned a
        limits, no overwrites from single-note transposition into another note. */
     for(unsigned i=0;i<n;i++){
         const uint8_t *a=w->scratch+12u+i*5u;
-        if(!matches(sel,a[0],a[1],a[2]))continue;
+        if(!matches(sel,a[0]&7u,a[1],a[2]))continue;
         if(action==SQE_TRANSPOSE){
             int note=(int)a[2]+value;
-            if(note<0||note>127||(sq_get(b,p,a[0],a[1],(unsigned)note)&&!matches(sel,a[0],a[1],(unsigned)note))){w->scratch_size=0;return -3;}
+            if(note<0||note>127||(sq_get(b,p,a[0]&7u,a[1],(unsigned)note)&&!matches(sel,a[0]&7u,a[1],(unsigned)note))){w->scratch_size=0;return -3;}
         }
         changed++;
     }
     if(!changed){w->scratch_size=0;return 0;}
     if(action==SQE_TRANSPOSE||action==SQE_DELETE)for(unsigned i=0;i<n;i++){
         const uint8_t *a=w->scratch+12u+i*5u;
-        if(matches(sel,a[0],a[1],a[2])&&sq_remove(b,p,a[0],a[1],a[2])!=1)return rollback(w,b,p);
+        if(matches(sel,a[0]&7u,a[1],a[2])&&sq_remove(b,p,a[0]&7u,a[1],a[2])!=1)return rollback(w,b,p);
     }
     if(action!=SQE_DELETE)for(unsigned i=0;i<n;i++){
         const uint8_t *a=w->scratch+12u+i*5u;
-        if(!matches(sel,a[0],a[1],a[2]))continue;
+        if(!matches(sel,a[0]&7u,a[1],a[2]))continue;
         int note=a[2],vel=a[3];
         if(action==SQE_TRANSPOSE)note+=value;
         else if(action==SQE_VELOCITY)vel=(vel*value+50)/100;
         else vel+=(int)(rand_next(w)%(unsigned)(2*value+1))-value;
         if(vel<1)vel=1;
         if(vel>127)vel=127;
-        if(sq_put(b,p,a[0],a[1],(unsigned)note,(unsigned)vel,a[4])!=1)return rollback(w,b,p);
+        if(sq_put_timed(b,p,a[0]&7u,a[1],(unsigned)note,(unsigned)vel,a[4],a[0]>>3)!=1)return rollback(w,b,p);
     }
     sqe_commit(w);return 1;
 }

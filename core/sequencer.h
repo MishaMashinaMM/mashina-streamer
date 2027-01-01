@@ -17,21 +17,23 @@ static inline unsigned sq_meter_valid(unsigned beats,unsigned unit){return beats
 static inline unsigned sq_beat_ticks(unsigned unit){return unit==2u?8u:unit==8u?2u:unit==16u?1u:4u;}
 static inline unsigned sq_bar_ticks(unsigned beats,unsigned unit){return sq_meter_valid(beats,unit)?beats*sq_beat_ticks(unit):SQ_BAR;}
 static inline unsigned sq_round_bar(unsigned steps,unsigned bar){return ((steps+bar-1u)/bar)*bar;}
+#define SQ_PHASES 24u /* 96 MIDI PPQN, 24 subdivisions per sixteenth */
 #define SQ_EDGE_MAX 17u /* physical simultaneous voice limit */
 #define SQ_WIRE_SIZE (2u+SQ_PATTERNS*SQ_TRACKS+SQ_POOL_EVENTS*6u)
 /* 1-based event indices, zero is empty. Fixed shared polyphonic event pool,
  * no per-step chord cap; all unused events available to any pattern. */
-typedef struct {uint16_t next;uint8_t note,velocity,duration;} sq_note;
+typedef struct {uint16_t next;uint8_t note,velocity,duration,phase;} sq_note;
 typedef struct {
     uint16_t head[SQ_STORAGE_PATTERNS][SQ_TRACKS][SQ_STEPS];
     sq_note event[SQ_POOL_EVENTS];
     uint16_t free,count,used[SQ_STORAGE_PATTERNS];
     uint8_t length[SQ_STORAGE_PATTERNS][SQ_TRACKS];
+    uint8_t swing; /* 0..12 subdivisions on alternate sixteenths */
 } sq_bank;
-enum {SQ_OFF,SQ_ON,SQ_PREPARE,SQ_CLEAR_STAGE,SQ_STOP,SQ_CLEAR_TRACK,SQ_MUTE_TRACK};
+enum {SQ_OFF,SQ_ON,SQ_PREPARE,SQ_CLEAR_STAGE,SQ_STOP,SQ_CLEAR_TRACK,SQ_MUTE_TRACK,SQ_PREPARE_DELAY};
 typedef void (*sq_emit)(void *,unsigned kind,unsigned track,unsigned note,unsigned velocity);
 typedef struct {
-    const sq_bank *bank;
+    sq_bank *bank;
     volatile uint8_t running,armed,pattern,queued,prepared;
     volatile uint8_t chain,finite,count_in,count_in_wait;
     volatile uint8_t mute_mask,solo_mask;
@@ -43,7 +45,12 @@ typedef struct {
     uint8_t scene_queued_slot[SQ_TRACKS],scene_queued_key[SQ_TRACKS];
     volatile uint8_t step[SQ_TRACKS];
     uint8_t next[SQ_TRACKS];
-    uint8_t release[SQ_TRACKS][128];
+    uint16_t release[SQ_TRACKS][128]; /* duration in low 7 bits, onset phase above */
+    uint16_t replace_tail[SQ_STEPS],replace_count;
+    uint8_t replace_track,replace_armed;
+    struct {uint8_t track,note,velocity,phase,duration;} delayed[SQ_EDGE_MAX];
+    uint8_t delayed_count;
+    uint32_t phase_mask,off_phase_mask;
     volatile uint32_t dropped;
     uint32_t serial;
     uint8_t skip[SQ_TRACKS][128];
@@ -70,7 +77,13 @@ typedef struct {sq_capture_note note[2][128];volatile uint32_t dropped;} sq_capt
 int sq_record_on(sq_bank *,sq_transport *,sq_capture *,unsigned source,unsigned track,unsigned note,unsigned velocity,unsigned next);
 void sq_record_off(sq_bank *,const sq_transport *,sq_capture *,unsigned source,unsigned note,unsigned next);
 void sq_record_finish(sq_bank *,const sq_transport *,sq_capture *,unsigned next);
-void sq_bind(sq_transport *,const sq_bank *);
+void sq_bind(sq_transport *,sq_bank *);
+int sq_prepare_replace(sq_transport *,unsigned pattern,unsigned track);
+unsigned sq_next_phase(const sq_transport *);
+void sq_phase(sq_transport *,unsigned,sq_emit,void *);
+unsigned sq_quant_phase(unsigned phase,unsigned strength,unsigned *next);
+int sq_put_timed(sq_bank *,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
+int sq_record_on_timed(sq_bank *,sq_transport *,sq_capture *,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
 void sq_start(sq_transport *,unsigned pattern);
 /* Wait for the next downbeat, then count 0/1/2 complete bars before launch. */
 void sq_start_counted(sq_transport *,unsigned pattern,unsigned bar,unsigned bars);

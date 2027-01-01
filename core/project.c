@@ -64,6 +64,7 @@ static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,
     if(!old&&!v2&&!v3){
         memcpy(&w->staged_cc,b+220,v4?226u:CC_WIRE_SIZE);
         if(header>=SP_HEADER&&(b[8]||b[9])){w->staged_cc.meter_beats=b[8];w->staged_cc.meter_unit=b[9];}
+        if(header>=SP_HEADER){if(b[10]>100u||b[11]>12u)return -1;w->staged_cc.quant_strength=(uint8_t)(100u-b[10]);w->staged_cc.swing=b[11];}
         if((v4&&w->staged_cc.count>32)||!cc_valid(&w->staged_cc))return -1;
     }
     for(unsigned i=0;i<PV_TRACKS;i++){
@@ -82,6 +83,7 @@ static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,
         if(!pv_note_valid(p))return -1;
     }
     if(v8||v9){if(sq_decode_size(&w->staged_seq,b+SP_HEADER,header-SP_HEADER))return -1;}else sq_init(&w->staged_seq);
+    w->staged_seq.swing=w->staged_cc.swing;
     if(header>=SP_HEADER)for(unsigned i=0;i<PV_TRACKS;i++){
         const uint8_t *q=b+SP_V6_HEADER+2u*i;
         if(q[0]>PV_TIMING_MAX||q[1]>PV_TIMING_MAX)return -1;
@@ -235,6 +237,7 @@ int sp_save_sequence_from(mf_volume *v,st_catalog *cat,const char *name,int repl
         if(!cc_valid(cc))return -1;
         memcpy(w->bytes+220,cc,CC_WIRE_SIZE);
         if(cc->meter_beats!=4u||cc->meter_unit!=4u){w->bytes[8]=cc->meter_beats;w->bytes[9]=cc->meter_unit;}
+        w->bytes[10]=(uint8_t)(100u-cc->quant_strength);w->bytes[11]=cc->swing;
     }else w->bytes[220]=120;
     unsigned count=0;
     for(unsigned i=0;i<PV_TRACKS;i++){

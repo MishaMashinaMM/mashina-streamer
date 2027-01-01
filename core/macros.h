@@ -14,7 +14,7 @@ enum {CT_DRIVE,CT_CHORUS,CT_DELAY,CT_REVERB,CT_CUTOFF,CT_FILTER,CT_RESONANCE,CT_
 typedef struct {uint8_t cc,ch,track,target,flags,lo,hi;} cc_row;
 #define CC_WIRE_SIZE 450u
 /* Meter lives in formerly reserved project header bytes, not the CC wire. */
-typedef struct {uint8_t bpm,count;cc_row row[CC_MAX];uint8_t meter_beats,meter_unit;} cc_bank;
+typedef struct {uint8_t bpm,count;cc_row row[CC_MAX];uint8_t meter_beats,meter_unit,quant_strength,swing;} cc_bank;
 typedef struct {uint32_t high[2],toggled[2];} cc_runtime;
 typedef struct {const char *name;uint8_t max;} cc_spec;
 extern const cc_spec cc_specs[CT_COUNT];

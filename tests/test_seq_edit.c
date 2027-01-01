@@ -10,12 +10,12 @@ static sqe_selection sel(unsigned t,unsigned first,unsigned last,unsigned note,u
 static void same(unsigned p,const uint8_t *image,int size){int n=mp_encode(&b,p,after,sizeof after);assert(n==size&&!memcmp(image,after,(unsigned)n));}
 int main(void){
     sq_init(&b);sqe_init(&w);assert(sizeof w<39620u);
-    sq_length(&b,0,0,32);assert(sq_put(&b,0,0,3,60,90,4)==1&&sq_put(&b,0,0,3,64,70,2)==1);
+    sq_length(&b,0,0,32);assert(sq_put_timed(&b,0,0,3,60,90,4,17)==1&&sq_put(&b,0,0,3,64,70,2)==1);
     assert(sq_put(&b,0,0,6,67,100,1)==1);
     int n=mp_encode(&b,0,before,sizeof before);
     assert(sqe_transform(&w,&b,0,sel(0,3,3,60,SQE_NOTE),SQE_TRANSPOSE,4)==-3);same(0,before,n);
     assert(sqe_transform(&w,&b,0,sel(0,3,6,0,SQE_RANGE),SQE_TRANSPOSE,12)==1);
-    assert(!sq_get(&b,0,0,3,60)&&sq_get(&b,0,0,3,72)->duration==4&&sq_get(&b,0,0,6,79));
+    assert(!sq_get(&b,0,0,3,60)&&sq_get(&b,0,0,3,72)->phase==17&&sq_get(&b,0,0,3,72)->duration==4&&sq_get(&b,0,0,6,79));
     assert(sqe_undo(&w,&b,0,0)==1);same(0,before,n);
     assert(sqe_undo(&w,&b,0,1)==1&&sq_get(&b,0,0,3,72));
     assert(sqe_transform(&w,&b,0,sel(0,3,6,0,SQE_RANGE),SQE_VELOCITY,50)==1);
@@ -25,7 +25,7 @@ int main(void){
     assert(sqe_undo(&w,&b,0,0)==1&&sq_get(&b,0,0,3,72)->velocity==45);
     assert(sqe_copy(&w,&b,0,sel(0,3,6,0,SQE_RANGE))==1&&w.clip_count==3);
     assert(sqe_paste(&w,&b,0,1,14)==-3&&!b.head[0][1][14]);
-    assert(sqe_paste(&w,&b,0,1,4)==1&&sq_get(&b,0,1,4,72)->duration==4&&sq_get(&b,0,1,7,79));
+    assert(sqe_paste(&w,&b,0,1,4)==1&&sq_get(&b,0,1,4,72)->phase==17&&sq_get(&b,0,1,4,72)->duration==4&&sq_get(&b,0,1,7,79));
     assert(!sqe_undo(&w,&b,0,1)); /* paste invalidates redo */
     assert(sqe_undo(&w,&b,0,0)==1&&!b.head[0][1][4]);
     assert(sq_put(&b,0,0,63,91,120,8)==1); /* hidden event preserved by whole-track copy */

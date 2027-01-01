@@ -152,8 +152,9 @@ static unsigned step_history_session,tool_scope,tool_action,tool_last;
 static uint32_t step_history_revision,record_history_revision;
 static unsigned record_history_pending;
 static int tool_transpose=12,tool_velocity=100,tool_random=12;
-enum {TOOL_UNDO,TOOL_REDO,TOOL_COPY,TOOL_PASTE,TOOL_DUPLICATE,TOOL_TRANSPOSE,TOOL_VELOCITY,TOOL_RANDOM,TOOL_DELETE,TOOL_MUTE,TOOL_SOLO,TOOL_UNMUTE,TOOL_COUNT};
-static const char *const tool_actions[]={"UNDO","REDO","COPY","PASTE","DUPLICATE","TRANSPOSE","VELOCITY","RAND VEL","DELETE","MUTE","SOLO","ALL ON"};
+static unsigned tool_quant=100,tool_swing;
+enum {TOOL_UNDO,TOOL_REDO,TOOL_COPY,TOOL_PASTE,TOOL_DUPLICATE,TOOL_TRANSPOSE,TOOL_VELOCITY,TOOL_RANDOM,TOOL_DELETE,TOOL_MUTE,TOOL_SOLO,TOOL_UNMUTE,TOOL_QUANT,TOOL_SWING,TOOL_COUNT};
+static const char *const tool_actions[]={"UNDO","REDO","COPY","PASTE","DUPLICATE","TRANSPOSE","VELOCITY","RAND VEL","DELETE","MUTE","SOLO","ALL ON","QUANT","SWING"};
 static const char *const tool_scopes[]={"NOTE","STEP","RANGE","TRACK"};
 static sqe_work *tools_lease(void){
     if(!sequence_tools&&((uintptr_t)_chop_end-(uintptr_t)_chop_start)>=sizeof(sqe_work)){
@@ -204,7 +205,10 @@ static unsigned rec_pick,rec_wait,rec_delete,rec_cc,rec_ch;
 static uint32_t rec_settle;
 static volatile unsigned mix_gain=PV_LIMIT_OFF,audio_mono,speaker_eq;
 /* 0 stopped, 1 performance, 2 audition. */
-static volatile uint32_t render_gate,gain,audio_late,audio_max_ticks,audio_clipped;
+static volatile uint32_t render_gate,gain,audio_late,audio_max_ticks,audio_clipped,audio_busy_ticks;
+static uint32_t telemetry_at,telemetry_audio;
+static unsigned telemetry_cpu,telemetry_battery=4,telemetry_changed=1; /* 4 unknown, 0..3 calibrated levels */
+static int battery_raw;
 #define MIDI_RING 128u
 #define MIDI_QUEUE 64u
 static volatile uint8_t uart_ring[MIDI_RING] __attribute__((aligned(16)));
@@ -247,6 +251,8 @@ static struct {uint32_t packets,rate,bulk_us,stall_us;uint16_t rx,stall_offset;u
 static const uint32_t record_rates[]={11025,22050,44100};
 static int us_capture_pump(unsigned bulk);
 static void ui_draw(void);
+static void ui_header(unsigned force);
+static void telemetry_service(uint32_t now,unsigned sample_battery);
 static void sequence_pick(void);
 static int pattern_victim(void);
 static void pattern_select_slot(unsigned);
@@ -384,12 +390,15 @@ static void midi_dispatch(unsigned gated){
                 unsigned next=player.clock_edge||player.clock_phase>=PV_GRID_DEN/2u;
                 /* Keep the old pattern's last input on its current step
                    only when the next boundary actually switches banks. */
-                unsigned capture_next=next;
-                if(sequence_transport.armed&&next&&(player.clock_tick+!player.clock_edge)%pv_bar(&player)==0)capture_next=0;
+                unsigned capture_next=next,phase=0;
+                if(!player.clock_edge)phase=sq_quant_phase(player.clock_phase/(PV_GRID_DEN/SQ_PHASES),macros.quant_strength,&capture_next);
+                else capture_next=1;
+                if(sequence_transport.armed&&capture_next&&(player.clock_tick+!player.clock_edge)%pv_bar(&player)==0){capture_next=0;phase=0;}
+                unsigned target=sequence_record==2u?sequence_transport.replace_track:active_slot;
                 if(type==PV_OFF||type==PV_LOCAL_OFF){if(sequence_capture_owner[local][note]==ch&&sequence_capture.note[local][note].active){sq_record_off(&sequence_bank,&sequence_transport,&sequence_capture,local,note,next);sequence_revision++;}}
                 else if(type==PV_PANIC)sq_record_finish(&sequence_bank,&sequence_transport,&sequence_capture,next);
-                else if((type==PV_ON&&ch==tracks[active_slot].channel)||(type==PV_LOCAL_ON&&ch==active_slot)){
-                    if(sq_record_on(&sequence_bank,&sequence_transport,&sequence_capture,local,active_slot,note,local?127u:packed>>16,capture_next)==1){
+                else if((type==PV_ON&&ch==tracks[target].channel)||(type==PV_LOCAL_ON&&ch==target)){
+                    if(sq_record_on_timed(&sequence_bank,&sequence_transport,&sequence_capture,local,target,note,local?127u:packed>>16,capture_next,phase)==1){
                         sequence_capture_owner[local][note]=(uint8_t)ch;pattern_dirty|=1u<<sequence_transport.pattern;sequence_revision++;
                     }
                 }
@@ -432,10 +441,12 @@ void fm1_alnk0_irq(void){
        Master gain precedes the final signed 24-bit clamp. */
     player.sequence_gate=gate_mask;
     if(gated==1u&&(metronome_volume||player.metro_enabled))pv_set_metronome(&player,metronome_volume,metronome_always||(sequence_record&&(sequence_transport.running||sequence_transport.armed)));
+    unsigned replace_pending=sequence_transport.replace_armed;uint32_t launch_before=sequence_transport.launch_serial;
     if(gated==1u)audio_clipped+=pv_render_fx(&player,abuf+half*HALF_WORDS,HALF_FRAMES,&output_state,&effects,&project_eq,mix_gain,audio_mono,speaker_eq,gain);
     else audio_clipped+=pv_render_stereo(gated?&player:0,abuf+half*HALF_WORDS,HALF_FRAMES,
                                   &output_state,mix_gain,audio_mono,speaker_eq,gain);
-    uint32_t elapsed=fm1_ticks()-t;
+    if(replace_pending&&sequence_transport.launch_serial!=launch_before&&sequence_transport.replace_count){pattern_dirty|=1u<<sequence_transport.pattern;sequence_revision++;}
+    uint32_t elapsed=fm1_ticks()-t;audio_busy_ticks+=elapsed;
     if(elapsed>audio_max_ticks)audio_max_ticks=elapsed;
     if(fm1_audio_free_half()!=half)audio_late++;
 }
@@ -982,7 +993,7 @@ static void sequence_knobs(const int32_t k[7]){
     unsigned changed=0,history=0;
     if(!sequence_busy()&&((seq_page==2&&(k[2]||k[3]||(k[0]&&(stable&NEXT))))||(seq_page==3&&k[1]&&!k[0])))history=tools_begin();
     if(seq_page==2&&(k[0]||k[1]||k[4]||k[6])){sequence_step_route=0;tools_flush_step();step_history_session=0;}
-    if(seq_page==3&&k[2]&&!sequence_record&&sequence_busy()&&clamped(sequence_step_keys?1u:0u,k[2],2u)==2u)tools_record_begin();
+    if(seq_page==3&&k[2]&&!sequence_record&&sequence_busy()&&clamped(sequence_step_keys?1u:0u,k[2],3u)==2u)tools_record_begin();
     uint32_t ie=fm1_icfg();fm1_irq_off();
     unsigned old=sequence_pattern,track=active_slot;
     if(seq_page==2){
@@ -1026,7 +1037,7 @@ static void sequence_knobs(const int32_t k[7]){
             }
         }
     }else{
-        if(k[0]&&sequence_transport.count_in){sequence_status="CANCEL COUNT-IN TO CHANGE PATTERN";}
+        if(k[0]&&(sequence_transport.count_in||sequence_record==2u)){sequence_status="CANCEL COUNT-IN TO CHANGE PATTERN";}
         else if(k[0]){
             unsigned p=sequence_pattern;
             do {unsigned next=clamped(p,k[0]>0?1:-1,SQ_PATTERNS-1u);if(next==p)break;p=next;
@@ -1041,11 +1052,14 @@ static void sequence_knobs(const int32_t k[7]){
             else{unsigned len=1u+clamped(sequence_bank.length[sequence_pattern][active_slot]-1u,k[1],SQ_STEPS-1u);
                 if(len!=sequence_bank.length[sequence_pattern][active_slot]){sq_length(&sequence_bank,sequence_pattern,active_slot,len);pattern_dirty|=1u<<sequence_pattern;changed=1;}sequence_pick();}
         }
-        if(k[2]&&sequence_transport.count_in){sequence_status="PLAY: CANCEL COUNT-IN";}
+        if(k[2]&&(sequence_transport.count_in||sequence_transport.replace_armed)){sequence_status="PLAY: CANCEL COUNT-IN";}
         else if(k[2]){
-            unsigned current=sequence_record?2u:sequence_step_keys?1u:0u,mode=clamped(current,k[2],2u);
-            if(mode!=2u&&sequence_record){sq_record_finish(&sequence_bank,&sequence_transport,&sequence_capture,0);sequence_revision++;}
-            sequence_record=mode==2u;sequence_step_keys=mode==1u;
+            unsigned current=sequence_record?sequence_record+1u:sequence_step_keys?1u:0u,mode=clamped(current,k[2],3u);
+            if((mode==3u||current==3u)&&sequence_busy())sequence_status="STOP TO CHANGE REPLACE";
+            else{
+                if(mode<2u&&sequence_record){sq_record_finish(&sequence_bank,&sequence_transport,&sequence_capture,0);sequence_revision++;}
+                sequence_record=mode>=2u?mode-1u:0u;sequence_step_keys=mode==1u;
+            }
         }
         if(k[3]){macros.bpm=(uint8_t)(40u+clamped(macros.bpm-40u,k[3],200));effects.bpm=macros.bpm;pv_set_bpm(&player,macros.bpm);}
     }
@@ -1835,11 +1849,14 @@ static void tool_knobs(const int32_t k[7]){
     tool_scope=clamped(tool_scope,k[0],SQE_SCOPES-1u);
     unsigned len=sequence_bank.length[sequence_pattern][active_slot];
     tool_last=clamped(tool_last,k[1],len-1u);
-    tool_action=clamped(tool_action,k[2],TOOL_COUNT-1u);
+    unsigned prior=tool_action;tool_action=clamped(tool_action,k[2],TOOL_COUNT-1u);
+    if(prior!=tool_action){tool_quant=macros.quant_strength;tool_swing=macros.swing;}
     if(k[3]){
         if(tool_action==TOOL_TRANSPOSE)tool_transpose=(int)clamped((unsigned)(tool_transpose+48),k[3],96)-48;
         else if(tool_action==TOOL_VELOCITY)tool_velocity=(int)(1u+clamped((unsigned)tool_velocity-1u,k[3],199));
         else if(tool_action==TOOL_RANDOM)tool_random=(int)clamped((unsigned)tool_random,k[3],126);
+        else if(tool_action==TOOL_QUANT)tool_quant=clamped(tool_quant,k[3],100);
+        else if(tool_action==TOOL_SWING)tool_swing=clamped(tool_swing,k[3],12);
     }
     if(k[4]){active_slot=clamped(active_slot,k[4],PV_TRACKS-1u);sequence_pick();tool_last=sequence_step;}
     if(k[6]){sequence_step=clamped(sequence_step,k[6],sequence_bank.length[sequence_pattern][active_slot]-1u);sequence_pick();}
@@ -1848,6 +1865,12 @@ static void tool_knobs(const int32_t k[7]){
 static void tool_apply(unsigned b){
     dirty=1;
     if(b&PREV){seq_page=2;sequence_status="EDIT TOOLS CLOSED";song_routes();return;}
+    if(tool_action==TOOL_QUANT||tool_action==TOOL_SWING){
+        if(sequence_busy()||sequence_record||song_run||scene_mode){sequence_status="STOP SEQ / REC FIRST";return;}
+        if(tool_action==TOOL_QUANT)macros.quant_strength=(uint8_t)tool_quant;
+        else macros.swing=sequence_bank.swing=(uint8_t)tool_swing;
+        sequence_status="TIMING UPDATED | SAVE PROJECT";return;
+    }
     if(tool_action>=TOOL_MUTE){
         uint32_t ie=fm1_icfg();fm1_irq_off();
         unsigned mute=sequence_transport.mute_mask,solo=sequence_transport.solo_mask;
@@ -2520,7 +2543,7 @@ static void project_action(void){
     vol.errors=0;
     int rc=save_op==0?sp_load_sequence(&vol,&catalog,name,&arena.project,tracks,&catalog,&project_eq,&macros,&sequence_bank):
         sp_save_sequence_from(&vol,&catalog,name,save_op==1,&arena.project,tracks,write_sector,sync_usb,project_progress,0,&project_eq,&macros,&sequence_bank,project_name,pattern_dirty);
-    if(!rc&&save_op==0){sq_bind(&sequence_transport,&sequence_bank);memset(&sequence_capture,0,sizeof sequence_capture);sequence_pattern=sequence_step=0;sequence_pick();}
+    if(!rc&&save_op==0){tool_quant=macros.quant_strength;tool_swing=macros.swing;sq_bind(&sequence_transport,&sequence_bank);memset(&sequence_capture,0,sizeof sequence_capture);sequence_pattern=sequence_step=0;sequence_pick();}
     if(save_op!=0){ui_clear(186,54);}
     if(!rc){
         if(save_op==0){pattern_reset();for(unsigned p=0;p<SQ_PATTERNS;p++)if(pattern_dirty&(1u<<p)){sequence_pattern=p;break;}sequence_pick();}
@@ -2665,7 +2688,7 @@ static void record_service(void){
     /* No other screen redraw, ADC, CC, cache rebuild, idle delay or preview
        during capture. Meter changes use short local transfers. */
     uint32_t now=fm1_ticks();
-    if(now-record_at>=250u*TICKS_MS){record_at=now;record_draw_live();}
+    if(now-record_at>=250u*TICKS_MS){record_at=now;record_draw_live();telemetry_service(now,0);ui_header(0);}
 }
 static void start_audio(unsigned audition){
     if(!mounted)return;
@@ -2741,7 +2764,14 @@ static void play_action(void){
         if(song_run){song_stop();return;}
         sequence_export_confirm=0;
         if(!mounted){mount_usb();dirty=1;return;}
-        if(!sequence_busy()&&sequence_record&&!pattern_loading&&render_gate==1u&&player.sequence)tools_record_begin();
+        unsigned replace_ready=0;
+        if(!sequence_busy()&&sequence_record&&!pattern_loading&&render_gate==1u&&player.sequence){
+            tools_record_begin();
+            if(sequence_record==2u){
+                if(!record_history_pending||sq_prepare_replace(&sequence_transport,sequence_pattern,active_slot)){sequence_status="REPLACE NEEDS UNDO SPACE";dirty=1;return;}
+                replace_ready=1;
+            }
+        }
         uint32_t ie=fm1_icfg();fm1_irq_off();
         if(sequence_busy()){if(sequence_record)sq_record_finish(&sequence_bank,&sequence_transport,&sequence_capture,0);sequence_record=0;pv_seq_stop(&player);sequence_status="SEQUENCE STOPPED";}
         else if(pattern_loading)sequence_status="WAIT PATTERN LOAD";
@@ -2750,7 +2780,7 @@ static void play_action(void){
             /* Start a silent REC-only count immediately; a sounding or
                free-running clock stays phase-continuous until its next bar. */
             if(count&&!metronome_always)(void)pv_reset_grid(&player);
-            sq_start_counted(&sequence_transport,sequence_pattern,musical_bar(),count);sequence_status="WAIT FOR DOWNBEAT";
+            sq_start_counted(&sequence_transport,sequence_pattern,musical_bar(),count);sequence_transport.replace_armed=(uint8_t)replace_ready;sequence_status="WAIT FOR DOWNBEAT";
         }
         else sequence_status="WAIT MIDI READY";
         fm1_icfg_set(ie);fm1_irq_on();dirty=1;return;
@@ -2779,6 +2809,47 @@ static void ui_timing_status(void){
     str_add(s,&n," X:");count_add(s,&n,player.quant_drops,999u);
     str_add(s,&n," R:");count_add(s,&n,player.sync_rejects,999u);
     textline(201,render_gate==1u?s:"GRID PAUSED",WHITE,1);
+}
+/* Measured audio IRQ duty cycle; no inferred total CPU percentage.
+ * Battery levels use the established MASHINA PB1 thresholds. */
+static void telemetry_service(uint32_t now,unsigned sample_battery){
+    if(now-telemetry_at<1000u*TICKS_MS)return;
+    unsigned old_cpu=telemetry_cpu,old_batt=telemetry_battery;
+    uint32_t wall=now-telemetry_at,busy=audio_busy_ticks;
+    uint32_t used=busy-telemetry_audio;telemetry_audio=busy;telemetry_at=now;
+    telemetry_cpu=used>=wall?100u:(unsigned)(used/(wall/100u));
+    if(sample_battery){
+        int raw=fm1_adc_read(FM1_ADC_BATT);
+        if(raw>0){battery_raw=battery_raw?(battery_raw*3+raw+2)/4:raw;
+            telemetry_battery=battery_raw>=591?3u:battery_raw>=561?2u:battery_raw>=531?1u:0u;}
+        else telemetry_battery=4;
+    }
+    if(old_cpu!=telemetry_cpu||old_batt!=telemetry_battery)telemetry_changed=1;
+}
+static void ui_header(unsigned force){
+    telemetry_changed=0;
+    static unsigned old_cpu=255,old_battery=255;
+    static int old_oct=99;
+    char s[40]={0};unsigned n=0;int oct=keyboard_octave;
+    if(force)text_region(3,5,60,"STREAMER",BLUE,0,1,0);
+    if(force||oct!=old_oct){
+        old_oct=oct;str_add(s,&n,"OCT ");if(oct)s[n++]=oct<0?'-':'+';num_add(s,&n,oct<0?-oct:oct);
+        text_region(66,5,54,s,WHITE,0,1,0);
+    }
+    if(force||telemetry_cpu!=old_cpu){
+        old_cpu=telemetry_cpu;n=0;s[0]=0;str_add(s,&n,"CPU ");num_add(s,&n,telemetry_cpu);str_add(s,&n,"%");
+        text_region(124,5,54,s,telemetry_cpu>=90?RED:telemetry_cpu>=70?0xffe0u:GREEN,0,1,0);
+    }
+    if(force||telemetry_battery!=old_battery){
+        old_battery=telemetry_battery;
+        static const char *const levels[]={"0/3","1/3","2/3","3/3","?"};
+        uint16_t color=telemetry_battery==0?RED:telemetry_battery==4?WHITE:GREEN;
+        lcd_fill(184,5,18,8,0);lcd_fill(184,5,15,1,color);lcd_fill(184,12,15,1,color);
+        lcd_fill(184,6,1,6,color);lcd_fill(198,6,1,6,color);lcd_fill(199,7,2,4,color);
+        for(unsigned i=0;i<3u&&telemetry_battery!=4u&&i<telemetry_battery;i++)lcd_fill(186+4u*i,7,3,4,color);
+        lcd_sync();UI_TRANSFER_YIELD();
+        text_region(205,5,33,levels[telemetry_battery],color,0,1,0);
+    }
 }
 static void ui_status(void){
     char s[40]={0};unsigned n=0;
@@ -2885,9 +2956,9 @@ static void ui_browser(void){
     if(screen==SEL){str_add(s,&n,"SEL  STREAMER");textline(27,s,BLUE,1);}
     else{
         str_add(s,&n,t->mode==ST_MAP?"ENV 1/3 T":"ENV T");num_add(s,&n,active_slot+1);str_add(s,&n,": ");str_add(s,&n,mode_name(t->mode));
-        textline(5,s,BLUE,2);
+        textline(21,s,BLUE,1);
         unsigned map_state=t->mode==ST_MAP?st_map_status(t,browser_reference()):ST_MAP_UNASSIGNED;
-        textline(27,t->mode!=ST_MAP?"":map_state==ST_MAP_SELECTED?"MAP: SELECTED WAV":map_state==ST_MAP_OTHER?"MAP: OTHER WAV":"MAP: UNASSIGNED",map_state==ST_MAP_SELECTED?GREEN:BLUE,1);
+        textline(30,t->mode!=ST_MAP?"":map_state==ST_MAP_SELECTED?"MAP: SELECTED WAV":map_state==ST_MAP_OTHER?"MAP: OTHER WAV":"MAP: UNASSIGNED",map_state==ST_MAP_SELECTED?GREEN:BLUE,1);
     }
     /* Equal six-pixel inset from the cell's left and top edges.
        Independent retained regions allow the note to be twice the size
@@ -2947,8 +3018,8 @@ static void ui_env_note(void){
     const st_track *t=&tracks[active_slot];const pv_note_params *p=&t->notes[t->note];
     char s[40]={0};unsigned n=0;
     str_add(s,&n,env_page==1?"ENV 2/3 T":"ENV 3/3 T");num_add(s,&n,active_slot+1);str_add(s,&n,": MAP");
-    textline(5,s,BLUE,2);
-    textline(27,t->map[t->note].cluster?"NOTE ASSIGNED":"NOTE UNASSIGNED",t->map[t->note].cluster?GREEN:BLUE,1);
+    textline(21,s,BLUE,1);
+    textline(30,t->map[t->note].cluster?"NOTE ASSIGNED":"NOTE UNASSIGNED",t->map[t->note].cluster?GREEN:BLUE,1);
     s[0]=0;n=0;num_add(s,&n,t->note);home_cell(0,"K1 NOTE",s);
     if(env_page==1){
         s[0]=0;n=0;num_add(s,&n,100-p->attenuation);str_add(s,&n,"%");home_cell(1,"K2 VOLUME",s);
@@ -2967,6 +3038,15 @@ static void pattern_cell(unsigned k,const char *label,const char *value){
     border(x,y,120,42);ui_k_option(x,y,120,label,WHITE);
     text_region(x+6,y+19,108,value,GREEN,0,2,1);
 }
+static void home_row(unsigned k,const char *label,const char *value){
+    static const char *const keys[]={"K1","K2","K3","K4"};
+    unsigned y=47u+k*32u;
+    border(4,y,232,30);
+    text_region(8,y+8,24,keys[k],BLUE,0,2,0);
+    text_region(38,y+8,120,label,WHITE,0,2,0);
+    /* The widest labels and values do not overlap: use compact names. */
+    text_region(160,y+8,72,value,GREEN,0,2,0);
+}
 static void ui_home(void){
     if(calibration==2){
         static const char *const names[]={"K1","K2","K3","K4","PRESETS","SELECT"};
@@ -2981,32 +3061,33 @@ static void ui_home(void){
         textline(115,"6 TRACKS / PCM16 MONO WAV",WHITE,1);
         textline(145,"SELECT: BACK",BLUE,1);return;
     }
-    textline(31,home_page==2?"HOME | METRONOME 3/3":home_page?"HOME | AUDIO 2/3":"HOME | CONTROLS 1/3",BLUE,1);
+    text_region(0,25,240,home_page==2?"METRONOME 3/3":home_page?"AUDIO 2/3":"CONTROLS 1/3",BLUE,0,2,1);
     if(!home_page){
         static const char *const holds[]={"0.3 S","0.4 S","0.5 S","0.6 S"};
         static const char *const leds[]={"OFF","DIM","HIGH"};
-        home_cell(0,"K1 HOLD TIME",holds[hold_setting]);
-        home_cell(1,"K2 KNOB SPEEDUP",knob_speed?"ON":"OFF");
-        home_cell(2,"K3 LED GLOW",leds[led_setting]);
-        home_cell(3,"K4 CALIBRATION",calibration?"HOLD PLAY":"OPEN");
+        home_row(0,"HOLD TIME",holds[hold_setting]);
+        home_row(1,"KNOB SPEED",knob_speed?"ON":"OFF");
+        home_row(2,"LED GLOW",leds[led_setting]);
+        home_row(3,"CALIBRATE",calibration?"PLAY":"OPEN");
     }else if(home_page==1){
         static const char *const eq[]={"FLAT","LOWCUT","BASS+"};
         static const char *const lim[]={"OFF","LITE","FULL"};
-        home_cell(0,"K1 AUDIO OUT",audio_mono?"MONO":"STEREO");
-        home_cell(1,"K2 SPEAKER EQ",eq[speaker_eq]);
-        home_cell(2,"K3 MIX GAIN",lim[mix_gain]);
-        home_cell(3,"K4 ABOUT","OPEN");
+        home_row(0,"AUDIO OUT",audio_mono?"MONO":"STEREO");
+        home_row(1,"SPEAKER EQ",eq[speaker_eq]);
+        home_row(2,"MIX GAIN",lim[mix_gain]);
+        home_row(3,"ABOUT","OPEN");
     }else{
-        char s[40]={0};unsigned n=0;num_add(s,&n,metronome_volume);str_add(s,&n,"%");pattern_cell(0,"K1 CLICK VOL",s);
-        n=0;s[0]=0;num_add(s,&n,macros.meter_beats);pattern_cell(1,"K2 NUMERATOR",s);
-        n=0;s[0]=0;num_add(s,&n,macros.meter_unit);pattern_cell(2,"K3 DENOMINATOR",s);
-        pattern_cell(3,"K4 CLICK MODE",metronome_always?"ALWAYS":"REC ONLY");
+        char s[40]={0};unsigned n=0;num_add(s,&n,metronome_volume);str_add(s,&n,"%");home_row(0,"CLICK VOL",s);
+        n=0;s[0]=0;num_add(s,&n,macros.meter_beats);home_row(1,"NUMERATOR",s);
+        n=0;s[0]=0;num_add(s,&n,macros.meter_unit);home_row(2,"DENOM.",s);
+        home_row(3,"CLICK MODE",metronome_always?"ALWAYS":"REC");
         static const char *const counts[]={"OFF","1 BAR","2 BARS"};
-        n=0;s[0]=0;str_add(s,&n,"PRESETS: COUNT-IN ");str_add(s,&n,counts[metronome_countin]);textline(145,s,GREEN,1);
-        textline(163,"0% = SILENT | REALTIME COUNT-IN",BLUE,1);
-        n=0;s[0]=0;num_add(s,&n,macros.meter_beats);str_add(s,&n,"/");num_add(s,&n,macros.meter_unit);str_add(s,&n," | ");num_add(s,&n,musical_bar());str_add(s,&n," STEPS / BAR");textline(184,s,WHITE,1);
-        textline(213,meter_rejected?"STOP SOUND / TRANSPORT TO EDIT":"METER SAVED WITH PROJECT",meter_rejected?RED:BLUE,1);
+        text_region(8,183,124,"COUNT-IN",WHITE,0,2,0);
+        text_region(140,183,92,counts[metronome_countin],GREEN,0,2,1);
+        textline(204,meter_rejected?"STOP SOUND TO EDIT METER":"PRESET: COUNT-IN",meter_rejected?RED:WHITE,1);
     }
+    if(home_page==2)textline(216,"SELECT: PAGE",BLUE,1);
+    else text_region(0,203,240,"SELECT: PAGE",BLUE,0,2,1);
 }
 static void ui_sequence(void){
     if(seq_page==SEQ_TOOLS_PAGE){
@@ -3019,6 +3100,8 @@ static void ui_sequence(void){
         if(tool_action==TOOL_TRANSPOSE){if(tool_transpose<0){s[n++]='-';num_add(s,&n,(unsigned)-tool_transpose);}else{if(tool_transpose>0)s[n++]='+';num_add(s,&n,(unsigned)tool_transpose);}}
         else if(tool_action==TOOL_VELOCITY){num_add(s,&n,(unsigned)tool_velocity);str_add(s,&n,"%");}
         else if(tool_action==TOOL_RANDOM){str_add(s,&n,"+/-");num_add(s,&n,(unsigned)tool_random);}
+        else if(tool_action==TOOL_QUANT){num_add(s,&n,tool_quant);str_add(s,&n,"%");}
+        else if(tool_action==TOOL_SWING){num_add(s,&n,50u+(tool_swing*50u+12u)/24u);str_add(s,&n,"%");}
         else if(tool_action==TOOL_MUTE)str_add(s,&n,sequence_transport.mute_mask&(1u<<active_slot)?"MUTED":"ON");
         else if(tool_action==TOOL_SOLO)str_add(s,&n,sequence_transport.solo_mask&(1u<<active_slot)?"SOLO":"OFF");
         else str_add(s,&n,"--");
@@ -3029,7 +3112,9 @@ static void ui_sequence(void){
         num_add(s,&n,sequence_tools&&sequence_tools->pattern==sequence_pattern?sequence_tools->count-sequence_tools->pos:0);textline(155,s,WHITE,1);
         n=0;s[0]=0;str_add(s,&n,"MUTE ");for(unsigned t=0;t<6;t++)s[n++]=(sequence_transport.mute_mask&(1u<<t))?(char)('1'+t):'-';
         str_add(s,&n," SOLO ");for(unsigned t=0;t<6;t++)s[n++]=(sequence_transport.solo_mask&(1u<<t))?(char)('1'+t):'-';s[n]=0;textline(170,s,GREEN,1);
-        textline(185,"PRESETS: TRACK | ALGO: START",BLUE,1);
+        if(tool_action==TOOL_QUANT)textline(185,"REALTIME INPUT: GRID STRENGTH",BLUE,1);
+        else if(tool_action==TOOL_SWING)textline(185,"50% STRAIGHT | 75% MAX SWING",BLUE,1);
+        else textline(185,"PRESETS: TRACK | ALGO: START",BLUE,1);
         textline(201,"OCT+ APPLY | OCT- PIANO ROLL",WHITE,1);textline(213,"SELECT: PAGE | PLAY: RUN/STOP",BLUE,1);return;
     }
     if(seq_page>=8){
@@ -3128,7 +3213,7 @@ static void ui_sequence(void){
         else{str_add(s,&n,"RAM ");num_add(s,&n,sequence_pattern+1u);}
         if(pattern_dirty&(1u<<sequence_pattern))str_add(s,&n,"*");
         str_add(s,&n," | ");num_add(s,&n,sequence_step/16u+1u);str_add(s,&n,"/");num_add(s,&n,(sequence_bank.length[sequence_pattern][active_slot]+15u)/16u);
-        if(sequence_record)str_add(s,&n," REC");else if(sequence_step_keys)str_add(s,&n," STEP KEYS");
+        if(sequence_record==2u)str_add(s,&n," REPLACE");else if(sequence_record)str_add(s,&n," REC");else if(sequence_step_keys)str_add(s,&n," STEP KEYS");
         textline(31,s,sequence_record?RED:BLUE,1);
         unsigned playhead=sequence_transport.running&&!sequence_transport.scene&&sequence_transport.pattern==sequence_pattern?sequence_transport.step[active_slot]:UINT32_MAX;
         ui_piano_roll(&sequence_bank,sequence_pattern,active_slot,sequence_step,sequence_note,playhead,sequence_record?&sequence_capture:0,sequence_transport.serial,sq_beat_ticks(macros.meter_unit),musical_bar());
@@ -3143,7 +3228,7 @@ static void ui_sequence(void){
         n=0;s[0]=0;if(pattern_cache[sequence_pattern].parent)name_add(s,&n,pattern_cache[sequence_pattern].file.name,(unsigned)strlen(pattern_cache[sequence_pattern].file.name)-4u);else{str_add(s,&n,"RAM ");num_add(s,&n,sequence_pattern+1u);}
         if(pattern_dirty&(1u<<sequence_pattern))str_add(s,&n,"*");
         pattern_cell(0,"K1 PATTERN",s);n=0;s[0]=0;num_add(s,&n,sequence_bank.length[sequence_pattern][active_slot]);pattern_cell(1,"K2 LENGTH",s);
-        pattern_cell(2,"K3 ENTRY",sequence_record?"REALTIME":sequence_step_keys?"STEP KEYS":"OFF");n=0;s[0]=0;num_add(s,&n,macros.bpm);pattern_cell(3,"K4 BPM",s);
+        pattern_cell(2,"K3 ENTRY",sequence_record==2u?"REPLACE":sequence_record?"OVERDUB":sequence_step_keys?"STEP KEYS":"OFF");n=0;s[0]=0;num_add(s,&n,macros.bpm);pattern_cell(3,"K4 BPM",s);
         ui_seq_overview(&sequence_bank,sequence_pattern,active_slot,WHITE);
         static const char *const counts[]={"OFF","1 BAR","2 BARS"};
         n=0;s[0]=0;str_add(s,&n,"PRESETS: TRACK | COUNT-IN ");str_add(s,&n,counts[metronome_countin]);textline(201,s,BLUE,1);
@@ -3560,7 +3645,7 @@ static void ui_draw(void){
     if(ui_begin_view(&last_view,view)){
         for(unsigned i=0;i<4;i++)eq_old[i]=127;
         last_save_op=UINT32_MAX;record_meter_init=0;ui_roll_reset();if(screen==EDIT)editor.plot_dirty=1;
-        if(screen!=ENV)textline(5,"MASHINA STREAMER",BLUE,2);
+        ui_header(1);
     }
     /* K1 changes only the operation body, never the page/header/frame. */
     if(screen==SAVE&&save_op!=last_save_op){
@@ -3583,6 +3668,7 @@ static void ui_draw(void){
            after save, not by ordinary knob updates. */
         if(save_done==1){project_progress(&save_done,SP_COMPLETE,100);save_done=2;}
     }else ui_status();
+    ui_header(0);
 }
 static void fm1_fault(const fm1_crash_t *c){
     (void)c;fm1_audio_stop();fm1_usb_host_off();fm1_enter_uboot();
@@ -3596,7 +3682,7 @@ void fm1_cstart(void){
     const uint32_t *rs=_ram_text_load;
     for(uint32_t *d=(uint32_t *)_ram_text_start;d<(uint32_t *)_ram_text_end;d++)*d=*rs++;
     __asm__ volatile("csync" ::: "memory");
-    fm1_time_init();fm1_wdt_arm(0x0D);
+    fm1_time_init();telemetry_at=fm1_ticks();fm1_wdt_arm(0x0D);
     if(boot_pending==BOOT_PENDING){boot_pending=0;fm1_enter_uboot();}
     boot_pending=BOOT_PENDING;
     fm1_irq_init();fm1_mailbox_clear();
@@ -3617,6 +3703,7 @@ void fm1_cstart(void){
         if(frame==SPLASH_FRAMES)break;
         if(frame!=shown){fm1_wdt_feed();splash_wave(frame);shown=frame;}
     }
+    telemetry_service(fm1_ticks(),1);
     ui_draw(); /* HOME transition starts at the three-second deadline. */
     /* Re-sample panel and master after the splash, not stale startup input. */
     panel_raw=keys_scan(&enc,k,1,panel_page_led,0,&boot_notes);
@@ -3691,7 +3778,7 @@ void fm1_cstart(void){
         sequence_step_route=step_route;
         cc_service();
         master_refresh(0);
-        uint32_t now=fm1_ticks();perf_service(now);
+        uint32_t now=fm1_ticks();perf_service(now);telemetry_service(now,1);
         if(mounted&&!buffering&&!pv_active(&player)&&!pv_pending(&player)&&now-media_at>=(us_devices.hub_address?500u:100u)*TICKS_MS){
             media_at=now;if(!us_media_present())disconnect("USB REMOVED");
         }
@@ -3708,6 +3795,7 @@ void fm1_cstart(void){
         ui_refill_state=1;
         if(dirty&&(!playing||pv_headroom(&player))){dirty=0;ui_draw();seen_count_status=count_status;}
         else if(playing&&pv_headroom(&player)&&(count_status!=seen_count_status||now-screen_at>=250u*TICKS_MS)){screen_at=now;ui_status();seen_count_status=count_status;}
+        if(telemetry_changed&&(!playing||pv_headroom(&player)))ui_header(0);
         unsigned draw_error=ui_refill_state==2u;ui_refill_state=0;
         if(draw_error)disconnect(pending_stop?"STOPPED - REMOUNT USB":"USB READ ERROR");
         if(!playing&&!buffering)fm1_delay_ms(1);

@@ -3,7 +3,7 @@
 /* FM-1 SARADC: PB6 = MASTER pot (ch4),
  * PB1 = battery divider (ch3). Polled, 10 bit, from the main loop.
  *
- *   fm1_adc_init()        MASTER pin analog input, no pulls
+ *   fm1_adc_init()        MASTER and battery pins analog input, no pulls
  *   fm1_adc_read(ch)      0..1023, -1 on timeout
  */
 #pragma once
@@ -15,10 +15,10 @@
 #define FM1_WLA_CON0 (*(volatile uint32_t *)0x11900u)
 enum { FM1_ADC_BATT = 3, FM1_ADC_MASTER = 4 };
 
-/* Derived from the verified MASHINA ADC driver; only PB6 is configured. */
+/* Derived from the verified MASHINA ADC driver; PB1 battery and PB6 MASTER. */
 static void fm1_adc_init(void)
 {
-    uint32_t m = (1u << 6); /* STREAMER uses only MASTER; leave PB1 untouched. */
+    uint32_t m = (1u << 6)|(1u << 1);
     FM1_PR(FM1_PB, FM1_DIE) &= ~m;
     FM1_PR(FM1_PB, FM1_PU) &= ~m;
     FM1_PR(FM1_PB, FM1_PD) &= ~m;
