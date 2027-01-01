@@ -157,6 +157,7 @@ unsigned pv_pending(const pv_player *p);
    identity keeps sequencer note-offs/stop isolated from live MIDI/keys. */
 void pv_seq_attach(pv_player *,sq_transport *,unsigned gate_mask);
 void pv_seq_stop(pv_player *);
+void pv_seq_mixer(pv_player *,unsigned mute,unsigned solo);
 void pv_event(pv_player *p,unsigned e,unsigned gate);
 void pv_event_mask(pv_player *p,unsigned e,unsigned gate_mask);
 int pv_service(pv_player *p);

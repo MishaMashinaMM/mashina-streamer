@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="firmware-version" content="0.18.0">
-<title>MASHINA STREAMER v0.18.0 — User Manual</title>
+<meta name="firmware-version" content="0.19.0">
+<title>MASHINA STREAMER v0.19.0 — User Manual</title>
 <style>
 :root{color-scheme:light;--ink:#18252a;--muted:#52646b;--accent:#096750;--blue:#285c82;--paper:#fff;--line:#d7e1e3;--wash:#f2f7f6}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:1rem}body{margin:0;background:#eaf0ef;color:var(--ink);font:16px/1.63 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}a{color:var(--accent);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}a:focus-visible{outline:3px solid #2a9074;outline-offset:3px}.layout{max-width:1340px;margin:auto;display:grid;grid-template-columns:245px minmax(0,1fr);gap:30px;padding:25px}.toc{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto;padding:15px 17px 20px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}.toc strong{display:block;font-size:13px;letter-spacing:.08em;margin:4px 0 12px}.toc a{display:block;padding:5px 0;text-decoration:none;color:var(--ink);font-size:14px}.toc a:hover{color:var(--accent);text-decoration:underline}.toc .sub{padding-left:17px;color:var(--muted)}main{min-width:0;background:var(--paper);padding:clamp(20px,4vw,55px);border:1px solid var(--line);border-radius:12px}.hero{border-bottom:4px solid var(--accent);padding:0 0 25px;margin-bottom:28px}.eyebrow{font:700 12px/1.5 system-ui;letter-spacing:.13em;color:var(--accent);text-transform:uppercase}h1{font-size:clamp(30px,5vw,50px);letter-spacing:-.045em;line-height:1.05;margin:10px 0 8px}h2{font-size:28px;line-height:1.2;letter-spacing:-.025em;margin:43px 0 12px;border-bottom:1px solid var(--line);padding-bottom:10px}h3{font-size:20px;line-height:1.3;margin:26px 0 8px}h4{margin:17px 0 4px;font-size:16px}p{margin:8px 0 14px}.lead{font-size:19px;color:var(--muted);max-width:760px}.version{font-weight:750;color:var(--accent);font-size:16px}ul,ol{padding-left:24px}li{margin:5px 0}kbd,code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.91em;overflow-wrap:anywhere}kbd{background:#e8f2ef;color:#154b3c;padding:1px 5px;border:1px solid #c4d9d2;border-radius:4px;font-weight:700;white-space:nowrap}code{background:#f1f5f5;padding:1px 4px;border-radius:3px}pre{font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;background:#f2f6f6;padding:16px;border-radius:7px;border:1px solid var(--line);overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;margin:14px 0 20px;font-size:.94em}caption{text-align:left;font-weight:700;margin-bottom:5px}th,td{text-align:left;vertical-align:top;padding:9px 11px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{background:#e9f2ef;color:#184639}tbody tr:nth-child(even){background:#f7f9f9}.scroll{overflow-x:auto}.note,.warning{padding:13px 16px;margin:17px 0;border-left:4px solid var(--accent);background:var(--wash);border-radius:0 6px 6px 0}.warning{background:#fff6e7;border-color:#ae6413}.small{font-size:14px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:15px 0}.card{border:1px solid var(--line);border-radius:8px;padding:14px}.card strong{color:var(--accent)}.card p{margin:5px 0 0}.matrix{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:12px 0}.key{background:#203239;color:white;border-radius:5px;text-align:center;padding:8px 4px;font-size:13px;line-height:1.4}.key b{display:block;color:#b8e8d4;font-size:16px}.key.white{background:#eaf3ef;border:1px solid #c8d9d1;color:#172d27}.key.white b{color:var(--accent)}footer{margin-top:45px;border-top:1px solid var(--line);padding-top:16px;color:var(--muted);font-size:14px}
@@ -43,7 +43,7 @@
 <header class="hero" id="top">
 <div class="eyebrow">FM1 performance sampler · User manual</div>
 <h1>MASHINA<br>STREAMER</h1>
-<p class="version">Firmware v0.18.0</p>
+<p class="version">Firmware v0.19.0</p>
 <p class="lead">Six-track USB-streaming sampler, recorder and live MIDI sequencer. A complete guide to the controls, sounds, USB library, recordings, patterns, songs and scenes.</p>
 <p class="small">Standalone manual · Works offline · Use the contents links or your browser's Find command. The browser's Print option can create a PDF.</p>
 </header>
@@ -369,15 +369,15 @@
 <p>To move a project between USB sticks, copy its entire folder, preserving both the folder and same-named MSP file. Loaded project WAVs are exposed as PRJ categories in ENV.</p>
 </section>
 <section id="seq">
-<h2>13. SEQ — MIDI pattern sequencer (SEQ pages 1–3)</h2>
+<h2>13. SEQ — MIDI pattern sequencer (SEQ pages 1–4)</h2>
 <p>Patterns contain up to six MIDI lanes, one per sampler track. Each lane can independently be 1–64 sixteenth-note steps; shorter lanes loop on their own. A step may contain a chord or multiple drum hits. Saved patterns are USB-limited, not limited to the eight resident working/cache slots. The shared RAM note pool is 3,072 events with up to 1,024 per ordinary pattern. At most 17 new onsets per edge are handled; stream/voice capacity also applies.</p>
 <h3>SEQ pages</h3>
 <table><thead><tr><th>SELECT position</th><th>Page</th></tr></thead><tbody>
-<tr><td>1</td><td>PIANO ROLL</td></tr><tr><td>2</td><td><a href="#seq-length">SETUP</a></td></tr><tr><td>3</td><td><a href="#pattern-banks">PATTERN BANKS</a></td></tr>
-<tr><td>4–6</td><td>SONG: <a href="#arrange">ARRANGE</a>, <a href="#song-live">LIVE</a>, <a href="#song-file">FILE</a></td></tr>
-<tr><td>7–9</td><td>SCENE: <a href="#scene-live">LIVE</a>, <a href="#combos">COMBINATIONS</a>, <a href="#scene-file">FILE</a></td></tr>
+<tr><td>1</td><td>PIANO ROLL</td></tr><tr><td>2</td><td><a href="#seq-length">SETUP</a></td></tr><tr><td>3</td><td><a href="#seq-tools">EDIT TOOLS</a></td></tr><tr><td>4</td><td><a href="#pattern-banks">PATTERN BANKS</a></td></tr>
+<tr><td>5–7</td><td>SONG: <a href="#arrange">ARRANGE</a>, <a href="#song-live">LIVE</a>, <a href="#song-file">FILE</a></td></tr>
+<tr><td>8–10</td><td>SCENE: <a href="#scene-live">LIVE</a>, <a href="#combos">COMBINATIONS</a>, <a href="#scene-file">FILE</a></td></tr>
 </tbody></table>
-<h3>SEQ 1/3 — Piano roll</h3>
+<h3>SEQ 1/4 — Piano roll</h3>
 <p>Each column is a sixteenth-note step; each row is a chromatic pitch. Bright green marks a note onset, darker green its held duration; the gold outline shows the cursor and the gray-blue column is the playhead. The screen displays 16 steps and 12 pitches at once, with beat and bar divisions marked in the grid. The selected note and its velocity and duration appear below the grid.</p>
 <table><thead><tr><th>Control</th><th>Action</th></tr></thead><tbody>
 <tr><td>K1 / K2</td><td>Move horizontally by step / vertically by pitch.</td></tr>
@@ -387,7 +387,7 @@
 <tr><td>OCT−</td><td>Delete the selected note (including when the cursor is on its body). Hold to delete all notes beginning at the selected step.</td></tr>
 </tbody></table>
 <p>To write a chord, add different pitches in the same column. Alternatively choose STEP KEYS in SETUP, return to the piano roll, select a step, then play a chord on FM1 or TRS on the selected track’s channel. All played notes are stored at that step, with played velocity; advance the cursor with K1. Turn STEP KEYS OFF when you want to play without writing. Manual editing requires stopped transport.</p>
-<h3 id="seq-length">SEQ 2/3 — SETUP / realtime record</h3>
+<h3 id="seq-length">SEQ 2/4 — SETUP / realtime record</h3>
 <p>PRESETS selects a track; K1 chooses a resident working pattern, K2 lane length (1–64 steps), K3 entry mode (OFF, STEP KEYS, REALTIME), K4 global BPM. The four 16-step overview rows show X for an event, a dot for empty steps and blanks beyond the chosen length. Shortening a lane hides its subsequent steps rather than deleting them.</p>
 <ol>
 <li>Choose an assigned sampler track, set the lane length, and choose K3 REALTIME.</li>
@@ -395,7 +395,20 @@
 <li>Choose OFF or press PLAY to stop and finalize held notes. Notes are monitored live when played, not immediately duplicated on the next sequencer boundary. Return to the piano roll to see the playhead and held notes while overdubbing.</li>
 </ol>
 <p>PLAY on SEQ pages starts on a shared downbeat of the selected meter, stops sequence voices or cancels a queued start. While playing, K1 can queue a different cached pattern for the next bar; capture stays on the currently sounding pattern until the boundary. Gate durations affect GATE samples; ONE SHOT plays naturally. Existing FX and loop sync apply.</p>
-<h3 id="pattern-banks">SEQ 3/3 — PATTERN BANKS</h3>
+<h3 id="seq-tools">SEQ 3/4 — EDIT TOOLS</h3>
+<p>First select the note and step on the piano roll. Turn SELECT right twice to open EDIT TOOLS. K1 selects NOTE, STEP, RANGE or TRACK; NOTE includes the selected note body, STEP includes all onsets in that step, RANGE includes all onsets between the start and end (inclusive), TRACK includes the complete lane, even hidden steps. K2 selects range end, ALGORITHM changes start step, PRESETS selects the destination track. K3 selects an action, K4 changes its amount where relevant. OCT+ applies; OCT− returns to the piano roll.</p>
+<table><thead><tr><th>Action</th><th>Result</th></tr></thead><tbody>
+<tr><td>UNDO / REDO</td><td>Up to five recent edits on the current working pattern. Manual actions, chord entry at a step and realtime takes can be undone. New edits replace the redo branch. History is session-only and is cleared when changing patterns, projects or entering sample EDIT.</td></tr>
+<tr><td>COPY / PASTE</td><td>Copy selected note(s), step, range or track. Paste a note/step/range at the current start step, preserving relative timing, velocity and duration. Identical destination onsets are replaced. A whole-track clipboard replaces the destination lane, including its length. No partial paste if space or range is insufficient.</td></tr>
+<tr><td>DUPLICATE</td><td>Create a new unsaved working pattern identical to the selected pattern (all six lanes) and open its piano roll. Save it separately if desired.</td></tr>
+<tr><td>TRANSPOSE</td><td>Shift the selection by −48 to +48 semitones. Pitch overflow or collision with an unselected note rejects the entire edit.</td></tr>
+<tr><td>VELOCITY</td><td>Scale selected velocities by 1–200%, bounded to 1–127.</td></tr>
+<tr><td>RAND VEL</td><td>Random variation ±0–126, bounded to valid MIDI velocity.</td></tr>
+<tr><td>DELETE</td><td>Remove selected onsets. Undo restores them.</td></tr>
+<tr><td>MUTE / SOLO / ALL ON</td><td>Toggle the selected track's sequenced output, solo selected tracks, or clear both masks. May be used during pattern, song or scene performance; playheads continue, live input is independent, newly unmuted notes resume on subsequent onsets. Mute takes precedence over solo. These session masks do not alter saved notes or their MIDI export.</td></tr>
+</tbody></table>
+<p>Other edit actions require stopped transport and REC OFF. Clipboard and history share the temporary sample-editor workspace; entering sample EDIT or loading a project clears them, leaving the full CHOP workspace available. This does not discard edits to the pattern itself.</p>
+<h3 id="pattern-banks">SEQ 4/4 — PATTERN BANKS</h3>
 <p>For disk operations, save a project first. K1 browses banks, K2 saved patterns in the current bank, K3 selects the action, K4 edits the proposed file/folder name after an action opens naming. PRESETS selects a character. OCT+ executes or confirms; OCT− cancels. The visible pattern count is the total number of disk files, not the cache size.</p>
 <table><thead><tr><th>Action</th><th>Purpose</th></tr></thead><tbody>
 <tr><td>LOAD</td><td>Open the selected saved MPT into the working cache. During playback with REC OFF, visible cached browser entries may load in the background and switch at a bar boundary.</td></tr>
@@ -409,11 +422,11 @@
 <tr><td>CLEAR RAM</td><td>Confirm to discard the selected working pattern, without deleting its saved disk file.</td></tr>
 </tbody></table>
 <p>For first-time SAVE, SAVE AS or SAVE LANE, the default name increments from the highest generic name in that bank: PAT00001, PAT00002, etc. Use a custom 1–8 character FAT-safe name if desired. An asterisk indicates unsaved RAM edits. Create and browse any number of banks within USB capacity. New directory scans, writes and mutations require silence; cached selection and background pattern loads are allowed during performance. Unsaved, selected, queued and sounding slots are protected against eviction. If cache space runs out, save dirty working patterns before trying again.</p>
-<h3>MIDI export from SEQ 2/3</h3>
+<h3>MIDI export from SEQ 2/4</h3>
 <p>Save a project, stop all sound and press OCT+ twice on SETUP. OCT− cancels. The firmware creates <code>P01_0001.MID</code> or the next unused name in the active project folder. It is Standard MIDI File type 1: tempo/current time signature track plus six channel/velocity-aware MIDI tracks. The longest lane rounded up to a bar determines export duration; shorter lanes repeat and final note-offs are clipped at the end. MIDI export contains no audio or effects. Named pattern files are separate from MIDI exports; song and scene MIDI export are not provided in this version.</p>
 </section>
 <section id="song">
-<h2>14. SONG — arrangement and whole-pattern launching (SEQ pages 4–6)</h2>
+<h2>14. SONG — arrangement and whole-pattern launching (SEQ pages 5–7)</h2>
 <p>Save a project and named patterns first. Songs reference bank/name pairs in the project's PATTERNS directory. Each song holds up to 256 arrangement rows, and 176 LIVE key assignments. A song can be used as an ordered arrangement or as a collection of individual patterns for live performance.</p>
 <h3 id="arrange">SONG 1/3 — ARRANGE</h3>
 <table><thead><tr><th>Knob</th><th>Function</th></tr></thead><tbody>
@@ -442,7 +455,7 @@
 <p>LOAD opens a saved MSG. NEW clears the working song after confirmation. SAVE updates the current named song; SAVE AS creates a copy. DELETE removes the selected file; REFRESH reloads the listing. Save SONG changes separately; the asterisk indicates edits. Files are in <code>PROJECTS/&lt;PROJECT&gt;/SONGS/&lt;NAME&gt;.MSG</code> and copied by project SAVE AS. Stop sound before editing or saving. Explicitly discard edits on NEW/LOAD if you do not want to keep them.</p>
 </section>
 <section id="scene">
-<h2>15. SCENE — independent track clips (SEQ pages 7–9)</h2>
+<h2>15. SCENE — independent track clips (SEQ pages 8–10)</h2>
 <p>SCENE is different from SONG LIVE: rather than switching all six lanes as one pattern, you can start or replace one track's pattern while the other tracks continue. There are 16 clip assignments per track, 96 per saved scene, and 48 multi-track combination presets. The underlying USB library remains storage-limited.</p>
 <h3 id="scene-live">SCENE 1/3 — LIVE</h3>
 <div class="matrix" aria-label="Black note key layout, numbered from left to right">
@@ -523,6 +536,6 @@
 <tr><td>.FWSC</td><td>Audited firmware package for MASHINA LOADER; not a project, song or sample. Keep a recovery package and verified backup.</td></tr>
 </tbody></table>
 </section>
-<footer><strong>MASHINA STREAMER v0.18.0</strong> · FM1 user manual<br>Matches the v0.18.0 firmware controls. Development guide; physical testing of the updated piano roll and SEQ controls remains necessary. <a href="#top">Back to top</a></footer>
+<footer><strong>MASHINA STREAMER v0.19.0</strong> · FM1 user manual<br>Matches the v0.19.0 firmware controls. Development guide; physical testing of the new edit tools and mute/solo remains necessary. <a href="#top">Back to top</a></footer>
 </main></div>
 </body></html>

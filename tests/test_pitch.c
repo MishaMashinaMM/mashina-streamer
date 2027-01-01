@@ -664,6 +664,7 @@ static void sequence_clock(void){
     assert(d.reads==reads&&p.track[0].triggers==1&&out[0]==sample(0,0)*64/128);
     pv_event(&p,PV_EVENT(PV_LOCAL_ON,0,60),1);
     assert(pv_active(&p)==2);
+    pv_seq_mixer(&p,1,0);assert(seq.running&&seq.mute_mask==1&&pv_active(&p)==1);
     pv_seq_stop(&p);assert(!seq.running&&pv_active(&p)==1);
     pv_event(&p,PV_EVENT(PV_LOCAL_OFF,0,60),1);assert(!pv_active(&p));
     puts("sequencer: sample-exact clock onset, staged lookahead, velocity and independent live notes PASS");

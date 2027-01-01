@@ -81,6 +81,18 @@ static void meter_test(void){
     assert(sq_midi_export_meter(&bank,0,137,4,3,channels,midi,sizeof midi)<0);
     puts("variable-meter count-in, cancellation, recording gate and SMF time signature PASS");
 }
+static void mixer_test(void){
+    sq_init(&bank);sq_transport q;sq_bind(&q,&bank);count=0;
+    for(unsigned t=0;t<2;t++)for(unsigned step=0;step<3;step++)assert(sq_put(&bank,0,t,step,60+t,100,3)==1);
+    sq_start(&q,0);grid=0;sq_tick(&q,0,emit,0);
+    assert(occurred(SQ_ON,0,60,0)==1&&occurred(SQ_ON,1,61,0)==1);
+    sq_mixer(&q,1,0,emit,0);assert(occurred(SQ_MUTE_TRACK,0,0,0)==1&&!q.release[0][60]&&q.release[1][61]);
+    grid=1;sq_tick(&q,1,emit,0);assert(!occurred(SQ_ON,0,60,1)&&occurred(SQ_ON,1,61,1)==1&&q.step[0]==1);
+    sq_mixer(&q,0,1,emit,0);assert(occurred(SQ_MUTE_TRACK,1,0,1)==1);
+    grid=2;sq_tick(&q,2,emit,0);assert(occurred(SQ_ON,0,60,2)==1&&!occurred(SQ_ON,1,61,2)&&q.step[1]==2);
+    sq_mixer(&q,0,0,emit,0);assert(!q.mute_mask&&!q.solo_mask);
+    puts("sequencer: mute/solo keeps playheads advancing and releases only disabled lanes PASS");
+}
 int main(void){
     sq_init(&bank);assert(!bank.count&&bank.free==1);
     assert(sq_put(&bank,0,0,0,60,100,2)==1);
@@ -157,7 +169,7 @@ int main(void){
     body=sq_cover(&bank,0,0,17,60,&onset);assert(body&&onset==14);
     assert(sq_cover(&bank,0,0,15,64,&onset)&&onset==14);
     assert(!sq_cover(&bank,0,0,19,60,&onset));
-    midi_test();meter_test();
+    midi_test();meter_test();mixer_test();
     puts("sequencer: SMF1 tempo, channels, polyrhythm and clipped note-off PASS");
     puts("sequencer: shared pool, polyphonic steps, lengths, lookahead, bar switch, gate order, overflow and wire validation PASS");
 }

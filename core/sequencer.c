@@ -64,7 +64,17 @@ static void release_all(sq_transport *q,sq_emit emit,void *ctx){
         emit(ctx,SQ_OFF,t,n,0);q->release[t][n]=0;
     }
 }
+static unsigned mix_mask(const sq_transport *q){return (q->solo_mask?q->solo_mask:63u)&~q->mute_mask;}
+void sq_mixer(sq_transport *q,unsigned mute,unsigned solo,sq_emit emit,void *ctx){
+    unsigned old=mix_mask(q);q->mute_mask=(uint8_t)(mute&63u);q->solo_mask=(uint8_t)(solo&63u);
+    unsigned disabled=old&~mix_mask(q);
+    for(unsigned t=0;t<SQ_TRACKS;t++)if(disabled&(1u<<t)){
+        if(emit)emit(ctx,SQ_MUTE_TRACK,t,0,0);
+        memset(q->release[t],0,sizeof q->release[t]);memset(q->skip[t],0,sizeof q->skip[t]);
+    }
+}
 static void launch(sq_transport *q,sq_emit emit,void *ctx,unsigned p,unsigned t,unsigned step,unsigned prepare,unsigned *budget){
+    if(!(mix_mask(q)&(1u<<t)))return;
     for(unsigned i=q->bank->head[p][t][step];i;i=q->bank->event[i-1u].next){
         const sq_note *a=&q->bank->event[i-1u];
         if(!prepare&&q->skip[t][a->note])continue;

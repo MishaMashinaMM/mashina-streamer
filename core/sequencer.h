@@ -28,12 +28,13 @@ typedef struct {
     uint16_t free,count,used[SQ_STORAGE_PATTERNS];
     uint8_t length[SQ_STORAGE_PATTERNS][SQ_TRACKS];
 } sq_bank;
-enum {SQ_OFF,SQ_ON,SQ_PREPARE,SQ_CLEAR_STAGE,SQ_STOP,SQ_CLEAR_TRACK};
+enum {SQ_OFF,SQ_ON,SQ_PREPARE,SQ_CLEAR_STAGE,SQ_STOP,SQ_CLEAR_TRACK,SQ_MUTE_TRACK};
 typedef void (*sq_emit)(void *,unsigned kind,unsigned track,unsigned note,unsigned velocity);
 typedef struct {
     const sq_bank *bank;
     volatile uint8_t running,armed,pattern,queued,prepared;
     volatile uint8_t chain,finite,count_in,count_in_wait;
+    volatile uint8_t mute_mask,solo_mask;
     volatile uint16_t division;
     volatile uint16_t remaining,queued_limit;
     volatile uint32_t launch_serial;
@@ -76,6 +77,7 @@ void sq_start_counted(sq_transport *,unsigned pattern,unsigned bar,unsigned bars
 void sq_request(sq_transport *,unsigned pattern,unsigned division,unsigned ticks,unsigned chain);
 void sq_cancel_queue(sq_transport *);
 void sq_stop(sq_transport *,sq_emit,void *);
+void sq_mixer(sq_transport *,unsigned mute,unsigned solo,sq_emit,void *);
 void sq_tick(sq_transport *,unsigned grid,sq_emit,void *);
 int sq_scene_request(sq_transport *,unsigned mask,const uint8_t slots[SQ_TRACKS],const uint8_t keys[SQ_TRACKS],unsigned once,unsigned division);
 void sq_scene_tick(sq_transport *,unsigned grid,unsigned edge,sq_emit,void *);
