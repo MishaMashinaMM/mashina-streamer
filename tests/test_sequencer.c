@@ -47,6 +47,40 @@ static void midi_test(void){
     }
     assert(p==end);
 }
+static void meter_test(void){
+    assert(sq_meter_valid(7,8)&&!sq_meter_valid(0,4)&&!sq_meter_valid(4,3));
+    assert(sq_bar_ticks(7,8)==14&&sq_bar_ticks(5,4)==20&&sq_bar_ticks(16,2)==128);
+    sq_init(&bank);sq_length(&bank,0,0,14);assert(sq_put(&bank,0,0,0,60,100,1)==1);
+    sq_transport q;sq_bind(&q,&bank);count=0;
+    sq_start_counted(&q,0,14,2);assert(q.armed&&q.count_in==3&&q.count_in_wait);
+    static sq_capture capture;
+    for(grid=5;grid<42;grid++){
+        sq_tick(&q,grid,emit,0);assert(!q.running&&!occurred(SQ_ON,0,60,grid));
+        if(grid==14)assert(q.count_in==2&&!q.count_in_wait);
+        if(grid==28)assert(q.count_in==1);
+        assert(sq_record_on(&bank,&q,&capture,0,0,61,100,0)<0);
+    }
+    assert(q.prepared&&occurred(SQ_PREPARE,0,60,41)==1);
+    sq_tick(&q,42,emit,0);assert(q.running&&!q.count_in&&occurred(SQ_ON,0,60,42)==1);
+    assert(sq_record_on(&bank,&q,&capture,0,0,61,100,0)==1);
+    sq_stop(&q,emit,0);sq_start_counted(&q,0,14,1);sq_tick(&q,56,emit,0);
+    assert(q.count_in==1&&!q.running);sq_stop(&q,emit,0);
+    assert(!q.armed&&!q.count_in&&!q.count_in_wait);
+    sq_start_counted(&q,0,14,0);sq_tick(&q,70,emit,0);assert(q.running);
+    sq_stop(&q,emit,0);
+    static uint8_t midi[16384];uint8_t channels[SQ_TRACKS]={0,1,2,3,4,5};
+    int n=sq_midi_export_meter(&bank,0,137,7,8,channels,midi,sizeof midi);
+    assert(n>0);const uint8_t *at=midi+22,*end=at+be32(midi+18);unsigned sig=0,tick=0;
+    while(at<end){
+        tick+=vlq(&at,end);assert(*at++==0xff);unsigned type=*at++,bytes=vlq(&at,end);
+        if(type==0x58){assert(bytes==4&&at[0]==7&&at[1]==3&&at[2]==12&&at[3]==8);sig++;}
+        if(type==0x2f)assert(tick==28u*24u);
+        at+=bytes;
+    }
+    assert(sig==1&&at==end);
+    assert(sq_midi_export_meter(&bank,0,137,4,3,channels,midi,sizeof midi)<0);
+    puts("variable-meter count-in, cancellation, recording gate and SMF time signature PASS");
+}
 int main(void){
     sq_init(&bank);assert(!bank.count&&bank.free==1);
     assert(sq_put(&bank,0,0,0,60,100,2)==1);
@@ -123,7 +157,7 @@ int main(void){
     body=sq_cover(&bank,0,0,17,60,&onset);assert(body&&onset==14);
     assert(sq_cover(&bank,0,0,15,64,&onset)&&onset==14);
     assert(!sq_cover(&bank,0,0,19,60,&onset));
-    midi_test();
+    midi_test();meter_test();
     puts("sequencer: SMF1 tempo, channels, polyrhythm and clipped note-off PASS");
     puts("sequencer: shared pool, polyphonic steps, lengths, lookahead, bar switch, gate order, overflow and wire validation PASS");
 }

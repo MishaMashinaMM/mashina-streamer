@@ -36,6 +36,13 @@ int main(void){
     assert(q.scene_active==1&&q.next[0]==step);
     for(unsigned i=5;i<=8;i++)sq_scene_tick(&q,i,1,emit,0);
     assert(!q.running&&!q.scene_active);sq_stop(&q,emit,0);assert(!q.scene);
+    slots[0]=0;keys[0]=0;assert(!sq_scene_request(&q,1,slots,keys,0,14));
+    for(unsigned grid=1;grid<14;grid++)sq_scene_tick(&q,grid,1,emit,0);
+    assert(!q.scene_active&&q.prepared);sq_scene_tick(&q,14,1,emit,0);assert(q.scene_active==1);
+    slots[0]=1;keys[0]=2;assert(!sq_scene_request(&q,1,slots,keys,0,14));
+    for(unsigned grid=15;grid<28;grid++)sq_scene_tick(&q,grid,1,emit,0);
+    assert(q.scene_key[0]==0&&q.prepared);sq_scene_tick(&q,28,1,emit,0);assert(q.scene_key[0]==2);
+    sq_stop(&q,emit,0);
     mp_lane_clear(&bank,SQ_SCENE_FIRST,0);assert(!mp_lane_count(&bank,SQ_SCENE_FIRST,0)&&mp_lane_count(&bank,SQ_SCENE_FIRST,1)==1);
     puts("scene: 96 refs, 48 combos, CRC, isolated lane cache, quantized atomic switching, KEEP, STOP, ONCE PASS");
 }

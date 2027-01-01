@@ -11,6 +11,12 @@
 #define SQ_EVENTS 1024u /* per saved pattern */
 #define SQ_POOL_EVENTS (3u*SQ_EVENTS)
 #define SQ_BAR 16u
+#define SQ_MAX_BAR 128u
+/* All transport time is in sixteenths; BPM is quarter notes/minute. */
+static inline unsigned sq_meter_valid(unsigned beats,unsigned unit){return beats>=1u&&beats<=16u&&(unit==2u||unit==4u||unit==8u||unit==16u);}
+static inline unsigned sq_beat_ticks(unsigned unit){return unit==2u?8u:unit==8u?2u:unit==16u?1u:4u;}
+static inline unsigned sq_bar_ticks(unsigned beats,unsigned unit){return sq_meter_valid(beats,unit)?beats*sq_beat_ticks(unit):SQ_BAR;}
+static inline unsigned sq_round_bar(unsigned steps,unsigned bar){return ((steps+bar-1u)/bar)*bar;}
 #define SQ_EDGE_MAX 17u /* physical simultaneous voice limit */
 #define SQ_WIRE_SIZE (2u+SQ_PATTERNS*SQ_TRACKS+SQ_POOL_EVENTS*6u)
 /* 1-based event indices, zero is empty. Fixed shared polyphonic event pool,
@@ -27,7 +33,8 @@ typedef void (*sq_emit)(void *,unsigned kind,unsigned track,unsigned note,unsign
 typedef struct {
     const sq_bank *bank;
     volatile uint8_t running,armed,pattern,queued,prepared;
-    volatile uint8_t division,chain,finite;
+    volatile uint8_t chain,finite,count_in,count_in_wait;
+    volatile uint16_t division;
     volatile uint16_t remaining,queued_limit;
     volatile uint32_t launch_serial;
     volatile uint8_t scene,scene_active,scene_mask,scene_once,scene_queued_once;
@@ -48,7 +55,7 @@ const sq_note *sq_get(const sq_bank *,unsigned pattern,unsigned track,unsigned s
 const sq_note *sq_cover(const sq_bank *,unsigned pattern,unsigned track,unsigned step,unsigned note,unsigned *start);
 int sq_length(sq_bank *,unsigned pattern,unsigned track,unsigned length);
 /* All edits and transport operations belong to the audio owner, or
- * foreground with audio IRQ excluded. Clock edge is a sixteenth (0..127).
+ * foreground with audio IRQ excluded. Clock edge is a sixteenth within the shared eight-bar cycle.
  * Start/change pattern on global bar boundaries; independent track lengths.
  * Release before retrigger; lookahead does not emit audio or touch USB. */
 int sq_encode(const sq_bank *,uint8_t out[SQ_WIRE_SIZE]);
@@ -64,6 +71,8 @@ void sq_record_off(sq_bank *,const sq_transport *,sq_capture *,unsigned source,u
 void sq_record_finish(sq_bank *,const sq_transport *,sq_capture *,unsigned next);
 void sq_bind(sq_transport *,const sq_bank *);
 void sq_start(sq_transport *,unsigned pattern);
+/* Wait for the next downbeat, then count 0/1/2 complete bars before launch. */
+void sq_start_counted(sq_transport *,unsigned pattern,unsigned bar,unsigned bars);
 void sq_request(sq_transport *,unsigned pattern,unsigned division,unsigned ticks,unsigned chain);
 void sq_cancel_queue(sq_transport *);
 void sq_stop(sq_transport *,sq_emit,void *);
@@ -71,4 +80,5 @@ void sq_tick(sq_transport *,unsigned grid,sq_emit,void *);
 int sq_scene_request(sq_transport *,unsigned mask,const uint8_t slots[SQ_TRACKS],const uint8_t keys[SQ_TRACKS],unsigned once,unsigned division);
 void sq_scene_tick(sq_transport *,unsigned grid,unsigned edge,sq_emit,void *);
 int sq_midi_export(const sq_bank *,unsigned pattern,unsigned bpm,const uint8_t channel[SQ_TRACKS],uint8_t *out,uint32_t cap);
+int sq_midi_export_meter(const sq_bank *,unsigned pattern,unsigned bpm,unsigned beats,unsigned unit,const uint8_t channel[SQ_TRACKS],uint8_t *out,uint32_t cap);
 #endif

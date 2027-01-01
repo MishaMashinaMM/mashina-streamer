@@ -168,6 +168,7 @@ void pv_arm(pv_player *p,pv_memory *memory){
     unsigned pool_pages=PV_PAGES-reserved;
     p->capacity=(p->samples||p->multi_samples)?PV_MAX_VOICES:0;
     p->bpm=p->clock_bpm=120;p->clock_phase=p->clock_tick=0;p->clock_edge=1;p->pending_count=0;
+    p->bar_ticks=SQ_BAR;p->beat_ticks=4;p->clock_cycle=8u*SQ_BAR;p->metro_volume=p->metro_enabled=p->metro_left=0;
     p->pool=memory->pages+reserved;p->sector_count=p->capacity?pool_pages*8u:0;p->free_count=p->sector_count;
     for(unsigned i=0;i<p->free_count;i++)p->free_ids[i]=(uint16_t)i;
     for(unsigned i=0;i<p->capacity;i++){
@@ -214,6 +215,17 @@ unsigned pv_active(const pv_player *p){unsigned n=0;for(unsigned i=0;i<p->capaci
 unsigned pv_pending(const pv_player *p){return p->pending_count;}
 unsigned pv_track_active(const pv_player *p,unsigned t){unsigned n=0;for(unsigned i=0;i<p->capacity;i++)if(p->voice[i].active&&p->voice[i].track==t)n++;return n;}
 void pv_set_bpm(pv_player *p,unsigned bpm){p->bpm=(uint8_t)(bpm<40u?40u:bpm>240u?240u:bpm);}
+int pv_set_meter(pv_player *p,unsigned beats,unsigned unit){
+    if(!sq_meter_valid(beats,unit))return 0;
+    unsigned bar=sq_bar_ticks(beats,unit),beat=sq_beat_ticks(unit);
+    if(bar==pv_bar(p)&&beat==pv_beat(p))return 1;
+    if(!pv_reset_grid(p))return 0;
+    p->bar_ticks=(uint16_t)bar;p->beat_ticks=(uint8_t)beat;p->clock_cycle=(uint16_t)(8u*bar);return 1;
+}
+void pv_set_metronome(pv_player *p,unsigned volume,unsigned enabled){
+    p->metro_volume=(uint8_t)(volume>100u?100u:volume);p->metro_enabled=(uint8_t)(volume&&enabled);
+    if(!p->metro_enabled)p->metro_left=0;
+}
 void pv_set_timing(pv_player *p,unsigned track,unsigned quantize,unsigned sync){
     if(track>=PV_TRACKS||quantize>PV_TIMING_MAX||sync>PV_TIMING_MAX)return;
     pv_track *t=&p->track[track];
@@ -225,7 +237,7 @@ void pv_set_timing(pv_player *p,unsigned track,unsigned quantize,unsigned sync){
 }
 int pv_reset_grid(pv_player *p){
     if(pv_active(p)||pv_pending(p)||(p->sequence&&(p->sequence->armed||p->sequence->running)))return 0;
-    p->clock_phase=p->clock_tick=0;p->clock_edge=1;return 1;
+    p->clock_phase=p->clock_tick=0;p->clock_edge=1;p->metro_left=0;return 1;
 }
 uint32_t pv_track_rate(const pv_player *p,unsigned t){
     if(t>=PV_TRACKS||!(p->mask&(1u<<t)))return 0;
@@ -289,7 +301,7 @@ static int prepare_note(pv_player *p,unsigned t,unsigned note,unsigned local,uns
         s=&records[lo];
     }else{s=&p->sample[tr->sample];diff=(int)note-(int)tr->root;}
     unsigned looping=gate&&mw_loop_valid(&s->loop,s->samples);
-    unsigned units=looping?pv_division(tr->sync):0;
+    unsigned units=looping?pv_meter_division(p,tr->sync):0;
     if(!tr->instrument){
         if(!units&&(diff< -24||diff>24)){p->rejected++;return -1;}
         diff+=tr->transpose;
@@ -327,7 +339,7 @@ static int prepare_note(pv_player *p,unsigned t,unsigned note,unsigned local,uns
     }
     pv_voice *a=&p->voice[pick];
     stop(a);a->track=t;a->note=identity;a->source=s;a->pos=0;a->frac=0;
-    a->step=step;a->sync_units=(uint8_t)units;a->sync_bpm=(uint8_t)bpm;
+    a->step=step;a->sync_units=(uint16_t)units;a->sync_bpm=(uint8_t)bpm;
     a->sync_den=den;a->sync_rem=rem;a->sync_err=0;
     a->note_flags=(uint8_t)flags;a->velocity=127;
     a->loop_mode=0;a->loop_streaming=0;a->loop_read=0;
@@ -740,8 +752,9 @@ static void render_loop(pv_player *p,pv_voice *a,const pv_sample *s,pv_track *t,
         if(!stereo)mix[j]+=l==128?val:val*l/128;else{mix[2*j]+=val*l/128;mix[2*j+1]+=val*r/128;}
         uint32_t f=frac+a->step;
         if(a->sync_units){
-            a->sync_err+=a->sync_rem;
-            if(a->sync_err>=a->sync_den){a->sync_err-=a->sync_den;f++;}
+            /* Avoid overflow for long meters (up to 1024 sixteenths). */
+            if(a->sync_err>=a->sync_den-a->sync_rem){a->sync_err-=a->sync_den-a->sync_rem;f++;}
+            else a->sync_err+=a->sync_rem;
         }
         uint32_t n=f>>16;frac=f&65535u;
         if(streaming)logical+=2u*n;
@@ -857,11 +870,11 @@ static void grid_dispatch(pv_player *p){
     if(!p->clock_edge)return;
     for(unsigned i=0;i<p->pending_count;){
         pv_pending_note q=p->pending[i];
-        unsigned div=pv_division(p->track[q.track].quantize);
+        unsigned div=pv_meter_division(p,p->track[q.track].quantize);
         if(!div||!(p->mask&(1u<<q.track))){
             cancel_pending(p,q.track,q.note,0);continue;
         }
-        if(p->clock_tick&(div-1u)){i++;continue;}
+        if(p->clock_tick%div){i++;continue;}
         int v=staged_voice(p,q.track,q.note);
         if(v<0)v=prepare_note(p,q.track,q.note&127u,q.note>>7,q.gate,1,1);
         if(v<0){pending_remove(p,i);p->quant_drops++;continue;}
@@ -874,13 +887,16 @@ static uint32_t clock_slice(pv_player *p,uint32_t frames){
     if(!p||!frames)return frames;
     sync_refresh(p);
     unsigned seq=p->sequence&&(p->sequence->running||p->sequence->armed);
-    if(!p->pending_count&&!seq)return frames;
+    if(!p->pending_count&&!seq&&!p->metro_enabled)return frames;
     if(seq&&(p->clock_edge||(p->sequence->armed&&!p->sequence->division&&!p->sequence->chain))){
         if(p->sequence->scene)sq_scene_tick(p->sequence,p->clock_tick,p->clock_edge,sequence_emit,p);
         else sq_tick(p->sequence,p->clock_tick,sequence_emit,p);
     }
     grid_dispatch(p);
-    if(!p->pending_count&&!seq)return frames;
+    if(p->metro_enabled&&p->clock_edge&&p->clock_tick%pv_beat(p)==0){
+        p->metro_left=384;p->metro_accent=(uint8_t)(p->clock_tick%pv_bar(p)==0);
+    }
+    if(!p->pending_count&&!seq&&!p->metro_enabled)return frames;
     unsigned rate=clock_rate(p);
     uint32_t n=(PV_GRID_DEN-p->clock_phase+rate-1u)/rate;
     return n<frames?n:frames;
@@ -894,7 +910,7 @@ static void clock_advance(pv_player *p,uint32_t frames){
     while(frames){
         unsigned n=frames>1000000u?1000000u:frames;frames-=n;
         phase+=n*rate;edge=0;
-        while(phase>=PV_GRID_DEN){phase-=PV_GRID_DEN;p->clock_tick=(uint8_t)((p->clock_tick+1u)&127u);edge=1;}
+        while(phase>=PV_GRID_DEN){phase-=PV_GRID_DEN;if(++p->clock_tick>=(p->clock_cycle?p->clock_cycle:128u))p->clock_tick=0;edge=1;}
     }
     p->clock_phase=phase;p->clock_edge=(uint8_t)(edge&&phase<rate);
 }
@@ -1031,10 +1047,22 @@ static void render_fx_block(pv_player *p,int32_t *out,uint32_t frames,fx_state *
     fx_equalize(fx,equalizer,out,frames);
 }
 
+/* Short decaying, centered clicks bypass track FX and sample voices; the
+ * output limiter and physical MASTER still affect them. No USB or allocation. */
+static void metro_mix(pv_player *p,int32_t *out,uint32_t frames){
+    if(!p||!p->metro_enabled||!p->metro_left)return;
+    unsigned left=p->metro_left,level=p->metro_volume,mask=p->metro_accent?8u:16u;
+    if(!p->metro_accent)level=(level+1u)/2u;
+    for(unsigned j=0;j<frames&&left;j++,left--){
+        int32_t x=(int32_t)((left*level)>>2);if(left&mask)x=-x;
+        out[2u*j]+=x;out[2u*j+1u]+=x;
+    }
+    p->metro_left=(uint16_t)left;
+}
 uint32_t pv_render_stereo(pv_player *p,int32_t *out,uint32_t frames,pv_output *state,unsigned limiter,unsigned mono,unsigned eq,unsigned gain){
     for(uint32_t at=0;at<frames;){
         uint32_t n=clock_slice(p,frames-at);collect_mix(p,out+2u*at,n,1,-1);
-        clock_advance(p,n);at+=n;
+        metro_mix(p,out+2u*at,n);clock_advance(p,n);at+=n;
     }
     return finish_stereo(p,out,frames,state,limiter,mono,eq,gain);
 }
@@ -1042,7 +1070,7 @@ uint32_t pv_render_fx(pv_player *p,int32_t *out,uint32_t frames,pv_output *state
     for(uint32_t at=0;at<frames;){
         uint32_t n=clock_slice(p,frames-at);
         render_fx_block(p,out+2u*at,n,fx,equalizer);
-        clock_advance(p,n);at+=n;
+        metro_mix(p,out+2u*at,n);clock_advance(p,n);at+=n;
     }
     return finish_stereo(p,out,frames,state,limiter,mono,eq,gain);
 }

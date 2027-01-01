@@ -574,22 +574,22 @@ static int32_t synced_pcm(mw_loop l,uint64_t phase){
     if(l.fade&&next>=l.end-l.fade)y=mw_loop_mix(y,sample(0,l.start+next-(l.end-l.fade)),next-(l.end-l.fade),l.fade);
     return x+(y-x)*(int32_t)((phase&65535u)>>1)/32768;
 }
-static void sync_case(unsigned rate,mw_loop l,unsigned limit,unsigned setting,unsigned bpm,unsigned quant){
+static void sync_case(unsigned rate,mw_loop l,unsigned limit,unsigned setting,unsigned bpm,unsigned quant,unsigned beats,unsigned unit){
     disk d;pv_player p;mf_volume v[PV_TRACKS];mf_entry e[PV_TRACKS];
     setup(&d,&p,v,e,rate);
     assert(!pv_prepare_loop_region(&p,&v[0],&e[0],&memory,0,limit,&l));
-    pv_arm(&p,&memory);pv_set_bpm(&p,bpm);pv_set_timing(&p,0,quant,setting);
+    pv_arm(&p,&memory);pv_set_bpm(&p,bpm);assert(pv_set_meter(&p,beats,unit));pv_set_timing(&p,0,quant,setting);
     pv_event(&p,PV_EVENT(PV_ON,0,60),1);
-    pv_voice *a=&p.voice[0];assert(a->sync_units==pv_division(setting));
+    pv_voice *a=&p.voice[0];assert(a->sync_units==pv_meter_division(&p,setting));
     uint32_t begin=0;
     if(quant){
         /* At downbeat, too-late long/uncached start must wait an entire
            grid division, never emit a late partial kick or loop. */
         render_silent(&p,1);assert(p.quant_waits==1&&pv_pending(&p)==1);
-        begin=grid_frame(pv_division(quant),bpm);refill(&p);
+        begin=grid_frame(pv_meter_division(&p,quant),bpm);refill(&p);
         render_silent(&p,begin-1u);assert(pv_pending(&p)==1);
     }else refill(&p);
-    uint32_t den=PV_GRID_DEN*pv_division(setting);
+    uint32_t den=PV_GRID_DEN*pv_meter_division(&p,setting);
     uint64_t numerator=0,period=l.end-l.start-l.fade;
     uint64_t delta=period*65536u*4u*bpm;
     uint32_t total=begin+44100u*3u;
@@ -610,15 +610,16 @@ static void sync_case(unsigned rate,mw_loop l,unsigned limit,unsigned setting,un
     assert(a->pos==l.start+l.fade+((numerator/den)>>16)%period&&a->frac==(numerator/den&65535u));
     pv_event(&p,PV_EVENT(PV_OFF,0,60),1);
     if(l.tail){
-        for(unsigned i=0;i<1000&&pv_active(&p);i++){int16_t out[256];int32_t mix[128];refill(&p);pv_render(&p,out,mix,128);}
+        for(unsigned i=0;i<4000&&pv_active(&p);i++){int16_t out[256];int32_t mix[128];refill(&p);pv_render(&p,out,mix,128);}
     }
     assert(!pv_active(&p)&&!p.track[0].underruns);refill(&p);assert(p.free_count==p.sector_count);
 }
 static void synced_loops(void){
-    sync_case(44100,(mw_loop){10,1500,200,1},1800,1,137,0);
-    sync_case(22050,(mw_loop){5000,16000,100,1},44100,3,120,3);
-    sync_case(44100,(mw_loop){100,1100,0,1},8000,1,240,0);
-    sync_case(11025,(mw_loop){10,1200,60,0},1500,3,173,0);
+    sync_case(44100,(mw_loop){10,1500,200,1},1800,1,137,0,4,4);
+    sync_case(22050,(mw_loop){5000,16000,100,1},44100,3,120,3,4,4);
+    sync_case(44100,(mw_loop){100,1100,0,1},8000,1,240,0,4,4);
+    sync_case(11025,(mw_loop){10,1200,60,0},1500,3,173,0,4,4);
+    sync_case(22050,(mw_loop){5000,16000,100,1},44100,5,120,5,7,8);
     /* Impossible speed is explicitly rejected, never silently played
        off-tempo. The same WAV still plays one-shot at its normal rate. */
     disk bad;pv_player bp;mf_volume bv[PV_TRACKS];mf_entry be[PV_TRACKS];
@@ -686,8 +687,44 @@ static void sequence_streamed(void){
     pv_seq_stop(&p);d.active=0;refill(&p);assert(!pv_active(&p)&&p.free_count==p.sector_count);
     puts("sequencer six synced USB streams, lookahead, independent live quantization and clean stop PASS");
 }
+static void metronome_test(void){
+    static pv_player p;pv_output state={0};static fx_state fx;fx_eq eq={0};
+    pv_set_bpm(&p,137);assert(pv_set_meter(&p,7,8));
+    assert(pv_bar(&p)==14&&pv_beat(&p)==2&&p.clock_cycle==112);
+    assert(pv_meter_division(&p,5)==14&&pv_meter_division(&p,8)==112);
+    assert(!pv_set_meter(&p,7,3));
+    pv_set_metronome(&p,100,1);unsigned beat=0,within=0;
+    uint32_t next=0,total=grid_frame(126u,137);
+    for(uint32_t at=0;at<total;){
+        unsigned n=total-at<127u?total-at:127u;int32_t pcm[254];
+        assert(!pv_render_stereo(&p,pcm,n,&state,PV_LIMIT_OFF,0,0,128));
+        for(unsigned j=0;j<n;j++){
+            if(at+j==next){within=384;beat++;next=grid_frame(beat*2u,137);}
+            unsigned accented=(beat-1u)%7u==0,level=accented?100u:50u;
+            int32_t x=(int32_t)((within*level)>>2)*128;
+            if(within&(accented?8u:16u))x=-x;
+            assert(pcm[2u*j]==x&&pcm[2u*j+1u]==x);if(within)within--;
+        }
+        at+=n;
+    }
+    assert(beat==63&&p.clock_tick==14&&!pv_active(&p)&&!pv_pending(&p));
+    int32_t buf[256];pv_set_metronome(&p,0,1);assert(!pv_render_stereo(&p,buf,128,&state,PV_LIMIT_OFF,0,0,128));
+    for(unsigned j=0;j<256;j++)assert(!buf[j]);
+    assert(pv_set_meter(&p,5,4)&&pv_bar(&p)==20&&p.clock_tick==0);
+    pv_set_metronome(&p,100,1);fx.bpm=137;
+    assert(!pv_render_fx(&p,buf,128,&state,&fx,&eq,PV_LIMIT_OFF,0,0,128)&&buf[0]!=0&&buf[0]==buf[1]);
+    pv_set_metronome(&p,100,0);assert(!pv_render_fx(&p,buf,128,&state,&fx,&eq,PV_LIMIT_OFF,0,0,128));
+    for(unsigned j=0;j<256;j++)assert(!buf[j]);
+    /* Count-in through the real frame clock, not a manually called tick. */
+    static sq_bank b;static sq_transport q;sq_init(&b);sq_bind(&q,&b);pv_seq_attach(&p,&q,0);
+    assert(pv_set_meter(&p,7,8)&&pv_reset_grid(&p));sq_start_counted(&q,0,14,1);
+    render_silent(&p,grid_frame(14,137));assert(q.count_in==1&&q.armed&&!q.running&&q.prepared);
+    assert(!pv_set_meter(&p,5,4));render_silent(&p,1);assert(q.running&&!q.count_in&&q.step[0]==0);
+    pv_seq_stop(&p);assert(pv_set_meter(&p,5,4));
+    puts("sample-accurate accented 7/8 click across clock wrap, 5/4, FX output, mute and counted recording start PASS");
+}
 int main(void){
-    sequence_clock();sequence_streamed();
+    metronome_test();sequence_clock();sequence_streamed();
     preview_region();looping();quantize();synced_loops();
     stereo_controls();mix_levels();parser();exact(44100,6,60,65536);exact(22050,6,72,65536);
     exact(44100,1,72,131072);exact(44100,1,48,32768);

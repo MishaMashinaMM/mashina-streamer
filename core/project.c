@@ -61,7 +61,11 @@ static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,
     st_catalog cat=*lib;if(project_dirs(v,parent,&cat))return -1;
     memset(w->staged,0,sizeof w->staged);w->staged_eq=(fx_eq){0};cc_defaults(&w->staged_cc);
     if(!old&&!v2){const uint8_t *q=b+(v3?144:216);w->staged_eq=(fx_eq){(int8_t)((int)q[0]-15),(int8_t)((int)q[1]-15),(int8_t)((int)q[2]-15),q[3]};if(q[0]>30||q[1]>30||q[2]>30||!fx_eq_valid(&w->staged_eq))return -1;}
-    if(!old&&!v2&&!v3){memcpy(&w->staged_cc,b+220,v4?226u:sizeof(cc_bank));if((v4&&w->staged_cc.count>32)||!cc_valid(&w->staged_cc))return -1;}
+    if(!old&&!v2&&!v3){
+        memcpy(&w->staged_cc,b+220,v4?226u:CC_WIRE_SIZE);
+        if(header>=SP_HEADER&&(b[8]||b[9])){w->staged_cc.meter_beats=b[8];w->staged_cc.meter_unit=b[9];}
+        if((v4&&w->staged_cc.count>32)||!cc_valid(&w->staged_cc))return -1;
+    }
     for(unsigned i=0;i<PV_TRACKS;i++){
         const uint8_t *p=b+12+(old?6u:v2?10u:v3?22u:34u)*i;
         if(p[0]>ST_MULTI||p[1]>15||p[2]>1||p[3]>1||p[4]>127||p[5]>127)return -1;
@@ -224,10 +228,14 @@ int sp_save_sequence_from(mf_volume *v,st_catalog *cat,const char *name,int repl
     }
     memset(w->bytes,0,sizeof w->bytes);memcpy(w->bytes,seq?"MSP9":SP_MAGIC,4);
     unsigned header=seq?SP_SEQ_HEADER:SP_HEADER;
-    if(seq&&sq_encode_mask(seq,w->bytes+SP_HEADER,mask))return -1;/* Bytes 8-11 reserved; physical MASTER is never restored from a project. */
+    if(seq&&sq_encode_mask(seq,w->bytes+SP_HEADER,mask))return -1;/* Bytes 8-9: meter (00 00 means 4/4); 10-11 reserved. MASTER is never restored. */
     fx_eq eqa=eq?*eq:(fx_eq){0};if(!fx_eq_valid(&eqa))return -1;
     w->bytes[216]=(uint8_t)(eqa.low+15);w->bytes[217]=(uint8_t)(eqa.mid+15);w->bytes[218]=(uint8_t)(eqa.high+15);w->bytes[219]=eqa.on;
-    if(cc){if(!cc_valid(cc))return -1;memcpy(w->bytes+220,cc,sizeof *cc);}else w->bytes[220]=120;
+    if(cc){
+        if(!cc_valid(cc))return -1;
+        memcpy(w->bytes+220,cc,CC_WIRE_SIZE);
+        if(cc->meter_beats!=4u||cc->meter_unit!=4u){w->bytes[8]=cc->meter_beats;w->bytes[9]=cc->meter_unit;}
+    }else w->bytes[220]=120;
     unsigned count=0;
     for(unsigned i=0;i<PV_TRACKS;i++){
         const st_track *t=&tracks[i];uint8_t *p=w->bytes+12+34*i;
@@ -307,12 +315,12 @@ int sp_save(mf_volume *v,st_catalog *cat,const char *name,int replace,sp_work *w
 
 /* Explicit create-only MIDI export within a previously saved project.
  * No changes to its manifest, samples, or any external library path. */
-int sp_export_midi(mf_volume *v,const st_catalog *cat,const char *project,const sq_bank *bank,unsigned pattern,unsigned bpm,
+int sp_export_midi_meter(mf_volume *v,const st_catalog *cat,const char *project,const sq_bank *bank,unsigned pattern,unsigned bpm,unsigned beats,unsigned unit,
                    const uint8_t channels[SQ_TRACKS],uint8_t *scratch,uint32_t capacity,mf_sector_fn write,int (*sync)(void *),char filename[13]){
     if(!sp_name_ok(project)||!cat->category[ST_PROJECTS]||pattern>=SQ_PATTERNS)return -1;
     mf_entry dir,e;char manifest[13];manifest_name(project,manifest);
     if(mf_find_dir(v,cat->category[ST_PROJECTS],project,&dir)!=1||mf_find_file(v,dir.cluster,manifest,&e)!=1)return -1;
-    int bytes=sq_midi_export(bank,pattern,bpm,channels,scratch,capacity);if(bytes<=0)return -1;
+    int bytes=sq_midi_export_meter(bank,pattern,bpm,beats,unit,channels,scratch,capacity);if(bytes<=0)return -1;
     char name[13]="P01_0001.MID";
     name[1]=(char)('0'+(pattern+1u)/10u);name[2]=(char)('0'+(pattern+1u)%10u);
     unsigned greatest=0,kind;mf_dir d;
@@ -334,4 +342,9 @@ int sp_export_midi(mf_volume *v,const st_catalog *cat,const char *project,const 
     if(mf_write_end(v))return -1;
     if(!rc)memcpy(filename,name,sizeof name);
     return rc;
+}
+
+int sp_export_midi(mf_volume *v,const st_catalog *cat,const char *project,const sq_bank *bank,unsigned pattern,unsigned bpm,
+                   const uint8_t channels[SQ_TRACKS],uint8_t *scratch,uint32_t capacity,mf_sector_fn write,int (*sync)(void *),char filename[13]){
+    return sp_export_midi_meter(v,cat,project,bank,pattern,bpm,4,4,channels,scratch,capacity,write,sync,filename);
 }

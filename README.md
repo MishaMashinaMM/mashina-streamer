@@ -2,7 +2,7 @@
 
 **[User Manual — HTML (offline, firmware v0.18.0)](docs/USER-MANUAL.html)** — download the HTML file and open in your browser. Included in all newly packaged FWSC artifacts.
 
-Six-track FM1 USB-streaming sampler. v0.18.0 development introduces a dedicated SEQ navigation mode, polyphonic piano roll, step-key entry, and visible pattern management. v0.17.0 adds independent track scenes (96 clip slots and 48 combination presets); v0.16.0 adds linear song arrangement and live pattern launching; v0.15.1 adds USB-backed named pattern banks; v0.15.0 adds a six-track MIDI pattern sequencer with realtime overdub, independent lengths and MIDI export. v0.14.1 adds independent EDIT audition cursor, hold-to-audition full loops and fixed SEL modal redraw. v0.14.0 adds a shared BPM grid, per-track trigger quantization and tempo-synchronized loop playback. v0.13.0 adds sample loop editing, forward sustain loops, optional natural release tails, seam crossfades and zero-crossing snapping. v0.12.0 adds idle-only SEL file management, instrument renaming/renumbering and RAM-sized chopping without a fixed slice ceiling. v0.11.0 adds permanent per-USB WPA2 identity, storage-limited USB/Wi-Fi recording, adjustable chop spacing, trimmed instrument export, and assisted note-by-note multisampling. v0.10.0 adds Wi-Fi VBAN recording (first hardware-test candidate), internal keyboard, sample chopping and MAP per-note controls/choke groups. v0.9.0 adds threshold-triggered recording, pre-roll, silence auto-stop and trim, adjustable recording limit and saved-take shortcuts. v0.8.4 buffers short recordings before writing, adds an explicitly confirmed USB write benchmark and retains the exact failed bulk packet diagnostic. v0.8.3 adds adaptive recording write pacing, EP4 session cleanup and verified recovery of interrupted recordings. v0.8.2 adds deferred recording readback verification, a wider microphone scheduling window, and specific REC errors. v0.8.1 adds non-destructive EDIT trim, normalization/gain, fades, reverse and new-WAV export. v0.8.0 combines exclusive direct-to-USB recording with checked four-sector writes, USB transaction pacing and retained storage-phase error reporting, improved panel LED timing, the EDIT waveform/trim audition screen, and expanded RAM and application flash budgets. v0.6.0 adds USB performance metrics and 64 MIDI CC macros on LFO, with nine FX pages, independent track effects and tempo-synced delay. Includes automatic MIDI readiness, global EQ, HOME device settings, GLO mixer/tuning, stereo output, selectable mix gain, self-contained USB projects and three simultaneous track modes.
+Six-track FM1 USB-streaming sampler. v0.18.0 development introduces a dedicated SEQ navigation mode, polyphonic piano roll, step-key entry, visible pattern management, variable time signature, metronome and optional count-in. v0.17.0 adds independent track scenes (96 clip slots and 48 combination presets); v0.16.0 adds linear song arrangement and live pattern launching; v0.15.1 adds USB-backed named pattern banks; v0.15.0 adds a six-track MIDI pattern sequencer with realtime overdub, independent lengths and MIDI export. v0.14.1 adds independent EDIT audition cursor, hold-to-audition full loops and fixed SEL modal redraw. v0.14.0 adds a shared BPM grid, per-track trigger quantization and tempo-synchronized loop playback. v0.13.0 adds sample loop editing, forward sustain loops, optional natural release tails, seam crossfades and zero-crossing snapping. v0.12.0 adds idle-only SEL file management, instrument renaming/renumbering and RAM-sized chopping without a fixed slice ceiling. v0.11.0 adds permanent per-USB WPA2 identity, storage-limited USB/Wi-Fi recording, adjustable chop spacing, trimmed instrument export, and assisted note-by-note multisampling. v0.10.0 adds Wi-Fi VBAN recording (first hardware-test candidate), internal keyboard, sample chopping and MAP per-note controls/choke groups. v0.9.0 adds threshold-triggered recording, pre-roll, silence auto-stop and trim, adjustable recording limit and saved-take shortcuts. v0.8.4 buffers short recordings before writing, adds an explicitly confirmed USB write benchmark and retains the exact failed bulk packet diagnostic. v0.8.3 adds adaptive recording write pacing, EP4 session cleanup and verified recovery of interrupted recordings. v0.8.2 adds deferred recording readback verification, a wider microphone scheduling window, and specific REC errors. v0.8.1 adds non-destructive EDIT trim, normalization/gain, fades, reverse and new-WAV export. v0.8.0 combines exclusive direct-to-USB recording with checked four-sector writes, USB transaction pacing and retained storage-phase error reporting, improved panel LED timing, the EDIT waveform/trim audition screen, and expanded RAM and application flash budgets. v0.6.0 adds USB performance metrics and 64 MIDI CC macros on LFO, with nine FX pages, independent track effects and tempo-synced delay. Includes automatic MIDI readiness, global EQ, HOME device settings, GLO mixer/tuning, stereo output, selectable mix gain, self-contained USB projects and three simultaneous track modes.
 Derived from the MASHINA STREAM experimental engine; that repository remains separate.
 
 At power-on, the monochrome MASHINA STREAMER splash displays the firmware version and a vertically pulsating waveform for three seconds before HOME. The bootloader shortcut bypasses the splash.
@@ -244,12 +244,31 @@ Choose a WAV in SEL or ENV and press EDIT. Set the intended trim, then SELECT to
 
 PRESETS selects the track. K1 sets the shared global BPM (40–240, also controls tempo-synced delay; existing BPM CC macro remains available). K2 QUANTIZE and K3 LOOP SYNC are independent per-track settings. Both default OFF and are saved in the project.
 
-- **K2 QUANTIZE:** OFF, 1/16, 1/8, 1/4, 1/2, 1 BAR, 2 BAR, 4 BAR, 8 BAR (4/4). OFF triggers immediately as before. Otherwise an incoming TRS or physical-key NOTE ON waits until the next selected boundary of the shared audio-frame clock. Notes hitting an exact boundary can start there. ONE SHOT releases do not cancel scheduled hits; a GATE release before onset cancels it. Same-note repeats before a boundary coalesce, and chokes/retriggers take effect when the queued note actually launches. Existing positive trigger offsets are applied after the boundary, deliberately shifting the onset.
+- **K2 QUANTIZE:** OFF, 1/16, 1/8, 1/4, 1/2, 1 BAR, 2 BAR, 4 BAR, 8 BAR (current time signature). OFF triggers immediately as before. Otherwise an incoming TRS or physical-key NOTE ON waits until the next selected boundary of the shared audio-frame clock. Notes hitting an exact boundary can start there. ONE SHOT releases do not cancel scheduled hits; a GATE release before onset cancels it. Same-note repeats before a boundary coalesce, and chokes/retriggers take effect when the queued note actually launches. Existing positive trigger offsets are applied after the boundary, deliberately shifting the onset.
 - **K3 LOOP SYNC:** OFF or the same musical lengths. Select the intended duration of one repeat, not the original sample BPM. For example, 1 BAR at 120 BPM is two seconds. On GATE notes with a valid loop, playback starts at the repeated portion (loop start plus crossfade overlap), skipping any introductory attack, and changes source playback speed so the repeat lasts the chosen duration. The crossfade is included in the effective period. A BPM change updates playing synced loops without resetting their playback phase. Combine K2 and K3 for launches and repeats aligned to the same grid; use matching subdivisions for musical alignment.
 - Sync is repitching, not time-stretching. The chosen duration determines speed and pitch; CLASSIC/MAP pitch transposition is overridden for a synchronized loop, while MULTI still chooses the note WAV (including its lookup transpose). ONE SHOT and samples without valid GATE loops retain normal pitch and playback. TAIL ON continues through the saved WAV end at the synchronized playback rate. Playback ratios outside 1/8–8× the WAV's native speed are rejected rather than played off-tempo.
 - **K4 RESET GRID:** turn clockwise while idle to restart at bar 1, beat 1. The grid runs while MIDI playback is ready, freezes during a temporary exclusive pause and resets on cache rebuild/project load. PLAY remains PANIC. The timing line displays bar/beat, Q queued notes, W grid boundaries deferred for buffer readiness, X dropped queue entries and R unsupported sync rates. The 64-event queue reserves free voices for prefill without cutting sounding notes before the launch. If a late/uncached clip cannot be prepared in time, it waits for a subsequent matching boundary instead of starting off-grid. Changing a track's timing cancels that track's pending notes; already-playing notes retain their selected loop length.
 - The internal grid is not external MIDI Clock, MIDI pattern sequencing, or a song arranger. No extra tracks or flash writes are introduced.
 
+
+## Metronome, meter and count-in (v0.18)
+
+HOME 3/3 METRONOME: K1 click volume (0–100%, zero silent),
+K2 numerator (1–16), K3 denominator (2/4/8/16), K4 REC ONLY / ALWAYS.
+PRESETS chooses count-in OFF / 1 BAR / 2 BARS. The click uses no sample
+voice or USB bandwidth and follows the shared audio-frame clock;
+the downbeat is accented. BPM remains quarter notes per minute.
+The meter is saved in the project, with 4/4 as the old-project default.
+Click volume, mode and count-in are session preferences.
+
+In SEQ SETUP choose REALTIME and press PLAY. With count-in enabled,
+silent REC ONLY begins immediately; otherwise it waits for the next
+downbeat. After the selected complete bars, recording starts; PLAY
+cancels a pending count-in. Count-in OFF keeps the normal next-downbeat
+start. Manual step entry does not use count-in. Meter changes require
+stopped transport and released notes. Bar divisions drive sample
+quantize, synced loops, song/scene launching, arrangement length and
+MIDI file time signatures; lane lengths remain independently editable.
 
 ## MIDI pattern sequencer (v0.15)
 
@@ -271,7 +290,7 @@ or not-ready streams are reported in MISS rather than sounding late.
   (OFF / STEP KEYS / REALTIME), K4 BPM, PRESETS track. STEP KEYS writes
   a chord at the cursor while stopped on the piano roll. Shortening hides
   rather than deletes later steps.
-- **PLAY** on any SEQ page starts on a shared 4/4 downbeat, stops
+- **PLAY** on any SEQ page starts on a shared musical downbeat, stops
   sequence voices only, or cancels a queued start. K1 selects a new
   pattern on the next bar while running. Live MIDI remains independently
   routed. Gate lengths act on GATE samples; ONE SHOT completes normally.
@@ -333,7 +352,7 @@ the old song reference is missing until repaired (REPLACE the row).
   selects ADD/REMOVE/MOVE UP/MOVE DOWN/REPLACE, OCT+ applies. K4 BPM,
   PRESETS sets the external launch keyboard's first MIDI note (default
   53/F3). PLAY runs from the first row, then stops after the last repeat.
-  Each repetition spans the longest lane rounded up to a 4/4 bar; shorter
+  Each repetition spans the longest lane rounded up to a bar in the project meter; shorter
   lanes repeat independently. The next row is loaded during playback.
   If it is not ready for the transition, playback stops at the planned end
   rather than playing an incorrect pattern or starting off-grid.

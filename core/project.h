@@ -31,4 +31,5 @@ int sp_load_sequence(mf_volume *,const st_catalog *,const char *,sp_work *,st_tr
 int sp_save_sequence(mf_volume *,st_catalog *,const char *,int,sp_work *,st_track *,mf_sector_fn,int (*)(void *),sp_progress,void *,const fx_eq *,const cc_bank *,const sq_bank *);
 int sp_save_sequence_from(mf_volume *,st_catalog *,const char *,int,sp_work *,st_track *,mf_sector_fn,int (*)(void *),sp_progress,void *,const fx_eq *,const cc_bank *,const sq_bank *,const char *,unsigned);
 int sp_export_midi(mf_volume *,const st_catalog *,const char *,const sq_bank *,unsigned pattern,unsigned bpm,const uint8_t channels[SQ_TRACKS],uint8_t *scratch,uint32_t capacity,mf_sector_fn,int (*)(void *),char filename[13]);
+int sp_export_midi_meter(mf_volume *,const st_catalog *,const char *,const sq_bank *,unsigned pattern,unsigned bpm,unsigned beats,unsigned unit,const uint8_t channels[SQ_TRACKS],uint8_t *scratch,uint32_t capacity,mf_sector_fn,int (*)(void *),char filename[13]);
 #endif

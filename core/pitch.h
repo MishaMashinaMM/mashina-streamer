@@ -21,7 +21,7 @@
 #define PV_OFFSET_MAX 250u
 #define PV_TRANSPOSE_MAX 12
 /* Musical divisions in sixteenth notes: 1,2,4,8,16,32,64,128.
-   Zero disables quantization or sync. Shared clock is 4/4. */
+   Zero disables quantization or sync. Settings 5–8 are bar multiples. */
 #define PV_TIMING_MAX 8u
 #define PV_GRID_DEN (44100u*60u)
 #define PV_PENDING_MAX 64u
@@ -75,7 +75,8 @@ typedef struct {
     volatile uint32_t produced,consumed,epoch,generation,active,pos;
     uint32_t frac,step,age,delay;
     uint32_t sync_den,sync_rem,sync_err;
-    uint8_t sync_units,sync_bpm;
+    uint16_t sync_units;
+    uint8_t sync_bpm;
     /* Loop-only ring uses wrapping byte counters, not absolute file offsets.
        The foreground fills a continuous logical PCM stream across seams. */
     uint32_t loop_prefix,loop_write_pos;
@@ -109,8 +110,11 @@ typedef struct {
     pv_pending_note pending[PV_PENDING_MAX];
     volatile unsigned pending_count;
     uint32_t clock_phase;
-    volatile uint8_t clock_tick,clock_edge,bpm;
-    uint8_t clock_bpm;
+    volatile uint16_t clock_tick;
+    uint16_t clock_cycle,bar_ticks;
+    volatile uint8_t clock_edge,bpm;
+    uint8_t clock_bpm,beat_ticks,metro_volume,metro_enabled,metro_accent;
+    uint16_t metro_left;
     sq_transport *sequence;
     unsigned sequence_gate;
     volatile uint32_t sequence_misses;
@@ -141,6 +145,11 @@ void pv_stop(pv_player *p);
 void pv_stop_track(pv_player *p,unsigned track);
 /* Foreground must exclude the audio IRQ for timing changes. */
 void pv_set_bpm(pv_player *p,unsigned bpm);
+int pv_set_meter(pv_player *p,unsigned beats,unsigned unit);
+void pv_set_metronome(pv_player *p,unsigned volume,unsigned enabled);
+static inline unsigned pv_bar(const pv_player *p){return p->bar_ticks?p->bar_ticks:SQ_BAR;}
+static inline unsigned pv_beat(const pv_player *p){return p->beat_ticks?p->beat_ticks:4u;}
+static inline unsigned pv_meter_division(const pv_player *p,unsigned setting){return setting>=5u&&setting<=PV_TIMING_MAX?pv_bar(p)<<(setting-5u):pv_division(setting);}
 void pv_set_timing(pv_player *p,unsigned track,unsigned quantize,unsigned sync);
 int pv_reset_grid(pv_player *p);
 unsigned pv_pending(const pv_player *p);

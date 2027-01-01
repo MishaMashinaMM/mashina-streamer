@@ -36,7 +36,7 @@ static void ui_roll_label(unsigned x,unsigned y,unsigned w,const char *s,uint16_
     uint8_t g[40];unsigned n=0;while(n<sizeof g&&s[n]){g[n]=(uint8_t)glyph(s[n]);n++;}
     draw_cells(x,y,w,x+2u,g,0,n,fg,bg,1);
 }
-static void ui_roll_cell(unsigned r,unsigned c,unsigned v,unsigned black,unsigned beat){
+static void ui_roll_cell(unsigned r,unsigned c,unsigned v,unsigned black){
     /* One small blit for each changed cell; continuous note bodies meet
        visually, while each onset and every step boundary remain legible. */
     uint16_t px[ROLL_W*ROLL_H];
@@ -45,14 +45,14 @@ static void ui_roll_cell(unsigned r,unsigned c,unsigned v,unsigned black,unsigne
     unsigned note=v&3u;uint16_t fill=note==1u?0x4ee8u:0x2605u;
     for(unsigned y=0;y<ROLL_H;y++)for(unsigned x=0;x<ROLL_W;x++){
         uint16_t col=back;
-        if(y==0||x==0)col=beat&&x==0?0x6b6du:0x4228u;
+        if(y==0||x==0)col=x==0&&(v&64u)?0x9cf3u:x==0&&(v&32u)?0x6b6du:0x4228u;
         if(note&&y>=2u&&y<ROLL_H-1u&&x>=(note==1?2u:0u))col=fill;
         if((v&16u)&&(x==0||x==ROLL_W-1u||y==0||y==ROLL_H-1u))col=0xff40u;
         px[y*ROLL_W+x]=pixel_swap(col);
     }
     lcd_sync();lcd_blit(ROLL_X+c*ROLL_W,ROLL_Y+r*ROLL_H,ROLL_W,ROLL_H,px);lcd_sync();UI_TRANSFER_YIELD();
 }
-static void ui_piano_roll(const sq_bank *b,unsigned p,unsigned t,unsigned step,unsigned pitch,unsigned playhead,const sq_capture *capture,uint32_t serial){
+static void ui_piano_roll(const sq_bank *b,unsigned p,unsigned t,unsigned step,unsigned pitch,unsigned playhead,const sq_capture *capture,uint32_t serial,unsigned beat,unsigned bar){
     unsigned base=ui_roll_base(pitch),page=(step/ROLL_COLS)*ROLL_COLS,len=b->length[p][t];
     uint8_t cell[ROLL_ROWS][ROLL_COLS]={{0}};
     /* During overdub the audio owner can add events/update durations, but
@@ -85,7 +85,9 @@ static void ui_piano_roll(const sq_bank *b,unsigned p,unsigned t,unsigned step,u
             if(at>=len)v|=4u;
             if(at==playhead)v|=8u;
             if(at==step&&base+11u-r==pitch)v|=16u;
-            if(v!=roll_old[r][c]){ui_roll_cell(r,c,v,black,!(at&3u));roll_old[r][c]=(uint8_t)v;}
+            if(at%beat==0)v|=32u;
+            if(at%bar==0)v|=64u;
+            if(v!=roll_old[r][c]){ui_roll_cell(r,c,v,black);roll_old[r][c]=(uint8_t)v;}
         }
     }
 }

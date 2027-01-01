@@ -46,5 +46,13 @@ int main(void){
     sq_request(&q,0,0,16,0);tick(9,10);assert(q.pattern==0&&q.remaining==15);
     tick(10,26);assert(!q.running);
     assert(sg_division(0)==0&&sg_division(1)==4&&sg_division(2)==16&&sg_division(3)==32&&sg_division(4)==64);
+    assert(sg_division_meter(1,7,8)==2&&sg_division_meter(2,7,8)==14&&sg_division_meter(4,5,4)==80);
+    sq_length(&bank,0,0,27);sq_length(&bank,1,0,29);
+    assert(sg_ticks_meter(&bank,0,2,14)==56&&sg_ticks_meter(&bank,1,1,14)==42);
+    sq_bind(&q,&bank);sq_request(&q,0,14,28,0);
+    tick(1,14);assert(!q.running&&q.prepared);tick(14,15);assert(q.running&&q.remaining==27);
+    sq_request(&q,1,14,42,1);tick(15,42);assert(q.running&&q.pattern==0&&q.prepared);
+    tick(42,43);assert(q.pattern==1&&q.remaining==41);
+    puts("odd-meter arrangement rounding, beat/bar divisions and exact chain PASS");
     puts("song: 256 rows, 176 latched key assignments, CRC, reorder/delete, repeat lengths, exact chaining and live launch PASS");
 }

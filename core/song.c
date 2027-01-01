@@ -47,11 +47,13 @@ unsigned sg_physical(unsigned black,unsigned idx){
     static const uint8_t dark[]={1,3,5,8,10,13,15,17,20,22,25};
     return black?(idx<SG_BANKS?dark[idx]:SG_PHYSICAL):(idx<SG_KEYS?white[idx]:SG_PHYSICAL);
 }
-unsigned sg_division(unsigned quant){static const uint8_t d[]={0,4,16,32,64};return quant<sizeof d?d[quant]:16u;}
-unsigned sg_ticks(const sq_bank *b,unsigned pattern,unsigned repeats){
+unsigned sg_division_meter(unsigned quant,unsigned beats,unsigned unit){unsigned bar=sq_bar_ticks(beats,unit);return quant==0?0u:quant==1?sq_beat_ticks(unit):quant<=4?bar<<(quant-2u):bar;}
+unsigned sg_division(unsigned quant){return sg_division_meter(quant,4,4); }
+unsigned sg_ticks_meter(const sq_bank *b,unsigned pattern,unsigned repeats,unsigned bar){
     unsigned longest=1;for(unsigned t=0;t<SQ_TRACKS;t++)if(b->length[pattern][t]>longest)longest=b->length[pattern][t];
-    return ((longest+15u)&~15u)*repeats;
+    return sq_round_bar(longest,bar)*repeats;
 }
+unsigned sg_ticks(const sq_bank *b,unsigned pattern,unsigned repeats){return sg_ticks_meter(b,pattern,repeats,SQ_BAR);}
 static uint32_t crc(const uint8_t *p,uint32_t n){
     uint32_t c=~0u;while(n--){c^=*p++;for(unsigned j=0;j<8;j++)c=(c>>1)^(0xedb88320u&(0u-(c&1u)));}return ~c;
 }
