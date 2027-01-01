@@ -96,7 +96,7 @@ static unsigned pattern_load_kind;
 static uint32_t song_seen_launch;
 static char song_name[9],song_active_name[9];
 static const char *song_status="ADD A SAVED PATTERN";
-static volatile unsigned song_local_route,song_midi_route,song_midi_channel=15,song_midi_base=53;
+static volatile unsigned song_local_route,song_midi_route,song_midi_channel=15,song_midi_base=53,song_cancel_requested;
 static volatile uint32_t song_trigger_wr,song_trigger_rd,song_trigger_drops,song_led_bright,song_led_pending;
 static uint8_t song_trigger_queue[16];
 static void song_reset(void);
@@ -307,13 +307,14 @@ static void midi_dispatch(unsigned gated){
     uint32_t w=midi_wr,r=midi_rd;
     if(midi_seen_drops!=midi_drops){
         midi_seen_drops=midi_drops;midi_rd=w;
-        if(gated){if(sequence_record){sq_record_finish(&sequence_bank,&sequence_transport,&sequence_capture,0);sequence_record=0;}pv_stop(&player);}
+        if(gated){song_cancel_requested=1;if(sequence_record){sq_record_finish(&sequence_bank,&sequence_transport,&sequence_capture,0);sequence_record=0;}pv_stop(&player);}
         return;
     }
     __asm__ volatile("" ::: "memory");
     while(r!=w){
         unsigned packed=midi_events[r&(MIDI_QUEUE-1u)],e=packed&0xffffu;
         if(gated){
+            if((e>>11)==PV_PANIC)song_cancel_requested=1;
             if(sequence_record){
                 unsigned type=e>>11,ch=(e>>7)&15u,note=e&127u,local=type==PV_LOCAL_ON||type==PV_LOCAL_OFF;
                 unsigned next=player.clock_edge||player.clock_phase>=PV_GRID_DEN/2u;
@@ -1169,7 +1170,7 @@ static void song_routes(void){
     if(!local)song_assign=0;
 }
 static void song_interrupt(void){
-    song_run=song_queued=song_assign=0;song_current=song_pending=SG_ROWS;song_prefetch=0;
+    song_run=song_queued=song_assign=0;song_current=song_pending=SG_ROWS;song_prefetch=0;song_cancel_requested=0;
     song_trigger_rd=song_trigger_wr;
     song_midi_route=song_local_route;
     song_led_bright=song_led_pending=live_note_dim=0;
@@ -1274,6 +1275,7 @@ static void song_handle_key(unsigned physical){
     }dirty=1;
 }
 static void song_service(void){
+    if(song_cancel_requested){song_cancel_requested=0;if(song_run){song_stop();return;}song_trigger_rd=song_trigger_wr;}
     if(song_run&&song_queued&&song_seen_launch!=sequence_transport.launch_serial){
         song_seen_launch=sequence_transport.launch_serial;song_current=song_pending;song_pending=SG_ROWS;song_queued=0;
         song_status="PATTERN PLAYING";dirty=1;
@@ -1281,7 +1283,8 @@ static void song_service(void){
     }
     uint32_t w=song_trigger_wr,r=song_trigger_rd;
     while(r!=w){unsigned key=song_trigger_queue[r&15u];r++;song_trigger_rd=r;if(song_local_route||song_midi_route)song_handle_key(key);if(song_trigger_rd!=r)break;}
-    if(song_run&&!sequence_busy()&&song_current<song.count){
+    if(song_run&&!sequence_busy()&&song_current<song.count&&
+       !(song_run==2&&song_pending<song.count&&pattern_loading&&pattern_load_kind==1)){
         unsigned ended=song_current,mode=song_run;
         if(pattern_loading&&pattern_load_kind==1)pattern_loading=0;
         song_interrupt();song_routes();song_status=mode==1&&ended+1u<song.count?"CHAIN STOPPED - PATTERN NOT READY":"SONG COMPLETE";dirty=1;
