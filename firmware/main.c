@@ -66,8 +66,12 @@ static char sel_name[23];
 static const char *sel_status;
 enum {SEL_NAME=1,SEL_CONFIRM,SEL_COLLISION,SEL_SHIFT};
 static pv_player player;
-static sq_bank sequence_bank __attribute__((section(".pool"),aligned(4)));
-static uint8_t pattern_wire[MP_WIRE_MAX] __attribute__((section(".pool"),aligned(4)));
+/* The target map leaves ordinary RAM for sequencer state. Keep the
+ * physically bounded POOL available for audio, track tables and CHOP. */
+static sq_bank sequence_bank;
+static union {uint8_t pattern[MP_WIRE_MAX];uint8_t song[SG_WIRE_MAX];} sequence_transfer;
+#define pattern_wire sequence_transfer.pattern
+#define song_wire sequence_transfer.song
 static mp_list pattern_banks,pattern_files;
 typedef struct {mf_entry file;uint32_t parent,age;} pattern_slot;
 static pattern_slot pattern_cache[SQ_PATTERNS];
@@ -83,9 +87,8 @@ static const char *const pattern_ops[]={"LOAD","NEW","SAVE","SAVE AS","RENAME","
 static void pattern_reset(void);
 /* Songs store portable names and a compact resolved RAM index. No
  * filesystem access on either interrupt. The wire scratch is idle-only. */
-static sg_song song __attribute__((section(".pool"),aligned(4)));
-static sg_ref song_refs[SG_ROWS] __attribute__((section(".pool"),aligned(4)));
-static uint8_t song_wire[SG_WIRE_MAX] __attribute__((section(".pool"),aligned(4)));
+static sg_song song;
+static sg_ref song_refs[SG_ROWS];
 static mp_list song_files;
 static unsigned song_row,song_bank,song_key,song_action,song_file_op,song_confirm,song_char,song_assign,song_dirty,song_indexed,song_files_ready;
 static unsigned song_run,song_current=SG_ROWS,song_pending=SG_ROWS,song_queued,song_prefetch;
@@ -94,7 +97,7 @@ static uint32_t song_seen_launch;
 static char song_name[9],song_active_name[9];
 static const char *song_status="ADD A SAVED PATTERN";
 static volatile unsigned song_local_route,song_midi_route,song_midi_channel=15,song_midi_base=53;
-static volatile uint32_t song_trigger_wr,song_trigger_rd,song_trigger_drops,song_led_bright,song_led_pending,song_led_dim;
+static volatile uint32_t song_trigger_wr,song_trigger_rd,song_trigger_drops,song_led_bright,song_led_pending;
 static uint8_t song_trigger_queue[16];
 static void song_reset(void);
 static void song_interrupt(void);
@@ -1169,7 +1172,7 @@ static void song_interrupt(void){
     song_run=song_queued=song_assign=0;song_current=song_pending=SG_ROWS;song_prefetch=0;
     song_trigger_rd=song_trigger_wr;
     song_midi_route=song_local_route;
-    song_led_bright=song_led_pending=song_led_dim=live_note_dim=0;
+    song_led_bright=song_led_pending=live_note_dim=0;
 }
 static void song_reset(void){
     sg_init(&song);memset(song_refs,0,sizeof song_refs);memset(&song_files,0,sizeof song_files);
@@ -1253,7 +1256,7 @@ static void song_led_update(void){
         if(song_run==2&&r==song_pending+1u)pending|=b;
     }
     for(unsigned k=0;k<SG_BANKS;k++)dim|=1u<<sg_physical(1,k);
-    song_led_bright=bright;song_led_pending=pending;song_led_dim=dim;live_note_dim=dim;
+    song_led_bright=bright;song_led_pending=pending;live_note_dim=dim;
 }
 static void song_handle_key(unsigned physical){
     unsigned black,k;if(sg_key(physical,&black,&k))return;

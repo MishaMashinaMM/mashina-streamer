@@ -15,7 +15,8 @@ int sg_remove(sg_song *s,unsigned row){
     s->count--;memset(&s->row[s->count],0,sizeof s->row[0]);
     for(unsigned b=0;b<SG_BANKS;b++)for(unsigned k=0;k<SG_KEYS;k++){
         uint16_t *v=&s->key[b][k];if(*v==row+1)*v=0;else if(*v>row+1)(*v)--;
-    }return 0;
+    }
+    return 0;
 }
 int sg_move(sg_song *s,unsigned row,unsigned to){
     if(row>=s->count||to>=s->count)return -1;
@@ -27,7 +28,8 @@ int sg_move(sg_song *s,unsigned row,unsigned to){
         uint16_t *v=&s->key[b][k];if(*v==row+1)*v=(uint16_t)(to+1);
         else if(row<to&&*v>row+1&&*v<=to+1)(*v)--;
         else if(row>to&&*v>=to+1&&*v<row+1)(*v)++;
-    }return 0;
+    }
+    return 0;
 }
 int sg_assign(sg_song *s,unsigned bank,unsigned key,unsigned row){
     if(bank>=SG_BANKS||key>=SG_KEYS||row>s->count)return -1;
