@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="firmware-version" content="0.23.0">
-<title>MASHINA STREAMER v0.23.0 — User Manual</title>
+<meta name="firmware-version" content="0.24.0">
+<title>MASHINA STREAMER v0.24.0 — User Manual</title>
 <style>
 :root{color-scheme:light;--ink:#18252a;--muted:#52646b;--accent:#096750;--blue:#285c82;--paper:#fff;--line:#d7e1e3;--wash:#f2f7f6}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:1rem}body{margin:0;background:#eaf0ef;color:var(--ink);font:16px/1.63 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}a{color:var(--accent);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}a:focus-visible{outline:3px solid #2a9074;outline-offset:3px}.layout{max-width:1340px;margin:auto;display:grid;grid-template-columns:245px minmax(0,1fr);gap:30px;padding:25px}.toc{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto;padding:15px 17px 20px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}.toc strong{display:block;font-size:13px;letter-spacing:.08em;margin:4px 0 12px}.toc a{display:block;padding:5px 0;text-decoration:none;color:var(--ink);font-size:14px}.toc a:hover{color:var(--accent);text-decoration:underline}.toc .sub{padding-left:17px;color:var(--muted)}main{min-width:0;background:var(--paper);padding:clamp(20px,4vw,55px);border:1px solid var(--line);border-radius:12px}.hero{border-bottom:4px solid var(--accent);padding:0 0 25px;margin-bottom:28px}.eyebrow{font:700 12px/1.5 system-ui;letter-spacing:.13em;color:var(--accent);text-transform:uppercase}h1{font-size:clamp(30px,5vw,50px);letter-spacing:-.045em;line-height:1.05;margin:10px 0 8px}h2{font-size:28px;line-height:1.2;letter-spacing:-.025em;margin:43px 0 12px;border-bottom:1px solid var(--line);padding-bottom:10px}h3{font-size:20px;line-height:1.3;margin:26px 0 8px}h4{margin:17px 0 4px;font-size:16px}p{margin:8px 0 14px}.lead{font-size:19px;color:var(--muted);max-width:760px}.version{font-weight:750;color:var(--accent);font-size:16px}ul,ol{padding-left:24px}li{margin:5px 0}kbd,code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.91em;overflow-wrap:anywhere}kbd{background:#e8f2ef;color:#154b3c;padding:1px 5px;border:1px solid #c4d9d2;border-radius:4px;font-weight:700;white-space:nowrap}code{background:#f1f5f5;padding:1px 4px;border-radius:3px}pre{font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;background:#f2f6f6;padding:16px;border-radius:7px;border:1px solid var(--line);overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;margin:14px 0 20px;font-size:.94em}caption{text-align:left;font-weight:700;margin-bottom:5px}th,td{text-align:left;vertical-align:top;padding:9px 11px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{background:#e9f2ef;color:#184639}tbody tr:nth-child(even){background:#f7f9f9}.scroll{overflow-x:auto}.note,.warning{padding:13px 16px;margin:17px 0;border-left:4px solid var(--accent);background:var(--wash);border-radius:0 6px 6px 0}.warning{background:#fff6e7;border-color:#ae6413}.small{font-size:14px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:15px 0}.card{border:1px solid var(--line);border-radius:8px;padding:14px}.card strong{color:var(--accent)}.card p{margin:5px 0 0}.matrix{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:12px 0}.key{background:#203239;color:white;border-radius:5px;text-align:center;padding:8px 4px;font-size:13px;line-height:1.4}.key b{display:block;color:#b8e8d4;font-size:16px}.key.white{background:#eaf3ef;border:1px solid #c8d9d1;color:#172d27}.key.white b{color:var(--accent)}footer{margin-top:45px;border-top:1px solid var(--line);padding-top:16px;color:var(--muted);font-size:14px}
@@ -33,7 +33,7 @@
 <a class="sub" href="#loop">Loops and tails</a>
 <a href="#save">SAVE — projects</a>
 <a href="#seq">SEQ — MIDI patterns</a>
-<a href="#automation">SEQ — parameter automation</a>
+<a href="#automation">ARP — parameter automation</a>
 <a href="#song">SONG — arranger / live</a>
 <a href="#scene">SCENE — independent clips</a>
 <a href="#takes">TAKE — live performance recording</a>
@@ -45,7 +45,7 @@
 <header class="hero" id="top">
 <div class="eyebrow">FM1 performance sampler · User manual</div>
 <h1>MASHINA<br>STREAMER</h1>
-<p class="version">Firmware v0.23.0</p>
+<p class="version">Firmware v0.24.0</p>
 <p class="lead">Six-track USB-streaming sampler, recorder and live MIDI sequencer. A complete guide to the controls, sounds, USB library, recordings, patterns, songs and scenes.</p>
 <p class="small">Standalone manual · Works offline · Use the contents links or your browser's Find command. The browser's Print option can create a PDF.</p>
 </header>
@@ -71,13 +71,13 @@
 <section id="controls">
 <h2>2. Panel controls</h2>
 <div class="scroll"><table><thead><tr><th>Control</th><th>Purpose</th></tr></thead><tbody>
-<tr><td>HOME, SEQ, SEL/SCL, GLO, ENV, FX, LFO, REC, EDIT, SAVE</td><td>Open the corresponding screen. REC also starts/stops capture when already on REC. EDIT and SAVE have contextual actions in the sample editor.</td></tr>
+<tr><td>HOME, SEQ, ARP, SEL/SCL, GLO, ENV, FX, LFO, REC, EDIT, SAVE</td><td>Open the corresponding screen. REC also starts/stops capture when already on REC. EDIT and SAVE have contextual actions in the sample editor.</td></tr>
 <tr><td><kbd>SELECT</kbd> knob</td><td>Navigate pages without wrapping. On LFO, select a macro row.</td></tr>
 <tr><td><kbd>PRESETS</kbd> knob</td><td>Usually select a track (GLO/FX/SEQ SETUP); on the piano roll select a step batch; on ENV select the track's mode. On SEL select a file/folder. Some editor, song, scene and naming pages use it for other indicated values.</td></tr>
 <tr><td>K1–K4</td><td>Change the displayed parameters or execute the named contextual action by turning the knob.</td></tr>
 <tr><td>ALGORITHM (ALGO)</td><td>Contextual actions, such as new folders, renumbering, EDIT cursor, marker operations, piano-roll track selection and live ONCE/LOOP.</td></tr>
 <tr><td><kbd>PLAY</kbd></td><td>Audition, run/stop the transport, or PANIC depending on page. On SAVE, select and confirm.</td></tr>
-<tr><td><kbd>OCT−</kbd> / <kbd>OCT+</kbd></td><td>Normally shift keyboard octaves. On SEL, LFO, SEQ, SONG and SCENE pages they perform contextual actions. On ENV, OCT−/+ always shift the keyboard octave; in EDIT TRIM/LOOP to audition a held note.</td></tr>
+<tr><td><kbd>OCT−</kbd> / <kbd>OCT+</kbd></td><td>Normally shift keyboard octaves. On SEL, LFO, SEQ, ARP, SONG and SCENE pages they perform contextual actions. On ENV, OCT−/+ always shift the keyboard octave; in EDIT TRIM/LOOP to audition a held note.</td></tr>
 <tr><td>27 note keys</td><td>Play the selected track, mark LAZY chops, or trigger SONG/SCENE on their LIVE pages.</td></tr>
 <tr><td>MASTER</td><td>Hardware output volume, including previews. Not stored in projects.</td></tr>
 </tbody></table></div>
@@ -372,14 +372,14 @@
 </section>
 <section id="seq">
 <h2>13. SEQ — MIDI pattern sequencer (SEQ pages 1–4)</h2>
-<p>Patterns contain up to six MIDI lanes, one per sampler track. Each lane can independently be 1–64 sixteenth-note steps; shorter lanes loop on their own. A step may contain a chord or multiple drum hits. Saved patterns are USB-limited, not limited to the eight resident working/cache slots. The shared RAM pool is 3,072 note and automation events combined, with up to 1,024 per ordinary pattern. At most 17 new onsets per edge are handled; stream/voice capacity also applies.</p>
+<p>Patterns contain up to six MIDI lanes, one per sampler track. Each lane can independently be 1–64 sixteenth-note steps; shorter lanes loop on their own. A step may contain a chord or multiple drum hits. Saved patterns are USB-limited, not limited to the eight resident working/cache slots. The shared RAM pool is 3,072 note and automation events combined across resident patterns, scene lanes and song automation, with up to 1,024 per ordinary pattern. At most 17 new onsets per edge are handled; stream/voice capacity also applies.</p>
 <h3>SEQ pages</h3>
 <table><thead><tr><th>SELECT position</th><th>Page</th></tr></thead><tbody>
 <tr><td>1</td><td>PIANO ROLL</td></tr><tr><td>2</td><td><a href="#seq-length">SETUP</a></td></tr><tr><td>3</td><td><a href="#seq-tools">EDIT TOOLS</a></td></tr><tr><td>4</td><td><a href="#pattern-banks">PATTERN BANKS</a></td></tr>
 <tr><td>5–7</td><td>SONG: <a href="#arrange">ARRANGE</a>, <a href="#song-live">LIVE</a>, <a href="#song-file">FILE</a></td></tr>
 <tr><td>8–10</td><td>SCENE: <a href="#scene-live">LIVE</a>, <a href="#combos">COMBINATIONS</a>, <a href="#scene-file">FILE</a></td></tr>
 <tr><td>11–12</td><td>TAKE: <a href="#takes">ARR and FILE</a></td></tr>
-<tr><td>13</td><td><a href="#automation">AUTOMATION</a></td></tr></tbody></table>
+</tbody></table>
 <h3>SEQ 1/4 — Piano roll</h3>
 <p>Each column is a sixteenth-note step; each row is a chromatic pitch. Bright green marks a note onset, darker green its held duration; the gold outline shows the cursor and the gray-blue column is the playhead. The screen displays 16 steps and 12 pitches at once, with beat and bar divisions marked in the grid. The selected note and its velocity and duration appear below the grid. Opening the piano roll or switching patterns/tracks focuses the octave of the earliest note on that lane; empty lanes start at C4. K2 still lets you browse freely.</p>
 <table><thead><tr><th>Control</th><th>Action</th></tr></thead><tbody>
@@ -456,8 +456,15 @@
 <p>Press a black key to latch a bank, then a white key to launch that pattern. No need to hold the black key. NOW starts after readiness at the next render opportunity; quantized launches wait for eligible boundaries. ONCE plays one rounded cycle; LOOP continues until another pattern replaces it or PLAY stops. PLAY while stopped launches the selected assigned key. A dim key is assigned, bright indicates active bank/playing key, and blinking is pending. Up to three assigned patterns in a selected bank may be prefetched if cache space and USB headroom permit.</p>
 <p>External triggering: use the dedicated channel, and send note-on for the 27 chromatic notes starting at the MIDI base set in ARRANGE. Their physical white/black layout matches the FM1 keys. Other MIDI channels can still play sampler tracks.</p>
 <h3 id="song-file">SONG 3/3 — FILE</h3>
-<p>K1 FILE browses saved songs, K2 ACTION chooses LOAD, NEW, SAVE, SAVE AS, DELETE or REFRESH. OCT+ requests the action; OCT+ again confirms. SAVE of a new song or SAVE AS offers a name beginning at SON00001 and incrementing from the highest generic name; K3 CHAR selects a position and K4 NAME changes it. OCT− cancels.</p>
-<p>LOAD opens a saved MSG. NEW clears the working song after confirmation. SAVE updates the current named song; SAVE AS creates a copy. DELETE removes the selected file; REFRESH reloads the listing. Save SONG changes separately; the asterisk indicates edits. Files are in <code>PROJECTS/&lt;PROJECT&gt;/SONGS/&lt;NAME&gt;.MSG</code> and copied by project SAVE AS. Stop sound before editing or saving. Explicitly discard edits on NEW/LOAD if you do not want to keep them.</p>
+<p>K1 FILE browses saved songs, K2 ACTION chooses LOAD, NEW, SAVE, SAVE AS, DELETE, REFRESH, DUP SONG or DUP+PATS. OCT+ requests the action; OCT+ again confirms. SAVE of a new song or SAVE AS offers a name beginning at SON00001 and incrementing from the highest generic name; K3 CHAR selects a position and K4 NAME changes it. OCT− cancels.</p>
+<p>LOAD opens a saved MSG. NEW clears the working song after confirmation. SAVE updates the current named song; SAVE AS creates a named copy sharing pattern references. Song-level automation is saved in the MSG with its arrangement. DELETE removes the selected file; REFRESH reloads the listing. Save SONG changes separately; the asterisk indicates edits. Files are in <code>PROJECTS/&lt;PROJECT&gt;/SONGS/&lt;NAME&gt;.MSG</code> and copied by project SAVE AS. Stop sound before editing or saving. Explicitly discard edits on NEW/LOAD if you do not want to keep them.</p>
+<h4>Duplicate a song</h4>
+<ol><li>Load the source song, stop playback and save or discard any unsaved edits to its referenced patterns.</li><li>Choose DUP SONG or DUP+PATS with K2, press OCT+, select a character with K3 and edit the new name with K4, then press OCT+ to confirm. Existing destination names are never overwritten. The copy becomes the current song.</li></ol>
+<table><thead><tr><th>Action</th><th>Result</th></tr></thead><tbody>
+<tr><td>DUP SONG</td><td>New arrangement, live key assignments and song automation; uses the same saved patterns.</td></tr>
+<tr><td>DUP+PATS</td><td>Also copies every distinct referenced saved pattern (including its automation) to a new pattern bank named after the new song. Repeated rows point to the same new copy. Missing, invalid or unsaved referenced patterns prevent duplication; choose a new name if the bank already exists.</td></tr>
+</tbody></table>
+<p>Both share the project's sample assignments, mixer base settings and WAV files. To make all sounds and samples independent, use project SAVE AS. Save changes to the new song or its private patterns normally.</p>
 </section>
 <section id="scene">
 <h2>15. SCENE — independent track clips (SEQ pages 8–10)</h2>
@@ -498,36 +505,45 @@
 </section>
 <section id="takes">
 <h2>Live performance recording — TAKE (SEQ pages 11–12)</h2>
-<p>Use the TAKE pages to record a live performance to the saved project's USB folder. This is separate from REC, which records external microphones or Wi-Fi VBAN sources. Save the project and its named patterns before recording.</p>
-<p>TAKE records editable MPR launch arrangements only: SONG LIVE or SCENE clip launches, track stops, combinations and ONCE/LOOP behavior, with 96 ticks per quarter note. It references saved patterns; it does not capture the audio output, manually played notes, tempo or parameter automation.</p>
-<ol><li>Stop the transport and wait for quiet. In SEQ use SELECT to reach TAKE ARR. K1 selects SONG or SCENE. K3 selects ARM. Press OCT+; the USB writer prepares space before recording begins.</li>
-<li>The corresponding LIVE page opens. Trigger your assigned white keys and black bank/track keys or external MIDI. Scene black keys 7/8 stop the selected track/all tracks, and 9–11 select combination banks.</li>
-<li>Press <strong>REC</strong> or PLAY to finish. Wait for USB verification to finish; do not remove the stick. Files are automatically saved as TAK00001.MPR, TAK00002.MPR, etc.</li>
-<li>On TAKE FILE, K1 selects an MPR file, K2 selects LOAD, SAVE, SAVE AS, DELETE or REFRESH. OCT+ applies and confirms operations. For SAVE AS, K3 chooses a character and K4 edits the name. OCT− cancels. Load MPR to replay on FM1 using PLAY in TAKE ARR.</li></ol>
-<h3>Editing a saved arrangement</h3>
-<p>TAKE ARR: K2 selects an event row, PRESETS selects a scene track, K4 shifts the row time in 1/24 of a sixteenth step (96 ticks per quarter note). K3 chooses DELETE, END (K4 adjusts ending), STOP, KEEP or REPLACE (uses selected saved pattern in PATTERN BANKS, with scene source lane chosen on SCENE LIVE). OCT+ stages the selected action; K4 stages time changes. SAVE in TAKE FILE commits the staged edit; SAVE AS writes a new named copy. OCT− on TAKE ARR cancels the staged edit. Save or cancel before selecting another row. Rows stay in chronological order. To remove the last row, delete the entire file from TAKE FILE.</p>
-<p>The new MPR2 format stores actual pattern names on disk in each row, without an in-memory launch-event or unique-reference ceiling. A bounded RAM window is used for capture, editing and staging; storage and FAT32 file size (just under 4 GiB) are the practical limits. Older MPR1 arrangements can be loaded and saved as MPR2. Meter must match HOME for replay; current BPM controls replay. Missing references or a clip that cannot be staged by its recorded deadline stop replay rather than silently launch late.</p>
+<p>TAKE records editable live performance instructions into the saved project, not the audio output or manually played notes. REC still records external microphone or Wi-Fi VBAN audio. Save your project and referenced patterns before making a take.</p>
+<h3>Choose a recording type</h3>
+<table><thead><tr><th>Type (ALGORITHM on TAKE ARR)</th><th>Recorded content</th></tr></thead><tbody>
+<tr><td>ARR</td><td>SONG LIVE or SCENE launches, stops, combinations and ONCE/LOOP behavior, with recorded timing.</td></tr>
+<tr><td>AUTO</td><td>Supported FX, volume and pan changes only. Does not launch clips during replay.</td></tr>
+<tr><td>BOTH</td><td>Launches and parameter changes together, for replay of the live arrangement and its sound movements.</td></tr>
+</tbody></table>
+<ol><li>Stop the transport and wait for quiet. Open SEQ → TAKE ARR (11/12); K1 selects SONG or SCENE, ALGORITHM chooses ARR/AUTO/BOTH, K3 selects ARM. Disable pattern note/automation recording before arming. OCT+ prepares USB capture.</li>
+<li>The corresponding LIVE page opens. Trigger white keys and black bank/track keys or external MIDI. For AUTO or BOTH, visit FX or GLO and turn supported knobs, or send assigned MIDI CC; return to SEQ LIVE to launch more clips. These movements are recorded in the take, not written into the patterns or song.</li>
+<li>Press REC or PLAY to finish. Wait for verification and PERFORMANCE SAVED. Takes receive incrementing generic names on USB. An empty take is not saved.</li>
+<li>Open TAKE FILE (12/12). K1 browses the list of names, type, duration and BPM. Press PLAY to replay the highlighted saved take directly; press PLAY again to stop. Alternatively use K2 LOAD and OCT+ to load it for editing. Match the recorded BPM and meter before replay, and keep the required pattern files available.</li></ol>
+<h3>Browse and edit a saved take</h3>
+<p>On TAKE FILE, K2 selects LOAD, SAVE, SAVE AS, DELETE, REFRESH or RENAME. OCT+ requests/confirms. For a new name, K3 chooses a character and K4 edits the name. OCT− cancels. A staged edit must be saved or cancelled before moving to another event. SAVE AS preserves the original.</p>
+<p>TAKE ARR: K2 browses launch rows (automation rows are hidden), PRESETS selects scene track, K4 shifts the event time in 1/24 of a sixteenth step (96 ticks per quarter note). K3 chooses DELETE, END (K4 adjusts ending), STOP, KEEP, REPLACE (uses selected saved pattern and source lane), or CLOSE. OCT+ applies; OCT− cancels. Save on TAKE FILE. PLAY replays the loaded take. ARP TAKE AUTO separately browses recorded parameter movements.</p>
+<p>MPR3 holds timestamped motion and launch rows; ARR-only takes use MPR2. Older MPR1/MPR2 arrangements remain readable. Names reference stored patterns rather than audio recordings or cache slots. The file is disk-backed, without a fixed total launch-event or distinct-pattern count; FAT32 capacity, supported timeline and USB throughput are practical limits. Missing references or late read-ahead stop replay rather than launch late.</p>
 <h3>USB performance and file safety</h3>
-<p>Arrangement capture writes compact launch rows to USB while prioritizing sample refill. If the launch buffer fills or the stick cannot allocate another safe extent, capture stops and attempts to publish only the verified prefix. On USB ERROR / CHECK STICK, repair and back up the volume before further writes. Empty arrangements are not published.</p>
-<p>Files are under <code>STREAMER/PROJECTS/&lt;PROJECT&gt;/TAKES/</code>. Project SAVE AS copies saved MPR files and preserves historical WAV files from older firmware. The capture workspace shares memory with sample EDIT and pattern undo history; normal sample streaming memory is unchanged. Test capture on your own stick before relying on it for a performance. External microphone and Wi-Fi recording in REC remain available.</p>
+<p>USB capture prioritizes live sample refill. If the event buffer fills or the stick cannot safely allocate another extent, capture stops and attempts to publish the verified prefix. On USB ERROR / CHECK STICK, repair and back up the volume before further writes. Files are under <code>STREAMER/PROJECTS/&lt;PROJECT&gt;/TAKES/</code>. Project SAVE AS copies saved MPR files and preserves historical WAV files. Capture shares workspace with sample EDIT and pattern undo history, not audio streaming memory. Test your own stick before relying on it for performance.</p>
 </section>
 <section id="automation">
-<h2>SEQ — parameter automation (page 13)</h2>
-<p>Save automated sound movements in the current pattern, alongside its notes. Each track has independent motion and length. Pattern, song, scene and MPR arrangement replay use the automation in the saved pattern. The MPR itself records launches, not independent knob movements.</p>
+<h2>ARP — parameter automation (four pages)</h2>
+<p>Press ARP to open the dedicated automation screen. SELECT chooses PATTERN AUTO (1/4), SONG AUTO (2/4), TAKE AUTO (3/4) or CLEAR AUTO (4/4). Automate the 24 track FX controls, volume and pan. The saved base values are separate from motion: take motion overrides song motion, which overrides pattern motion, which overrides base. RELEASE returns control to the next lower layer. Stop restores the underlying sound.</p>
+<h3>PATTERN AUTO 1/4 and SONG AUTO 2/4</h3>
 <table><thead><tr><th>Control</th><th>Action</th></tr></thead><tbody>
-<tr><td>K1 TARGET</td><td>Choose one of 24 track FX controls, volume or pan.</td></tr>
-<tr><td>K2 STEP</td><td>Select a sixteenth-note step within the lane.</td></tr>
-<tr><td>K3 VALUE</td><td>Set the target value; pan is 0 left / 100 center / 200 right. Other values follow the corresponding FX control.</td></tr>
-<tr><td>K4 SHAPE</td><td>HOLD keeps the point's value until another point. LINEAR interpolates toward the next point at each step; the final point holds until the loop restarts.</td></tr>
-<tr><td>PRESETS</td><td>Select track 1–6.</td></tr>
-<tr><td>ALGORITHM</td><td>While stopped choose PLAY (motion enabled), RECORD (armed) or BYPASS (motion disabled, points retained).</td></tr>
-<tr><td>OCT+ / OCT−</td><td>While stopped add/replace the point or delete it. X marks stored points, ^ the selected step, + the playback position.</td></tr>
-<tr><td>PLAY</td><td>Run/stop the current pattern.</td></tr>
+<tr><td>PRESETS / K1 TARGET</td><td>Select track 1–6 / sound parameter.</td></tr>
+<tr><td>K2 STEP</td><td>Choose a sixteenth-note position within the pattern lane, or an absolute step from the beginning of the song.</td></tr>
+<tr><td>K3 VALUE</td><td>Set the target value; pan is 0 left / 100 center / 200 right. Other values follow their FX controls.</td></tr>
+<tr><td>K4 SHAPE</td><td>HOLD keeps a value until another point; LINEAR interpolates toward the next value point; RELEASE ends this layer's override.</td></tr>
+<tr><td>ALGORITHM</td><td>Choose PLAY (motion enabled), RECORD (armed) or BYPASS (points retained but not applied). Change while stopped.</td></tr>
+<tr><td>OCT+ / OCT−</td><td>Add/replace or delete the selected point, while stopped. X marks stored points, ^ selected step, + playback position.</td></tr>
+<tr><td>PLAY</td><td>Run/stop the current pattern on PATTERN AUTO, or the linear song from its beginning on SONG AUTO.</td></tr>
 </tbody></table>
-<h3>Record a performance of parameter changes</h3>
-<ol><li>Load or create a pattern and set the base sound in FX/GLO.</li><li>Open AUTOMATION using SELECT, choose RECORD with ALGORITHM, and choose HOLD or LINEAR for new points with K4. Optionally arm note OVERDUB or REPLACE on SETUP before starting; otherwise leave note entry OFF.</li><li>Press PLAY. Any selected HOME count-in is respected. After the pattern begins, switch to FX or GLO mixer and move supported knobs, or send assigned MIDI CC messages. Each touched parameter records at its track's current step. A later change of the same target at that step replaces the earlier value; other points and notes are preserved.</li><li>Press PLAY on FX/GLO or return to AUTOMATION and press PLAY to stop. Recording disarms. The unautomated base settings return; replay to hear the motion. Repeat to overdub additional targets.</li><li>Refine or delete points on AUTOMATION, then save through PATTERN BANKS or project SAVE. Pattern duplication and track copy include motion. Note-only transposition/velocity changes ignore motion. Note REPLACE leaves existing automation intact.</li></ol>
-<p>Automation uses sixteenth-note resolution (including LINEAR transitions), not audio-rate modulation. Global BPM/EQ, sample assignment, routing, transpose and trigger offset are not automation targets; their ordinary controls and CC macros still work. Manual controls update the base when not recording. Automation restarts from base at each lane loop or launch and restores base on stop. MIDI export contains notes/timing, not proprietary FX motion.</p>
-<p>Notes and points share the existing 1,024-events-per-pattern and 3,072-resident-event pool. A full pool stops motion recording with AUTOMATION FULL; save other working patterns and free cache space before adding more. No extra audio buffering is reserved for motion.</p>
+<h4>Record parameter changes</h4>
+<ol><li>Load or create a pattern, or load a song. Set the base sound on FX/GLO.</li><li>Open the appropriate ARP page, set ALGORITHM to RECORD and K4 to HOLD or LINEAR. For a pattern-only motion pass leave SEQ note entry OFF; you may optionally overdub notes as well.</li><li>Press PLAY on the ARP page. Pattern recording respects count-in. Once playing, visit FX or GLO and move supported knobs, or use assigned MIDI CC. Each touched target is recorded at the current pattern lane step or absolute song step. Later movements of that target at the same step replace the earlier point.</li><li>Press PLAY to stop (from FX/GLO or the ARP page). Replay with motion enabled; refine points manually. Save patterns through SEQ PATTERN BANKS, or project SAVE for working pattern snapshots. Save song motion through SEQ SONG FILE. Multiple passes can add or change individual parameters.</li></ol>
+<p>Pattern motion repeats independently with its lane and travels with saved patterns into songs, scene clips and takes. Song motion runs only in linear SONG ARRANGE, across pattern changes, not in latched SONG LIVE. Song automation does not modify underlying patterns. BYPASS allows you to hear the original underlying sound without erasing motion. Notes and automation share the 1,024-event pattern limit and 3,072-event resident pool; a full pool stops recording rather than silently discarding points.</p>
+<h3>TAKE AUTO 3/4</h3>
+<p>Record AUTO or BOTH using SEQ TAKE ARR, then load the saved MPR in TAKE FILE. PRESETS selects track, K1 target, K2 browses only matching parameter events, K3 edits value, K4 edits time in 96-PPQN ticks. ALGORITHM sets HOLD, LINEAR or RELEASE. LINEAR requires a later value point on the same target; the ramp keeps its chosen destination value and duration even if you subsequently edit the later point. OCT+ stages deletion, OCT− cancels the unsaved edit. PLAY replays the take; save edits through TAKE FILE SAVE or SAVE AS.</p>
+<h3>CLEAR AUTO 4/4</h3>
+<p>Stop playback. K1 selects PATTERN, SONG or TAKE; PRESETS selects track; K2 selects POINT, PARAMETER, TRACK or ALL; K3 selects the target, K4 selects step (pattern/song) or tick (take) for POINT. OCT+ twice clears only the selected automation scope, leaving notes, launches and other targets untouched. OCT− cancels or undoes the clear while undo is available. Pattern/song undo is session-only; subsequent edits or file operations can invalidate it. Take clear is staged until SAVE; use SAVE AS to retain the original take. Open the relevant file first.</p>
+<p>Global BPM/EQ, sample assignment, routing, transpose and trigger offset are not automation targets. Pattern/song timing uses sixteenth-note points; take motion uses 96 ticks per quarter note. MIDI export contains notes/timing, not proprietary FX motion. No extra audio buffering is reserved for automation.</p>
 </section>
 <section id="midi">
 <h2>16. MIDI, playback and performance</h2>
@@ -566,16 +582,16 @@
 <table><thead><tr><th>File</th><th>Contents and location</th></tr></thead><tbody>
 <tr><td>.WAV</td><td>PCM16 mono sample/recording; optional embedded forward-loop, crossfade and tail metadata. INSTRUMENTS or SAMPLES; project dependencies are private copies.</td></tr>
 <tr><td>.MSP</td><td>Project settings and dirty working pattern snapshots; the folder must also contain dependencies, banks and saved songs/scenes. Copy the whole project folder for backup.</td></tr>
-<tr><td>.MPT</td><td>Named MIDI pattern (six lanes or a saved single lane). PATTERNS/&lt;BANK&gt;/.</td></tr>
-<tr><td>.MSG</td><td>Song arrangement, live key assignments and launch settings. SONGS/.</td></tr>
+<tr><td>.MPT</td><td>Named MIDI pattern including automation (six lanes or a saved single lane). PATTERNS/&lt;BANK&gt;/.</td></tr>
+<tr><td>.MSG</td><td>Song arrangement, live key assignments, launch settings and song automation (MSG2; older MSG1 readable). SONGS/.</td></tr>
 <tr><td>.MSC</td><td>Scene clip references, combinations and launch settings. SCENES/.</td></tr>
-<tr><td>.MPR</td><td>Editable timed live song/scene arrangement (MPR2; older MPR1 readable). TAKES/.</td></tr>
+<tr><td>.MPR</td><td>Editable live launch/motion take (MPR3 AUTO/BOTH; MPR2 ARR, older MPR1 readable). TAKES/.</td></tr>
 <tr><td>TAKES/*.WAV</td><td>Historical v0.21.0 stereo recording; preserved, not produced by current firmware.</td></tr>
 <tr><td>.MID</td><td>Exported Standard MIDI File for another sequencer/DAW. Project root.</td></tr>
 <tr><td>WIFI.KEY</td><td>USB-specific private hotspot credentials. STREAMER root; not a preset or sample.</td></tr>
 <tr><td>.FWSC</td><td>Audited firmware package for MASHINA LOADER; not a project, song or sample. Keep a recovery package and verified backup.</td></tr>
 </tbody></table>
 </section>
-<footer><strong>MASHINA STREAMER v0.23.0</strong> · FM1 user manual<br>Matches the v0.23.0 firmware controls. Test automation, MPR capture and MAP assignment on your FM1 before live use. <a href="#top">Back to top</a></footer>
+<footer><strong>MASHINA STREAMER v0.24.0</strong> · FM1 user manual<br>Matches the v0.24.0 firmware controls. Test layered automation, song duplication and MPR capture on your FM1 before live use. <a href="#top">Back to top</a></footer>
 </main></div>
 </body></html>
