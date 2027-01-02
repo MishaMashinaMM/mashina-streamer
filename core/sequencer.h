@@ -57,6 +57,7 @@ typedef struct {
     uint8_t scene_queued_slot[SQ_TRACKS],scene_queued_key[SQ_TRACKS];
     volatile uint8_t step[SQ_TRACKS];
     uint8_t next[SQ_TRACKS];
+    uint32_t release_mask[SQ_TRACKS][4];
     uint16_t release[SQ_TRACKS][128]; /* duration in low 7 bits, onset phase above */
     uint16_t replace_tail[SQ_STEPS],replace_count;
     uint8_t replace_track,replace_armed;
@@ -65,7 +66,7 @@ typedef struct {
     uint32_t phase_mask,off_phase_mask;
     volatile uint32_t dropped;
     uint32_t serial;
-    uint8_t skip[SQ_TRACKS][128];
+    uint32_t skip[SQ_TRACKS][4];
     uint16_t auto_point[SQ_TRACKS][SQ_AUTO_TARGETS];
     uint8_t auto_age[SQ_TRACKS][SQ_AUTO_TARGETS];
     uint32_t auto_ramps[SQ_TRACKS];
@@ -95,7 +96,13 @@ int sq_encode_mask(const sq_bank *,uint8_t out[SQ_WIRE_SIZE],unsigned);
 int sq_decode(sq_bank *,const uint8_t in[SQ_WIRE_SIZE]);
 int sq_decode_size(sq_bank *,const uint8_t *,unsigned);
 typedef struct {uint32_t serial;uint8_t pattern,track,step,active;} sq_capture_note;
-typedef struct {sq_capture_note note[2][128];volatile uint32_t dropped;} sq_capture;
+/* Keep the full serial and both 128-key sources; pack only bounded metadata. */
+typedef struct {uint32_t serial[2][128];uint16_t meta[2][128];volatile uint32_t dropped;} sq_capture;
+static inline sq_capture_note sq_capture_get(const sq_capture *r,unsigned src,unsigned note){
+    unsigned m=r->meta[src][note];
+    return (sq_capture_note){r->serial[src][note],(uint8_t)(m&15u),(uint8_t)((m>>4)&7u),(uint8_t)((m>>7)&63u),(uint8_t)((m>>13)&1u)};
+}
+static inline unsigned sq_capture_active(const sq_capture *r,unsigned src,unsigned note){return (r->meta[src][note]>>13)&1u;}
 /* Quantized overdub: keep original source/track/step through note-off.
  * The just-recorded upcoming hit is monitored live, not fired twice. */
 int sq_record_on(sq_bank *,sq_transport *,sq_capture *,unsigned source,unsigned track,unsigned note,unsigned velocity,unsigned next);

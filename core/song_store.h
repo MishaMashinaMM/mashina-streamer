@@ -20,6 +20,9 @@ enum { SM_DB_SET, SM_DB_INSERT, SM_DB_DUP, SM_DB_DELETE, SM_DB_MOVE };
 void sm_db_init(sm_db *,uint8_t *,unsigned capacity);
 unsigned sm_db_size(const sm_db *);
 int sm_db_row(const sm_db *,unsigned,sm_row *);
+/* Sequential cursor for unchanged documents (seek once, walk rows). */
+int sm_db_row_offset(const sm_db *,unsigned row,unsigned *offset);
+int sm_db_next_row(const sm_db *,unsigned *offset,sm_row *);
 int sm_db_binding(const sm_db *,unsigned,sm_binding *);
 int sm_db_ref(const sm_db *,unsigned,sm_ref *);
 int sm_db_add(sm_db *,const sm_row *);

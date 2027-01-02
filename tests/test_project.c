@@ -317,9 +317,11 @@ int main(void){
     mf_entry unified,unified_copy;
     assert(!mf_write_begin(&v,wr,sync_cb));
     assert(!sm_doc_save(&v,songroot.cluster,"UNIFIED",&store,&motion,&motion_bank,docwire,sizeof docwire,0,&unified));
+    sm_db_init(&staged,docwire+SM_DOC_HEADER,sizeof stage_data); /* same in-place staging as firmware */
     assert(!sm_doc_duplicate(&v,songroot.cluster,pattern_root.cluster,"UMATRIX",&store,&motion,&motion_bank,1,&staged,docwire,sizeof docwire,pattern_data,&unified_copy,0,0));
     assert(sm_doc_duplicate(&v,songroot.cluster,pattern_root.cluster,"UMATRIX",&store,&motion,&motion_bank,1,&staged,docwire,sizeof docwire,pattern_data,&unused,0,0)==SG_DUP_EXISTS);
     assert(!mf_write_end(&v));
+    sm_db_init(&staged,stage_data,sizeof stage_data);
     assert(!mf_open(&v,&f,&unified_copy)&&!mf_read_at(&f,0,docwire,unified_copy.size)&&
            !sm_doc_decode(&staged,&decoded_motion,&motion_bank,docwire,unified_copy.size));
     sm_ref first_ref,second_ref;assert(!sm_db_ref(&staged,0,&first_ref)&&!sm_db_ref(&staged,1,&second_ref));

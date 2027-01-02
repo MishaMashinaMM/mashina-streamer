@@ -5,6 +5,7 @@
 #include "scene.h"
 #include "performance.h"
 #include <string.h>
+#include "crc32.h"
 #define SP_MAGIC "MSP7"
 _Static_assert(sizeof(pv_note_params)==5,"MAP parameter wire size");
 #define SP_V4_HEADER 446u
@@ -16,9 +17,7 @@ _Static_assert(sizeof(fx_params)==24,"MSP4 FX bytes");
 #define SP_MULTI 129u
 static uint32_t get32(const uint8_t *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static void put32(uint8_t *p,uint32_t n){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(n>>(8*i));}
-static uint32_t crc(const uint8_t *p,uint32_t n){
-    uint32_t c=~0u;while(n--){c^=*p++;for(unsigned j=0;j<8;j++)c=(c>>1)^(0xedb88320u&(0u-(c&1u)));}return ~c;
-}
+
 int sp_name_ok(const char *n){
     unsigned i=0;while(n[i]){unsigned c=(uint8_t)n[i++];if(i>8||!((c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='-'))return 0;}return i!=0;
 }
@@ -54,7 +53,7 @@ static int project_dirs(mf_volume *v,uint32_t parent,st_catalog *c){
 }
 static int decode(mf_volume *v,const st_catalog *lib,uint32_t parent,sp_work *w,uint32_t size,st_catalog *active){
     uint8_t *b=w->bytes;
-    if(size<SP_V1_HEADER+4||get32(b+4)!=size||crc(b,size-4)!=get32(b+size-4))return -1;
+    if(size<SP_V1_HEADER+4||get32(b+4)!=size||stream_crc32(b,size-4)!=get32(b+size-4))return -1;
     unsigned old=!memcmp(b,"MSP1",4),v2=!memcmp(b,"MSP2",4),v3=!memcmp(b,"MSP3",4),v4=!memcmp(b,"MSP4",4),v5=!memcmp(b,"MSP5",4),v6=!memcmp(b,"MSP6",4),v8=!memcmp(b,"MSP8",4),v9=(!memcmp(b,"MSP9",4)||!memcmp(b,"MSPA",4)),header=old?SP_V1_HEADER:v2?SP_V2_HEADER:v3?SP_V3_HEADER:v4?SP_V4_HEADER:v5?SP_V5_HEADER:v6?SP_V6_HEADER:v9?SP_SEQ_HEADER:v8?SP_HEADER+2u+SQ_PATTERNS*SQ_TRACKS+1024u*6u:SP_HEADER;
     if((!old&&!v2&&!v3&&!v4&&!v5&&!v6&&!v8&&!v9&&memcmp(b,SP_MAGIC,4))||size<header+4)return -1;
     unsigned count=(size-header-4)/SP_RECORD;
@@ -288,11 +287,11 @@ int sp_save_sequence_from(mf_volume *v,st_catalog *cat,const char *name,int repl
     }
     if(cp.done!=cp.total)goto done;
     if(!replace&&from&&from[0]){
-        mf_entry old;if(mf_find_dir(v,projects.cluster,from,&old)!=1||mp_copy_banks(v,old.cluster,dir.cluster)||sg_copy_files(v,old.cluster,dir.cluster)||sl_copy_files(v,old.cluster,dir.cluster)||pr_copy_files(v,old.cluster,dir.cluster))goto done;
+        mf_entry old;if(mf_find_dir(v,projects.cluster,from,&old)!=1||mp_copy_banks(v,old.cluster,dir.cluster)||sg_copy_files(v,old.cluster,dir.cluster)||pr_copy_files(v,old.cluster,dir.cluster))goto done;
     }
     if(progress)progress(ctx,SP_FINALIZING,99);
     uint32_t len=header+count*SP_RECORD+4;
-    put32(w->bytes+4,len);put32(w->bytes+len-4,crc(w->bytes,len-4));
+    put32(w->bytes+4,len);put32(w->bytes+len-4,stream_crc32(w->bytes,len-4));
     /* Resolve the new state before publishing it. */
     st_catalog active=*cat;active.category[ST_PROJECTS]=projects.cluster;
     if(decode(v,&active,dir.cluster,w,len,&active))goto done;

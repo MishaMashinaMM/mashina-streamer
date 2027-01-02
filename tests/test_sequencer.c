@@ -189,7 +189,7 @@ int main(void){
     assert(sq_get(&bank,0,2,1,72)->duration==2);
     grid=3;sq_tick(&t,grid,emit,0);
     assert(sq_record_on(&bank,&t,&rec,1,3,60,127,0)==1);
-    sq_record_finish(&bank,&t,&rec,0);assert(!rec.note[1][60].active&&sq_get(&bank,0,3,3,60)->duration==1);
+    sq_record_finish(&bank,&t,&rec,0);assert(!sq_capture_active(&rec,1,60)&&sq_get(&bank,0,3,3,60)->duration==1);
     sq_stop(&t,emit,0);
     sq_init(&bank);
     for(unsigned i=0;i<SQ_EVENTS;i++)assert(sq_put(&bank,0,0,i/128,i%128,127,1)==1);

@@ -414,6 +414,10 @@ int main(void){
     assert(transfers==2);
     reset_counts();matrix_cell(1,1,21,28,"MULT",0,MATRIX_MULTI,1);assert(transfers==3&&area==28*17);
     reset_counts();matrix_cell(1,1,21,28,"MULT",0,MATRIX_MULTI,1);assert(!transfers);
-    puts("matrix fixed cells, conflict and merged-row retained patches PASS");
+    /* Mutually exclusive cache owner changes invalidate the new view. */
+    reset_counts();ui_piano_roll(&sequence,0,0,16,60,16,0,0,2,14);assert(transfers);
+    reset_counts();matrix_cell(1,1,21,28,"MULT",0,MATRIX_MULTI,1);assert(transfers==3);
+    reset_counts();matrix_cell(1,1,21,28,"MULT",0,MATRIX_MULTI,1);assert(!transfers);
+    puts("matrix fixed cells, conflict, merged-row and shared cache ownership PASS");
 return 0;
 }

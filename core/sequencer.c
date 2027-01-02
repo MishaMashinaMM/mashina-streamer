@@ -169,12 +169,18 @@ void sq_stop(sq_transport *q,sq_emit emit,void *ctx){
     for(unsigned t=0;t<SQ_TRACKS;t++)auto_reset(q,emit,ctx,t);
     if(q->armed||q->running||q->scene)emit(ctx,SQ_STOP,0,0,0);
     q->armed=q->running=q->prepared=q->chain=q->finite=q->scene=q->scene_active=q->scene_mask=q->count_in=q->count_in_wait=0;q->remaining=0;q->cycle=q->queued_cycle=q->cycle_pos=q->cycle_sound=0;q->timed=q->timed_stop=q->timed_due=q->timed_prep=0;q->replace_armed=q->delayed_count=0;q->phase_mask=q->off_phase_mask=0;
-    memset(q->release,0,sizeof q->release);memset(q->skip,0,sizeof q->skip);
+    memset(q->release,0,sizeof q->release);memset(q->release_mask,0,sizeof q->release_mask);memset(q->skip,0,sizeof q->skip);
+}
+static void clear_release(sq_transport *q,unsigned t,unsigned n){
+    q->release[t][n]=0;q->release_mask[t][n>>5]&=~(1u<<(n&31u));
+}
+static void release_track(sq_transport *q,sq_emit emit,void *ctx,unsigned t){
+    for(unsigned w=0;w<4;w++)for(uint32_t bits=q->release_mask[t][w];bits;bits&=bits-1u){
+        unsigned n=w*32u+sq_first_bit(bits);emit(ctx,SQ_OFF,t,n,0);clear_release(q,t,n);
+    }
 }
 static void release_all(sq_transport *q,sq_emit emit,void *ctx){
-    for(unsigned t=0;t<SQ_TRACKS;t++)for(unsigned n=0;n<128;n++)if(q->release[t][n]){
-        emit(ctx,SQ_OFF,t,n,0);q->release[t][n]=0;
-    }
+    for(unsigned t=0;t<SQ_TRACKS;t++)release_track(q,emit,ctx,t);
 }
 static unsigned mix_mask(const sq_transport *q){return (q->solo_mask?q->solo_mask:63u)&~q->mute_mask;}
 void sq_mixer(sq_transport *q,unsigned mute,unsigned solo,sq_emit emit,void *ctx){
@@ -182,7 +188,7 @@ void sq_mixer(sq_transport *q,unsigned mute,unsigned solo,sq_emit emit,void *ctx
     unsigned disabled=old&~mix_mask(q);
     for(unsigned t=0;t<SQ_TRACKS;t++)if(disabled&(1u<<t)){
         if(emit)emit(ctx,SQ_MUTE_TRACK,t,0,0);
-        memset(q->release[t],0,sizeof q->release[t]);memset(q->skip[t],0,sizeof q->skip[t]);
+        memset(q->release[t],0,sizeof q->release[t]);memset(q->release_mask[t],0,sizeof q->release_mask[t]);memset(q->skip[t],0,sizeof q->skip[t]);
     }
 }
 static unsigned note_phase(const sq_bank *b,const sq_note *a,unsigned step){
@@ -191,16 +197,16 @@ static unsigned note_phase(const sq_bank *b,const sq_note *a,unsigned step){
 }
 static void onset(sq_transport *q,sq_emit emit,void *ctx,unsigned t,unsigned n,unsigned v,unsigned d,unsigned phase){
     if(q->release[t][n])emit(ctx,SQ_OFF,t,n,0);
-    q->release[t][n]=(uint16_t)(d|(phase<<7));
+    q->release[t][n]=(uint16_t)(d|(phase<<7));q->release_mask[t][n>>5]|=1u<<(n&31u);
     emit(ctx,SQ_ON,t,n,v);
 }
 static void release_tick(sq_transport *q,sq_emit emit,void *ctx,unsigned t){
-    for(unsigned n=0;n<128;n++){
-        unsigned r=q->release[t][n];if(!r)continue;
+    for(unsigned w=0;w<4;w++)for(uint32_t bits=q->release_mask[t][w];bits;bits&=bits-1u){
+        unsigned n=w*32u+sq_first_bit(bits),r=q->release[t][n];
         if((r&127u)>1u){q->release[t][n]=(uint16_t)(r-1u);continue;}
         unsigned phase=r>>7;
         if(phase){q->release[t][n]=(uint16_t)(phase<<7);q->phase_mask|=1u<<phase;q->off_phase_mask|=1u<<phase;}
-        else{q->release[t][n]=0;emit(ctx,SQ_OFF,t,n,0);}
+        else{clear_release(q,t,n);emit(ctx,SQ_OFF,t,n,0);}
     }
 }
 static void launch(sq_transport *q,sq_emit emit,void *ctx,unsigned p,unsigned t,unsigned step,unsigned prepare,unsigned *budget){
@@ -209,7 +215,7 @@ static void launch(sq_transport *q,sq_emit emit,void *ctx,unsigned p,unsigned t,
     for(unsigned i=q->bank->head[p][t][step];i;i=q->bank->event[i-1u].next){
         const sq_note *a=&q->bank->event[i-1u];
         if(a->note>=128u)break;
-        if(!prepare&&q->skip[t][a->note])continue;
+        if(!prepare&&(q->skip[t][a->note>>5]&(1u<<(a->note&31u))))continue;
         if(!*budget){if(!prepare)q->dropped++;continue;}
         --*budget;
         if(prepare){emit(ctx,SQ_PREPARE,t,a->note,a->velocity);continue;}
@@ -243,9 +249,11 @@ void sq_phase(sq_transport *q,unsigned phase,sq_emit emit,void *ctx){
     q->phase_mask&=~(1u<<phase);
     if(q->off_phase_mask&(1u<<phase)){
         q->off_phase_mask&=~(1u<<phase);
-        for(unsigned t=0;t<SQ_TRACKS;t++)for(unsigned n=0;n<128;n++)if(q->release[t][n]==(phase<<7)){
-            q->release[t][n]=0;emit(ctx,SQ_OFF,t,n,0);
-        }
+        for(unsigned t=0;t<SQ_TRACKS;t++)for(unsigned w=0;w<4;w++)
+            for(uint32_t bits=q->release_mask[t][w];bits;bits&=bits-1u){
+                unsigned n=w*32u+sq_first_bit(bits);
+                if(q->release[t][n]==(phase<<7)){clear_release(q,t,n);emit(ctx,SQ_OFF,t,n,0);}
+            }
     }
     for(unsigned i=0;i<q->delayed_count;){
         if(q->delayed[i].phase!=phase){i++;continue;}
@@ -314,7 +322,7 @@ int sq_scene_request(sq_transport *q,unsigned mask,const uint8_t slots[SQ_TRACKS
     q->timed=q->timed_stop=q->timed_due=q->timed_prep=0;q->scene_queued_once=(uint8_t)once;q->scene_mask=(uint8_t)mask;q->division=(uint16_t)division;q->prepared=0;q->chain=q->count_in=q->count_in_wait=0;q->armed=1;return 0;
 }
 static void scene_release(sq_transport *q,sq_emit emit,void *ctx,unsigned t){
-    for(unsigned n=0;n<128;n++)if(q->release[t][n]){emit(ctx,SQ_OFF,t,n,0);q->release[t][n]=0;}
+    release_track(q,emit,ctx,t);
 }
 void sq_scene_tick(sq_transport *q,unsigned grid,unsigned edge,sq_emit emit,void *ctx){
     if(!q->scene||(!q->scene_active&&!q->armed))return;
@@ -401,13 +409,13 @@ int sq_decode_size(sq_bank *b,const uint8_t *in,unsigned size){
 int sq_decode(sq_bank *b,const uint8_t in[SQ_WIRE_SIZE]){return sq_decode_size(b,in,SQ_WIRE_SIZE);}
 void sq_record_off(sq_bank *b,const sq_transport *q,sq_capture *r,unsigned source,unsigned note,unsigned next){
     if(source>1u||note>127u)return;
-    sq_capture_note *a=&r->note[source][note];if(!a->active)return;
-    a->active=0;
-    const sq_note *old=sq_get(b,a->pattern,a->track,a->step,note);
+    sq_capture_note a=sq_capture_get(r,source,note);if(!a.active)return;
+    r->meta[source][note]=0;
+    const sq_note *old=sq_get(b,a.pattern,a.track,a.step,note);
     if(!old)return;
-    int32_t d=(int32_t)(q->serial+!!next-a->serial);
+    int32_t d=(int32_t)(q->serial+!!next-a.serial);
     unsigned dur=d<1?1u:d>(int32_t)SQ_STEPS?SQ_STEPS:(unsigned)d;
-    sq_put(b,a->pattern,a->track,a->step,note,old->velocity,dur);
+    sq_put(b,a.pattern,a.track,a.step,note,old->velocity,dur);
 }
 unsigned sq_quant_phase(unsigned phase,unsigned strength,unsigned *next){
     if(phase>=SQ_PHASES)phase=SQ_PHASES-1u;
@@ -421,8 +429,9 @@ int sq_record_on_timed(sq_bank *b,sq_transport *q,sq_capture *r,unsigned source,
     sq_record_off(b,q,r,source,note,next);
     unsigned step=next?q->next[track]:q->step[track];
     if(sq_put_timed(b,q->pattern,track,step,note,velocity,1,phase)!=1){r->dropped++;return 0;}
-    r->note[source][note]=(sq_capture_note){q->serial+!!next,q->pattern,(uint8_t)track,(uint8_t)step,1};
-    if(next)q->skip[track][note]=1;
+    r->serial[source][note]=q->serial+!!next;
+    r->meta[source][note]=(uint16_t)(q->pattern|(track<<4)|(step<<7)|8192u);
+    if(next)q->skip[track][note>>5]|=1u<<(note&31u);
     return 1;
 }
 int sq_record_on(sq_bank *b,sq_transport *q,sq_capture *r,unsigned source,unsigned track,unsigned note,unsigned velocity,unsigned next){

@@ -106,5 +106,6 @@ nop; ret
     assert link(ram_source.replace(".space 32768",".space 98304")).returncode != 0
     assert link(source.replace(".space 140000",".space 584336")).returncode != 0
     assert link(source.replace(".space 262144",".space 327680")).returncode != 0
+    assert link(source.replace(".space 262144",".space 291000")).returncode != 0  # leaves <36,000-byte shared lease
     assert link(source.replace(".space 32768",".space 98304")).returncode != 0
 print("Full XIP slot, RAM-code load image, NOLOAD pool, overflow and fail-closed target checks PASS")

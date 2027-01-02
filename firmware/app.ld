@@ -34,4 +34,4 @@ ASSERT(_bss_end <= ORIGIN(RAM)+LENGTH(RAM), "RAM budget exceeded")
 ASSERT(_pool_start == ORIGIN(POOL) && _pool_end <= ORIGIN(POOL)+LENGTH(POOL), "POOL budget exceeded")
 ASSERT(SIZEOF(.pool) >= 256K, "missing expanded audio arena")
 
-ASSERT(_chop_end - _chop_start >= 8, "no marker workspace")
+ASSERT(_chop_end - _chop_start >= 36000, "shared CHOP/history/TAKE/SONG workspace too small")

@@ -2,12 +2,13 @@
 #include "song_store.h"
 #include "macros.h"
 #include <string.h>
+#include "crc32.h"
 
 static unsigned get16(const uint8_t *p){return p[0]|((unsigned)p[1]<<8);}
 static void put16(uint8_t *p,unsigned n){p[0]=(uint8_t)n;p[1]=(uint8_t)(n>>8);}
 static uint32_t get32(const uint8_t *p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 static void put32(uint8_t *p,uint32_t n){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(n>>(8*i));}
-static uint32_t crc(const uint8_t *p,unsigned n){uint32_t c=~0u;while(n--){c^=*p++;for(unsigned j=0;j<8;j++)c=(c>>1)^(0xedb88320u&(0u-(c&1u)));}return ~c;}
+
 static unsigned pop(unsigned mask){unsigned n=0;while(mask){n+=mask&1u;mask>>=1;}return n;}
 static void shift(uint8_t *dst,const uint8_t *src,unsigned len){
     if(dst>src)while(len){--len;dst[len]=src[len];}
@@ -28,18 +29,25 @@ static unsigned find_ref(const sm_db *d,const sm_ref *ref){
     for(unsigned i=0;i<d->refs;i++){sm_db_ref(d,i,&r);if(ref_equal(&r,ref))return i;}
     return d->refs;
 }
+static int row_span(const sm_db *d,unsigned at,unsigned *bytes){
+    if(at>d->row_bytes||d->row_bytes-at<5u)return SM_INVALID;
+    unsigned mask=d->data[at+4],n=5+2u*pop(mask);
+    if((mask&~SM_ALL_TRACKS)||n>d->row_bytes-at)return SM_INVALID;
+    *bytes=n;return SM_OK;
+}
 static int locate(const sm_db *d,unsigned row,unsigned *off,unsigned *bytes){
     if(row>=d->rows)return SM_INVALID;
     unsigned at=0;
     for(unsigned i=0;i<=row;i++){
-        if(at+5>d->row_bytes)return SM_INVALID;
-        unsigned mask=d->data[at+4],n=5+2u*pop(mask);
-        if((mask&~SM_ALL_TRACKS)||n>d->row_bytes-at)return SM_INVALID;
+        unsigned n;if(row_span(d,at,&n))return SM_INVALID;
         if(i==row){*off=at;*bytes=n;return SM_OK;}at+=n;
     }return SM_INVALID;
 }
-int sm_db_row(const sm_db *d,unsigned i,sm_row *out){
-    unsigned at,n;if(locate(d,i,&at,&n))return SM_INVALID;
+int sm_db_row_offset(const sm_db *d,unsigned row,unsigned *off){
+    unsigned bytes;return locate(d,row,off,&bytes);
+}
+int sm_db_next_row(const sm_db *d,unsigned *cursor,sm_row *out){
+    unsigned at=*cursor,n;if(row_span(d,at,&n))return SM_INVALID;
     const uint8_t *p=d->data+at;
     sm_row r={.repeat=p[0],.steps=p[1],.layer=p[2],.once=p[3]};
     unsigned off=5;
@@ -48,7 +56,11 @@ int sm_db_row(const sm_db *d,unsigned i,sm_row *out){
         off+=2;
     }
     if(off!=n||!sm_row_valid(&r))return SM_INVALID;
-    *out=r;return SM_OK;
+    *out=r;*cursor=at+n;return SM_OK;
+}
+int sm_db_row(const sm_db *d,unsigned i,sm_row *out){
+    unsigned at;if(sm_db_row_offset(d,i,&at))return SM_INVALID;
+    return sm_db_next_row(d,&at,out);
 }
 /* Timing and launch options do not alter references or trigger identities. */
 int sm_db_settings(sm_db *d,unsigned row,unsigned repeat,unsigned steps,unsigned layer,unsigned once){
@@ -230,7 +242,9 @@ int sm_doc_encode(const sm_db *d,const sg_motion *m,const sq_bank *b,uint8_t *ou
     memset(out,0,SM_DOC_HEADER);memcpy(out,"MSG4",4);
     put16(out+4,d->rows);put16(out+6,d->row_bytes);put16(out+8,d->refs);put16(out+10,d->bindings);
     put16(out+12,m->count);out[14]=d->quant;put32(out+16,len);
-    memcpy(out+SM_DOC_HEADER,d->data,data);
+    /* A duplicate may stage its packed matrix directly at the wire payload.
+       Header, motion and CRC are disjoint from that immutable staged matrix. */
+    if(out+SM_DOC_HEADER!=d->data)memcpy(out+SM_DOC_HEADER,d->data,data);
     unsigned at=SM_DOC_HEADER+data,count=0;
     for(unsigned k=0;k<SG_AUTO_KEYS;k++){
         unsigned previous=0,seen=0;
@@ -242,10 +256,10 @@ int sm_doc_encode(const sm_db *d,const sg_motion *m,const sq_bank *b,uint8_t *ou
         }
     }
     if(count!=m->count)return SM_INVALID;
-    put32(out+at,crc(out,at));return (int)len;
+    put32(out+at,stream_crc32(out,at));return (int)len;
 }
 int sm_doc_decode(sm_db *d,sg_motion *m,sq_bank *b,const uint8_t *in,unsigned len){
-    if(len<SM_DOC_HEADER+4||memcmp(in,"MSG4",4)||in[15]||get32(in+16)!=len||get32(in+len-4)!=crc(in,len-4))return SM_INVALID;
+    if(len<SM_DOC_HEADER+4||memcmp(in,"MSG4",4)||in[15]||get32(in+16)!=len||get32(in+len-4)!=stream_crc32(in,len-4))return SM_INVALID;
     sm_db candidate={.data=(uint8_t *)(void *)(in+SM_DOC_HEADER),.capacity=len-SM_DOC_HEADER-4,
         .rows=get16(in+4),.row_bytes=get16(in+6),.refs=get16(in+8),.bindings=get16(in+10),.quant=in[14]};
     unsigned count=get16(in+12),data=sm_db_size(&candidate),at=SM_DOC_HEADER+data;

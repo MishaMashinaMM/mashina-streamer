@@ -25,6 +25,7 @@ typedef struct {
     int8_t delay[FX_DELAY_BYTES],chorus[6][64],reverb[6][128];
     unsigned delay_mask,was_active,bpm;
     int32_t eq_low[2],eq_mid[2];
+    fx_coeff filter_coeff[6];uint32_t filter_key[6];
 } fx_state;
 void fx_defaults(fx_params *p);
 unsigned fx_delay_ms(const fx_params *p,unsigned bpm);

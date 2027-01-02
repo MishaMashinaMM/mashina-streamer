@@ -80,8 +80,8 @@ def check(blob, raw):
     print(f'XIP image {len(raw)} / {XIP[1]-XIP[0]} bytes; free {XIP[1]-XIP[0]-len(raw)}')
     ordinary_end = max(addr+size for name,(addr,size) in alloc.items() if name in ('.ram_text','.data','.bss'))
     print(f"Ordinary RAM free {RAM[1]-ordinary_end} bytes; pool free {POOL[1]-sum(alloc['.pool'])} bytes")
-    # The linker deliberately assigns the whole remaining pool to CHOP;
-    # distinguish elastic marker capacity from fixed runtime allocations.
+    # The remaining pool is shared by CHOP, pattern history, TAKE and
+    # atomic SONG transactions; CHOP itself uses only 201 edges.
     syms = {}
     for _,kind,_,_,off,size,link,_,_,entsize in sections:
         if kind != 2 or entsize != 16 or link >= len(sections):
@@ -95,9 +95,9 @@ def check(blob, raw):
                 syms[name] = value
     if syms:
         start,stop = syms.get(b'_chop_start',0),syms.get(b'_chop_end',0)
-        need(start%4==0 and stop==POOL[1] and start>=POOL[0]+256*1024 and stop-start>=8,
+        need(start%4==0 and stop==POOL[1] and start>=POOL[0]+256*1024 and stop-start>=36000,
              'marker workspace outside audited pool')
-        print(f"CHOP workspace {stop-start} bytes; physical capacity {(stop-start)//4-1} slices")
+        print(f"Shared editor/history/TAKE/SONG workspace {stop-start} bytes; CHOP limit 200 slices (804 bytes)")
 
 if __name__ == '__main__':
     check(pathlib.Path(sys.argv[1]).read_bytes(),pathlib.Path(sys.argv[2]).read_bytes())

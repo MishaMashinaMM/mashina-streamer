@@ -96,9 +96,10 @@ static void song_arr_browse(int bank_delta,int file_delta){
     }else{
         if(!rc&&(bank_delta||!(candidate_valid!=1&&file_delta>0)))rc=pattern_browse_locked(bank_delta,file_delta);
         const mf_entry *b=pattern_selected(&pattern_banks),*e=pattern_selected(&pattern_files);
-        char base[9]={0};if(!rc&&b&&e&&pattern_steps_locked(e)){
+        char base[9]={0};mp_view view;if(!rc&&b&&e&&pattern_view_locked(e,&view)>=0){
             memcpy(base,e->name,strlen(e->name)-4);
-            if(!sm_ref_from_pattern(&candidate,b->name,base,pattern_wire,e->size)){
+            char check[13];if(view.mask&&!mp_name(b->name,check)&&!mp_name(base,check)){
+                memset(&candidate,0,sizeof candidate);memcpy(candidate.bank,b->name,strlen(b->name));memcpy(candidate.name,base,strlen(base));candidate.mask=view.mask;
                 candidate_valid=1;candidate_steps=1;for(unsigned t=0;t<6;t++)if((candidate.mask&(1u<<t))&&pattern_wire[4+t]>candidate_steps)candidate_steps=pattern_wire[4+t];song_status="PLAY AUDITION // SEQ ASSIGN";
                 sm_row r;if((candidate.mask&(candidate.mask-1u))&&!sm_db_row(&matrix,song_row,&r)&&!sm_is_multi(&r)){for(unsigned t=0;t<6;t++)if(r.cell[t].mask){song_status="SEQ REPLACES ENTIRE ROW";break;}}
             }else{candidate_valid=0;song_status="NO ACTIVE PATTERN LANES";}
@@ -121,7 +122,7 @@ static int matrix_read_ref(const sm_ref *r,mf_entry *e,uint32_t *parent){
     b=*pattern_selected(&pattern_banks);*e=*pattern_selected(&pattern_files);*parent=b.cluster;return 0;
 }
 static int matrix_cached_wire(uint32_t parent,const mf_entry *e){
-    for(unsigned p=0;p<SQ_PATTERNS;p++)if(pattern_equal(&pattern_cache[p],parent,e)&&(pattern_dirty&(1u<<p)))return mp_encode(&sequence_bank,p,pattern_wire,MP_WIRE_MAX);
+    for(unsigned p=0;p<SQ_PATTERNS;p++)if(pattern_equal(&pattern_cache[p],parent,e))return mp_encode(&sequence_bank,p,pattern_wire,MP_WIRE_MAX);
     return 0;
 }
 static void matrix_open_editor(void){
@@ -152,7 +153,7 @@ static void matrix_audition(void){
         unsigned t=sm_is_multi(&r)?0:song_col;
         if(sm_is_multi(&r))while(!(candidate.mask&(1u<<t)))t++;
         rc=sm_stage_begin(&linear_stage,&sequence_bank,&sequence_transport,&r,0);
-        if(!rc){int events=mp_validate(pattern_wire,(unsigned)n);if(events<0||matrix_evict((unsigned)events))rc=-1;else rc=sm_stage_feed(&linear_stage,&sequence_bank,&sequence_transport,&r,t,pattern_wire,(unsigned)n);}
+        if(!rc){mp_view v;int events=mp_inspect(pattern_wire,(unsigned)n,&v);if(events<0||matrix_evict((unsigned)events))rc=-1;else rc=sm_stage_feed_view(&linear_stage,&sequence_bank,&sequence_transport,&r,t,&v);}
         if(rc)sm_stage_discard(&linear_stage,&sequence_bank,&sequence_transport);
         buffering=0;resume_performance(paused);
         if(!rc){
@@ -190,11 +191,13 @@ static void song_loaded(unsigned slot,unsigned kind){(void)slot;(void)kind;}
 static void matrix_linear_loaded(unsigned len){
     sm_row r;unsigned lane;
     if(sm_db_row(&matrix,song_pending,&r)||!sm_source(&r,linear_track,&lane)){song_load_failed();return;}
-    int n=mp_validate(pattern_wire,len);
-    unsigned needed=0;if(n>=0){
-        if(sm_is_multi(&r))needed=(unsigned)n;else{int a=mp_lane_events(pattern_wire,len,lane);if(a<0)n=-1;else needed=(unsigned)a;}
+    mp_view v;int n=mp_inspect(pattern_wire,len,&v);
+    if(n<0){song_load_failed();return;}
+    unsigned targets=sm_stage_source_targets(&linear_stage,&r,linear_track),needed=0;
+    for(unsigned t=0;t<6;t++)if(targets&(1u<<t)){
+        sm_source(&r,t,&lane);needed+=v.count[lane];
     }
-    if(n<0||matrix_evict(needed)||sm_stage_feed(&linear_stage,&sequence_bank,&sequence_transport,&r,linear_track,pattern_wire,len))song_load_failed();
+    if(matrix_evict(needed)||sm_stage_feed_view(&linear_stage,&sequence_bank,&sequence_transport,&r,linear_track,&v))song_load_failed();
 }
 static void matrix_linear_request(unsigned row){
     sm_row r;if(sm_db_row(&matrix,row,&r))return;
@@ -315,14 +318,30 @@ static void scene_led_update(void){
     song_led_bright=bright;song_led_pending=pending;live_note_dim=dim;
 }
 static void scene_loaded(void){
-    unsigned t=scene_load_track,row=scene_wanted[t]-SL_PLAY,p=SQ_SCENE_FIRST+scene_stage[t],lane;
-    sm_ref name,actual;sg_ref ref;
-    if(matrix_lookup(row,t,&name,&ref,&lane)||sm_ref_from_pattern(&actual,name.bank,name.name,pattern_wire,pattern_reader.entry.size)||actual.mask!=name.mask){scene_load_failed();return;}
-    int n=mp_lane_events(pattern_wire,pattern_reader.entry.size,lane);
-    if(n<0){scene_load_failed();return;}
-    mp_lane_clear(&sequence_bank,p,t);scene_resident[scene_stage[t]][t]=255;
-    if(matrix_evict((unsigned)n)||mp_lane_decode(&sequence_bank,p,t,pattern_wire,pattern_reader.entry.size,lane)){scene_load_failed();return;}
-    scene_resident[scene_stage[t]][t]=(uint8_t)row;scene_ready_mask|=1u<<t;dirty=1;
+    unsigned first=scene_load_track,row=scene_wanted[first]-SL_PLAY,lane;
+    sm_ref source;sg_ref key;mp_view v;
+    if(matrix_lookup(row,first,&source,&key,&lane)||
+       mp_inspect(pattern_wire,pattern_reader.entry.size,&v)<0||v.mask!=source.mask){scene_load_failed();return;}
+    /* One immutable file view can stage every pending lane using this
+       source, including a multitrack launch. Nothing is queued until all
+       requested destinations are ready. Other source files remain pending. */
+    for(unsigned t=0;t<6;t++)if((scene_want_mask&~scene_ready_mask)&(1u<<t)){
+        unsigned r=scene_wanted[t]-SL_PLAY;sm_ref name;sg_ref ref;
+        if(matrix_lookup(r,t,&name,&ref,&lane)){scene_load_failed();return;}
+        if(ref.parent!=key.parent||ref.cluster!=key.cluster||ref.size!=key.size||
+           strcmp(name.bank,source.bank)||strcmp(name.name,source.name))continue;
+        if(v.mask!=name.mask){scene_load_failed();return;}
+        unsigned playing_lane=sequence_transport.scene_active&(1u<<t);
+        unsigned slot=playing_lane?1u-sequence_transport.scene_slot[t]:0,p=SQ_SCENE_FIRST+slot;
+        scene_stage[t]=(uint8_t)slot;
+        if(scene_resident[slot][t]!=r){
+            mp_lane_clear(&sequence_bank,p,t);scene_resident[slot][t]=255;
+            if(matrix_evict(v.count[lane])||mp_lane_decode_view(&sequence_bank,p,t,&v,lane)){scene_load_failed();return;}
+            scene_resident[slot][t]=(uint8_t)r;
+        }
+        scene_ready_mask|=1u<<t;
+    }
+    dirty=1;
 }
 static void scene_service(void){
     if(!scene_mode||take_playing)return;
@@ -411,11 +430,12 @@ static void song_file_action(unsigned b){
         else if(!mf_mkdir(&vol,p.cluster,"SONGS",&root)){
             if(dup){
                 unsigned split=sizeof matrix_data;mf_entry pat;int deep=op==SG_FILE_DUP_PATTERNS;
-                if(cap>split&&(!deep||mf_find_dir(&vol,p.cluster,"PATTERNS",&pat)==1)){
-                    sm_db_init(&stage,scratch,split);stage.index_reserve=SM_INDEX_REF_SIZE;
+                if(cap>=SM_DOC_HEADER+split&&(!deep||mf_find_dir(&vol,p.cluster,"PATTERNS",&pat)==1)){
+                    /* Stage the matrix inside its final wire buffer: no second matrix copy. */
+                    sm_db_init(&stage,scratch+SM_DOC_HEADER,split);stage.index_reserve=SM_INDEX_REF_SIZE;
                     /* Dirty source patterns must be saved before copying. */
                     if(!deep||!pattern_dirty){
-                        rc=sm_doc_duplicate(&vol,root.cluster,deep?pat.cluster:0,song_name,&matrix,&song_motion,&sequence_bank,deep,&stage,scratch+split,cap-split,pattern_wire,&saved,song_dup_yield,0);
+                        rc=sm_doc_duplicate(&vol,root.cluster,deep?pat.cluster:0,song_name,&matrix,&song_motion,&sequence_bank,deep,&stage,scratch,cap,pattern_wire,&saved,song_dup_yield,0);
 
                     }
                 }

@@ -781,13 +781,14 @@ static void render_loop(pv_player *p,pv_voice *a,const pv_sample *s,pv_track *t,
     }
     if(a->active&&!all_read(a,s)){uint32_t fill=available(a,s);if(fill<t->min_buffered)t->min_buffered=fill;}
 }
-static unsigned collect_mix(pv_player *p,int32_t *mix,uint32_t frames,unsigned stereo,int only_track){
+static unsigned collect_mix(pv_player *p,int32_t *mix,uint32_t frames,unsigned stereo,const uint8_t *slots,unsigned slots_count){
     unsigned stride=stereo?2u:1u;
     for(uint32_t j=0;j<frames*stride;j++)mix[j]=0;
     if(!p)return 1;
     unsigned count=0;
-    for(unsigned i=0;i<p->capacity;i++){
-        pv_voice *a=&p->voice[i];if(!a->active||a->active==3u||(only_track>=0&&a->track!=(unsigned)only_track))continue;
+    unsigned limit=slots?slots_count:p->capacity;
+    for(unsigned i=0;i<limit;i++){
+        pv_voice *a=&p->voice[slots?slots[i]:i];if(!a->active||a->active==3u)continue;
         const pv_sample *s=sample_of(p,a);pv_track *t=&p->track[a->track];
         uint32_t start=a->delay<frames?a->delay:frames;
         a->delay-=start;
@@ -969,14 +970,14 @@ static void clock_advance(pv_player *p,uint32_t frames){
 void pv_render(pv_player *p,int16_t *out,int32_t *mix,uint32_t frames){
     while(frames){
         uint32_t n=clock_slice(p,frames);
-        int32_t count=(int32_t)collect_mix(p,mix,n,0,-1);
+        int32_t count=(int32_t)collect_mix(p,mix,n,0,0,0);
         for(uint32_t j=0;j<n;j++)out[2u*j]=out[2u*j+1u]=(int16_t)(mix[j]/count);
         clock_advance(p,n);out+=2u*n;mix+=n;frames-=n;
     }
 }
 static uint32_t render_bus_block(pv_player *p,int32_t *out,int32_t *mix,uint32_t frames,
                        unsigned mode,unsigned gain){
-    int32_t count=(int32_t)collect_mix(p,mix,frames,0,-1);
+    int32_t count=(int32_t)collect_mix(p,mix,frames,0,0,0);
     int32_t g=(int32_t)(gain>128u?128u:gain);
     if(mode==PV_MIX_AVG){
         /* Preserve the previous PCM16 average and codec scale exactly.
@@ -1023,7 +1024,7 @@ static uint32_t finish_stereo(pv_player *p,int32_t *out,uint32_t frames,pv_outpu
                     x=eq==1?x-state->low[c]:x+state->low[c]/2;
                     out[2*j+c]=x;
                 }else state->low[c]=0;
-                uint32_t a=(uint32_t)(x<0?-x:x);if(a>peak)peak=a;
+                if(limiter){uint32_t a=(uint32_t)(x<0?-x:x);if(a>peak)peak=a;}
             }
         }
     }
@@ -1056,39 +1057,48 @@ static uint32_t finish_stereo(pv_player *p,int32_t *out,uint32_t frames,pv_outpu
 }
 
 static void render_fx_block(pv_player *p,int32_t *out,uint32_t frames,fx_state *fx,const fx_eq *equalizer){
-    if(!p||frames>FX_FRAMES){collect_mix(p,out,frames,1,-1);return;}
-    unsigned enabled=0,delay_mask=0,voices=0;
+    if(!p||frames>FX_FRAMES){collect_mix(p,out,frames,1,0,0);return;}
+    unsigned enabled=0,delay_mask=0;
     for(unsigned t=0;t<PV_TRACKS;t++)if(p->mask&(1u<<t)){
         const fx_params *f=&p->track[t].fx;
         enabled|=fx_active(f);if(f->delay)delay_mask|=1u<<t;
     }
     fx_delay_partition(fx,delay_mask);
     if(!enabled){
-        collect_mix(p,out,frames,1,-1);
+        collect_mix(p,out,frames,1,0,0);
         if(fx->was_active){memset(fx->track,0,sizeof fx->track);memset(fx->right,0,sizeof fx->right);memset(fx->wet,0,sizeof fx->wet);fx->was_active=0;}
     }else{
         fx->was_active=1;
-        for(unsigned i=0;i<p->capacity;i++)if(p->voice[i].active&&p->voice[i].active!=3u)voices|=1u<<p->voice[i].track;
+        /* Build ordered per-track lists once. Preserve the old accumulation
+           order and skip prepared (not-yet-playing) voices. */
+        uint8_t slots[PV_TRACKS][PV_MAX_VOICES],counts[PV_TRACKS]={0};
+        for(unsigned i=0;i<p->capacity;i++)if(p->voice[i].active&&p->voice[i].active!=3u){
+            unsigned t=p->voice[i].track;slots[t][counts[t]++]=(uint8_t)i;
+        }
         memset(out,0,frames*2*sizeof *out);
         for(unsigned t=0;t<PV_TRACKS;t++){
             fx_track_state *st=&fx->track[t];
             if(!(p->mask&(1u<<t))){*st=(fx_track_state){0};fx->right[t]=(fx_track_state){0};fx->wet[t]=(fx_wet_state){0};continue;}
             pv_track *tr=&p->track[t];const fx_params *f=&tr->fx;
             int32_t vol=(100-tr->attenuation)*128/100,l=tr->pan>0?vol*(100-tr->pan)/100:vol,r=tr->pan<0?vol*(100+tr->pan)/100:vol;
-            unsigned active=voices&(1u<<t);
+            unsigned active=counts[t];
             if(active){
-                if(tr->notes)collect_mix(p,fx->stereo,frames,2,(int)t);
-                else collect_mix(p,fx->scratch,frames,0,(int)t);
-                fx_coeff c={0};if(f->type)c=fx_coefficients(f);
+                if(tr->notes)collect_mix(p,fx->stereo,frames,2,slots[t],counts[t]);
+                else collect_mix(p,fx->scratch,frames,0,slots[t],counts[t]);
+                const fx_coeff *c=&fx->filter_coeff[t];
+                if(f->type){
+                    unsigned key=f->type|((unsigned)f->cutoff<<8)|((unsigned)f->resonance<<16);
+                    if(fx->filter_key[t]!=key){fx->filter_coeff[t]=fx_coefficients(f);fx->filter_key[t]=key;}
+                }
                 unsigned process=f->drive||f->type||f->crush||f->down;
                 if(!process){*st=(fx_track_state){0};fx->right[t]=(fx_track_state){0};}
                 for(unsigned j=0;j<frames;j++){
                     if(tr->notes){
                         int32_t x=fx->stereo[2*j],y=fx->stereo[2*j+1];
-                        if(process){x=fx_sample(st,f,&c,x);y=fx_sample(&fx->right[t],f,&c,y);}
+                        if(process){x=fx_sample(st,f,c,x);y=fx_sample(&fx->right[t],f,c,y);}
                         fx->scratch[j]=(x+y)/2;out[2*j]+=x*l/128;out[2*j+1]+=y*r/128;
                     }else{
-                        int32_t x=fx->scratch[j];if(process)x=fx_sample(st,f,&c,x);
+                        int32_t x=fx->scratch[j];if(process)x=fx_sample(st,f,c,x);
                         fx->scratch[j]=x;out[2*j]+=x*l/128;out[2*j+1]+=x*r/128;
                     }
                 }
@@ -1113,7 +1123,7 @@ static void metro_mix(pv_player *p,int32_t *out,uint32_t frames){
 }
 uint32_t pv_render_stereo(pv_player *p,int32_t *out,uint32_t frames,pv_output *state,unsigned limiter,unsigned mono,unsigned eq,unsigned gain){
     for(uint32_t at=0;at<frames;){
-        uint32_t n=clock_slice(p,frames-at);collect_mix(p,out+2u*at,n,1,-1);
+        uint32_t n=clock_slice(p,frames-at);collect_mix(p,out+2u*at,n,1,0,0);
         metro_mix(p,out+2u*at,n);clock_advance(p,n);at+=n;
     }
     return finish_stereo(p,out,frames,state,limiter,mono,eq,gain);

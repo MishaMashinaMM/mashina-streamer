@@ -1,18 +1,18 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "live_take.h"
 #include <string.h>
+#include "crc32.h"
 #include "macros.h"
 _Static_assert(sizeof(lt_work)<=39620u,"live take fits existing CHOP workspace");
 _Static_assert(sizeof(lt_cmd)==20u,"portable command layout");
 static uint32_t g32(const uint8_t *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static unsigned g16(const uint8_t *p){return p[0]|(unsigned)p[1]<<8;}
 static void p32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(8*i));}
-static uint32_t update(uint32_t c,const uint8_t *p,unsigned n){while(n--){c^=*p++;for(unsigned i=0;i<8;i++)c=(c>>1)^(0xedb88320u&(0u-(c&1u)));}return c;}
-static uint32_t crc(const uint8_t *p,unsigned n){return ~update(~0u,p,n);}
+
 static int settings(const lt_info *i){return i->type<=LT_BOTH&&i->mode<=PR_SCENE&&sq_meter_valid(i->beats,i->unit)&&i->bpm>=40u&&i->bpm<=240u&&(i->count||i->type)&&i->count<=LT_MAX_ROWS&&i->end&&i->end<=LT_MAX_TIME;}
 int lt_header_encode(const lt_info *i,uint8_t h[LT_HEADER]){
     if(!settings(i))return -1;
-    memset(h,0,LT_HEADER);memcpy(h,i->type?"MPR3":"MPR2",4);h[16]=i->type;p32(h+4,i->count);p32(h+8,i->end);h[12]=i->mode;h[13]=i->beats;h[14]=i->unit;h[15]=i->bpm;p32(h+40,crc(h,40));return 0;
+    memset(h,0,LT_HEADER);memcpy(h,i->type?"MPR3":"MPR2",4);h[16]=i->type;p32(h+4,i->count);p32(h+8,i->end);h[12]=i->mode;h[13]=i->beats;h[14]=i->unit;h[15]=i->bpm;p32(h+40,stream_crc32(h,40));return 0;
 }
 static int cmd_valid(const lt_cmd *c){
     unsigned op=c->op&~LT_ONCE;char f[13];
@@ -44,7 +44,7 @@ int lt_row_encode(const lt_row *r,unsigned mode,uint8_t out[LT_ROW]){
     if(lt_is_motion(r)){
         if(!motion_valid(r))return -1;
         memset(out+4,0,120);out[4]=LT_AUTO;out[5]=r->cmd[0].lane;memcpy(out+6,r->cmd[0].bank,6);
-        p32(out+124,crc(out,124));return 0;
+        p32(out+124,stream_crc32(out,124));return 0;
     }
     for(unsigned t=0;t<6;t++){
         const lt_cmd *c=&r->cmd[t];if(!cmd_valid(c)||(mode==PR_SONG&&t&&c->op))return -1;
@@ -52,10 +52,10 @@ int lt_row_encode(const lt_row *r,unsigned mode,uint8_t out[LT_ROW]){
         if(c->op){memcpy(p+2,c->bank,9);memcpy(p+11,c->name,9);}
     }
     if(!mask)return -1;
-    p32(out+124,crc(out,124));return 0;
+    p32(out+124,stream_crc32(out,124));return 0;
 }
 int lt_row_decode(lt_row *r,unsigned mode,const uint8_t in[LT_ROW]){
-    if(crc(in,124)!=g32(in+124))return -1;
+    if(stream_crc32(in,124)!=g32(in+124))return -1;
     lt_row row={.at=g32(in)};if(row.at>=LT_MAX_TIME)return -1;
     if(in[4]==LT_AUTO){
         lt_motion_row(&row,row.at,in[5],in[6]);memcpy(row.cmd[0].bank,in+6,6);
@@ -94,7 +94,7 @@ int lt_open(mf_volume *v,mf_file *f,const mf_entry *e,lt_info *i){
     uint8_t h[LT_HEADER];lt_info x={0};
     memset(h,0,sizeof h);if(e->size<24||mf_open(v,f,e)||mf_read_at(f,0,h,e->size<sizeof h?e->size:sizeof h))return -1;
     if(!memcmp(h,"MPR2",4)||!memcmp(h,"MPR3",4)){
-        if(crc(h,40)!=g32(h+40))return -1;
+        if(stream_crc32(h,40)!=g32(h+40))return -1;
         x.count=g32(h+4);x.end=g32(h+8);
         if(x.count>LT_MAX_ROWS||e->size!=LT_HEADER+x.count*LT_ROW)return -1;
         if(h[3]=='3'){x.type=h[16];if(!x.type||x.type>LT_BOTH)return -1;}
@@ -103,7 +103,7 @@ int lt_open(mf_volume *v,mf_file *f,const mf_entry *e,lt_info *i){
     }else if(!memcmp(h,"MPR1",4)){
         x.count=g16(h+4);x.refs=(uint16_t)g16(h+6);x.end=g32(h+8);x.legacy=1;
         if(!x.count||x.count>PR_EVENTS||x.refs>PR_REFS||g32(h+16)||e->size!=24u+x.refs*19u+x.count*17u)return -1;
-        uint32_t c=~0u;uint8_t b[128];for(uint32_t at=0;at<e->size-4u;){unsigned n=e->size-4u-at;if(n>sizeof b)n=sizeof b;if(mf_read_at(f,at,b,n))return -1;c=update(c,b,n);at+=n;}
+        uint32_t c=~0u;uint8_t b[128];for(uint32_t at=0;at<e->size-4u;){unsigned n=e->size-4u-at;if(n>sizeof b)n=sizeof b;if(mf_read_at(f,at,b,n))return -1;c=stream_crc32_update(c,b,n);at+=n;}
         if(mf_read_at(f,e->size-4u,b,4)||~c!=g32(b))return -1;
     }else return -1;
     x.mode=h[12];x.beats=h[13];x.unit=h[14];x.bpm=h[15];

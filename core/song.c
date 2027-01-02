@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "song.h"
 #include <string.h>
+#include "crc32.h"
 static int valid_name(const char *s){char file[13];return mp_name(s,file)==0;}
 void sg_init(sg_song *s){memset(s,0,sizeof *s);s->quant=2;s->channel=15;s->base=53;}
 int sg_add(sg_song *s,const char *bank,const char *filename,unsigned repeat){
@@ -65,9 +66,7 @@ unsigned sg_ticks_meter(const sq_bank *b,unsigned pattern,unsigned repeats,unsig
     return sq_round_bar(longest,bar)*repeats;
 }
 unsigned sg_ticks(const sq_bank *b,unsigned pattern,unsigned repeats){return sg_ticks_meter(b,pattern,repeats,SQ_BAR);}
-static uint32_t crc(const uint8_t *p,uint32_t n){
-    uint32_t c=~0u;while(n--){c^=*p++;for(unsigned j=0;j<8;j++)c=(c>>1)^(0xedb88320u&(0u-(c&1u)));}return ~c;
-}
+
 static unsigned get16(const uint8_t *p){return p[0]|(unsigned)p[1]<<8;}
 static void put16(uint8_t *p,unsigned v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);}
 static uint32_t get32(const uint8_t *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
@@ -86,7 +85,7 @@ int sg_encode(const sg_song *s,uint8_t *out,uint32_t cap){
         if(r->bank[8]||r->name[8]||!valid_name(r->bank)||!valid_name(r->name)||!r->repeat||r->repeat>99)return -1;
         memcpy(out+at,r->bank,9);memcpy(out+at+9,r->name,9);out[at+18]=r->repeat;if(stride==20u)out[at+19]=r->steps;at+=stride;
     }
-    uint32_t c=crc(out,at);for(unsigned j=0;j<4;j++)out[at++]=(uint8_t)(c>>(8*j));return (int)size;
+    uint32_t c=stream_crc32(out,at);for(unsigned j=0;j<4;j++)out[at++]=(uint8_t)(c>>(8*j));return (int)size;
 }
 static int sg_decode_rows(sg_song *s,const uint8_t *in,uint32_t size,unsigned stride){
     if(size<12u+SG_BANKS*SG_KEYS*2u+4u||size>SG_WIRE_MAX)return -1;
@@ -101,7 +100,7 @@ static int sg_decode_rows(sg_song *s,const uint8_t *in,uint32_t size,unsigned st
     return 0;
 }
 int sg_decode(sg_song *s,const uint8_t *in,uint32_t size){
-    if(size<SG_WIRE_BASE||size>SG_WIRE_MAX||(memcmp(in,"MSG1",4)&&memcmp(in,"MSG3",4))||in[10]||in[11]||crc(in,size-4)!=get32(in+size-4))return -1;
+    if(size<SG_WIRE_BASE||size>SG_WIRE_MAX||(memcmp(in,"MSG1",4)&&memcmp(in,"MSG3",4))||in[10]||in[11]||stream_crc32(in,size-4)!=get32(in+size-4))return -1;
     return sg_decode_rows(s,in,size,in[3]=='3'?20u:19u);
 }
 /* Resolve portable names only while the file system is idle. Invalid
@@ -178,14 +177,14 @@ int sg_motion_encode(const sg_song *s,const sg_motion *m,const sq_bank *b,uint8_
         const sq_note *a=&b->event[i-1u];out[at++]=(uint8_t)k;out[at++]=a->note;out[at++]=a->duration;out[at++]=a->phase;out[at++]=a->velocity;
     }
     if(count!=m->count)return -1;
-    uint32_t c=crc(out,at);for(unsigned j=0;j<4;j++)out[at++]=(uint8_t)(c>>(8*j));return (int)at;
+    uint32_t c=stream_crc32(out,at);for(unsigned j=0;j<4;j++)out[at++]=(uint8_t)(c>>(8*j));return (int)at;
 }
 int sg_motion_decode(sg_song *s,sg_motion *m,sq_bank *b,const uint8_t *in,uint32_t size){
     if(size>=SG_WIRE_BASE&&(!memcmp(in,"MSG1",4)||(!memcmp(in,"MSG3",4)&&!get16(in+10)))){
         if(sg_decode(s,in,size))return -1;
         sg_motion_clear(m,b,0,SG_AUTO_KEYS,UINT32_MAX);return 0;
     }
-    if(size<SG_WIRE_BASE||size>SG_MOTION_MAX||(memcmp(in,"MSG2",4)&&memcmp(in,"MSG3",4))||crc(in,size-4)!=get32(in+size-4))return -1;
+    if(size<SG_WIRE_BASE||size>SG_MOTION_MAX||(memcmp(in,"MSG2",4)&&memcmp(in,"MSG3",4))||stream_crc32(in,size-4)!=get32(in+size-4))return -1;
     unsigned stride=in[3]=='3'?20u:19u;
     unsigned rows=get16(in+4),count=get16(in+10),at=SG_WIRE_BASE-4u+rows*stride;
     if(rows>SG_ROWS||!count||count>SQ_POOL_EVENTS-b->count+m->count||size!=at+5u*count+4u)return -1;

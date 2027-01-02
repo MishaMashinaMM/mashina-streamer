@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "patterns.h"
 #include <string.h>
+#include "crc32.h"
 static unsigned up(unsigned c){return c>='a'&&c<='z'?c-32u:c;}
 static int base_ok(const char *s){
     unsigned n=0;while(*s){unsigned c=(uint8_t)*s++;if(++n>8||!((c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='-'))return 0;}return n!=0;
@@ -42,9 +43,7 @@ int mp_list_focus(mf_volume *v,mp_list *l,uint32_t cluster){
         }at++;
     }return -1;
 }
-static uint32_t crc(const uint8_t *p,uint32_t n){
-    uint32_t c=~0u;while(n--){c^=*p++;for(unsigned j=0;j<8;j++)c=(c>>1)^(0xedb88320u&(0u-(c&1u)));}return ~c;
-}
+
 static uint32_t get32(const uint8_t *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 unsigned mp_count(const sq_bank *b,unsigned p){
     unsigned n=0;if(p>=SQ_PATTERNS)return 0;
@@ -68,21 +67,27 @@ int mp_encode(const sq_bank *b,unsigned p,uint8_t *out,uint32_t cap){
             const sq_note *a=&b->event[i-1];if(!sq_event_valid(a->note,a->velocity,sq_wire_duration(a),sq_wire_phase(a)))return -1;if(sq_is_auto(a->note))out[3]='3';out[at++]=(uint8_t)(t|(sq_wire_phase(a)<<3));out[at++]=(uint8_t)s;out[at++]=a->note;out[at++]=a->velocity;out[at++]=(uint8_t)sq_wire_duration(a);n++;
         }
     }
-    out[10]=(uint8_t)n;out[11]=(uint8_t)(n>>8);uint32_t c=crc(out,at);
+    out[10]=(uint8_t)n;out[11]=(uint8_t)(n>>8);uint32_t c=stream_crc32(out,at);
     for(unsigned j=0;j<4;j++)out[at++]=(uint8_t)(c>>(8*j));
     return (int)at;
 }
-int mp_validate(const uint8_t *in,uint32_t size){
+int mp_inspect(const uint8_t *in,uint32_t size,mp_view *view){
+    *view=(mp_view){.wire=in};
     if(size<16||size>MP_WIRE_MAX||(memcmp(in,"MPT1",4)&&memcmp(in,"MPT2",4)&&memcmp(in,"MPT3",4)))return -1;
     unsigned legacy=in[3]=='1';
     unsigned n=in[10]|(unsigned)in[11]<<8;
-    if(n>SQ_EVENTS||size!=16u+n*5u||crc(in,size-4)!=get32(in+size-4))return -1;
+    if(n>SQ_EVENTS||size!=16u+n*5u||stream_crc32(in,size-4)!=get32(in+size-4))return -1;
     for(unsigned t=0;t<SQ_TRACKS;t++)if(!in[4+t]||in[4+t]>SQ_STEPS)return -1;
     unsigned last=0;for(unsigned j=0;j<n;j++){
         const uint8_t *a=in+12+j*5u;
         if((legacy&&(a[0]>>3))||(a[0]&7u)>=SQ_TRACKS||a[1]>=SQ_STEPS||(a[2]>=128u&&in[3]!='3')||!sq_event_valid(a[2],a[3],a[4],a[0]>>3))return -1;
-        unsigned k=((a[0]&7u)*SQ_STEPS+a[1])*256u+a[2];if(j&&k<=last)return -1;last=k;
+        unsigned t=a[0]&7u,k=(t*SQ_STEPS+a[1])*256u+a[2];if(j&&k<=last)return -1;last=k;
+        if(!view->count[t])view->first[t]=(uint16_t)j;
+        view->count[t]++;view->mask|=(uint8_t)(1u<<t);
     }return (int)n;
+}
+int mp_validate(const uint8_t *in,uint32_t size){
+    mp_view v;return mp_inspect(in,size,&v);
 }
 int mp_decode(sq_bank *b,unsigned p,const uint8_t *in,uint32_t size){
     int n=mp_validate(in,size);if(n<0||p>=SQ_PATTERNS)return -1;
@@ -106,17 +111,21 @@ void mp_lane_clear(sq_bank *b,unsigned p,unsigned t){
     b->length[p][t]=16;
 }
 int mp_lane_events(const uint8_t *in,uint32_t size,unsigned t){
-    int n=mp_validate(in,size);if(n<0||t>=SQ_TRACKS)return -1;
-    unsigned found=0;for(int j=0;j<n;j++)if((in[12u+(unsigned)j*5u]&7u)==t)found++;return (int)found;
+    mp_view v;if(t>=SQ_TRACKS||mp_inspect(in,size,&v)<0)return -1;
+    return v.count[t];
 }
 int mp_lane_decode(sq_bank *b,unsigned p,unsigned dest,const uint8_t *in,uint32_t size,unsigned src){
-    int n=mp_lane_events(in,size,src);
-    if(n<0||p<SQ_SCENE_FIRST||p>=SQ_STORAGE_PATTERNS||dest>=SQ_TRACKS)return -1;
+    mp_view v;if(mp_inspect(in,size,&v)<0)return -1;
+    return mp_lane_decode_view(b,p,dest,&v,src);
+}
+int mp_lane_decode_view(sq_bank *b,unsigned p,unsigned dest,const mp_view *v,unsigned src){
+    if(src>=SQ_TRACKS||p<SQ_SCENE_FIRST||p>=SQ_STORAGE_PATTERNS||dest>=SQ_TRACKS)return -1;
+    const uint8_t *in=v->wire;unsigned n=v->count[src];
     if((unsigned)n>SQ_POOL_EVENTS-b->count+mp_lane_count(b,p,dest))return -2;
     mp_lane_clear(b,p,dest);b->length[p][dest]=in[4+src];
-    unsigned total=in[10]|(unsigned)in[11]<<8,step=SQ_STEPS;uint16_t *tail=0;
-    for(unsigned j=0;j<total;j++){
-        const uint8_t *a=in+12+j*5u;if((a[0]&7u)!=src)continue;
+    unsigned first=v->first[src],step=SQ_STEPS;uint16_t *tail=0;
+    for(unsigned j=first;j<first+n;j++){
+        const uint8_t *a=in+12+j*5u;
         if(step!=a[1]){step=a[1];tail=&b->head[p][dest][step];}
         uint16_t i=b->free;sq_note *event=&b->event[i-1u];b->free=event->next;
         *event=(sq_note){0,a[2],a[3],sq_is_auto(a[2])?(a[4]==2u?SQ_AUTO_LINEAR:0):a[4],(uint8_t)(a[0]>>3)};*tail=i;tail=&event->next;b->count++;b->used[p]++;
@@ -137,7 +146,7 @@ int mp_save_lane(mf_volume *v,uint32_t parent,const char *base,const sq_bank *b,
         if(n>=SQ_EVENTS)return -1;
         const sq_note *a=&b->event[i-1u];if(!sq_event_valid(a->note,a->velocity,sq_wire_duration(a),sq_wire_phase(a)))return -1;if(sq_is_auto(a->note))scratch[3]='3';scratch[at++]=(uint8_t)(t|(sq_wire_phase(a)<<3));scratch[at++]=(uint8_t)s;scratch[at++]=a->note;scratch[at++]=a->velocity;scratch[at++]=(uint8_t)sq_wire_duration(a);n++;
     }
-    scratch[10]=(uint8_t)n;scratch[11]=(uint8_t)(n>>8);uint32_t c=crc(scratch,at);for(unsigned j=0;j<4;j++)scratch[at++]=(uint8_t)(c>>(8*j));
+    scratch[10]=(uint8_t)n;scratch[11]=(uint8_t)(n>>8);uint32_t c=stream_crc32(scratch,at);for(unsigned j=0;j<4;j++)scratch[at++]=(uint8_t)(c>>(8*j));
     return mf_put(v,parent,file,at,source,scratch,0,e);
 }
 /* SAVE AS copies every bank, including empty banks, before manifest publish. */

@@ -1,14 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "performance.h"
 #include <string.h>
+#include "crc32.h"
 _Static_assert(sizeof(pr_work)<39620u,"performance take must fit reusable CHOP region");
 static unsigned get16(const uint8_t *p){return p[0]|(unsigned)p[1]<<8;}
 static uint32_t get32(const uint8_t *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static void put16(uint8_t *p,unsigned x){p[0]=(uint8_t)x;p[1]=(uint8_t)(x>>8);}
 static void put32(uint8_t *p,uint32_t x){for(unsigned j=0;j<4;j++)p[j]=(uint8_t)(x>>(8*j));}
-static uint32_t crc(const uint8_t *p,uint32_t n){
-    uint32_t c=~0u;while(n--){c^=*p++;for(unsigned j=0;j<8;j++)c=(c>>1)^(0xedb88320u&(0u-(c&1u)));}return ~c;
-}
+
 static int name_ok(const char *s){char file[13];return !mp_name(s,file);}
 static int settings(unsigned mode,unsigned beats,unsigned unit,unsigned bpm){return mode<=PR_SCENE&&sq_meter_valid(beats,unit)&&bpm>=40u&&bpm<=240u;}
 void pr_init(pr_take *p,unsigned mode,unsigned beats,unsigned unit,unsigned bpm){
@@ -65,10 +64,10 @@ int pr_encode(const pr_take *p,uint8_t *out,uint32_t cap){
     unsigned at=20;
     for(unsigned i=0;i<p->refs;i++){const pr_ref *r=&p->ref[i];memcpy(out+at,r->bank,9);memcpy(out+at+9,r->name,9);out[at+18]=r->lane;at+=19;}
     for(unsigned i=0;i<p->count;i++){const pr_event *e=&p->event[i];put32(out+at,e->at);for(unsigned t=0;t<6;t++)put16(out+at+4+2*t,e->cmd[t]);out[at+16]=e->once;at+=17;}
-    put32(out+at,crc(out,at));return (int)size;
+    put32(out+at,stream_crc32(out,at));return (int)size;
 }
 int pr_decode(pr_take *p,const uint8_t *in,uint32_t size){
-    if(size<24u||size>PR_WIRE_MAX||memcmp(in,"MPR1",4)||get32(in+16)||crc(in,size-4)!=get32(in+size-4))return -1;
+    if(size<24u||size>PR_WIRE_MAX||memcmp(in,"MPR1",4)||get32(in+16)||stream_crc32(in,size-4)!=get32(in+size-4))return -1;
     unsigned count=get16(in+4),refs=get16(in+6);uint32_t end=get32(in+8);
     if(!settings(in[12],in[13],in[14],in[15])||!count||count>PR_EVENTS||refs>PR_REFS||end>PR_MAX_TIME||size!=24u+refs*19u+count*17u)return -1;
     unsigned at=20;

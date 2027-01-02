@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "scene.h"
 #include <string.h>
+#include "crc32.h"
 void sl_init(sl_scene *s){memset(s,0,sizeof *s);s->quant=2;s->channel=15;s->base=53;}
 int sl_assign(sl_scene *s,unsigned t,unsigned k,const char *bank,const char *file,unsigned lane){
     if(t>=SQ_TRACKS||k>=SL_KEYS||lane>=SQ_TRACKS)return -1;
@@ -15,14 +16,14 @@ void sl_unassign(sl_scene *s,unsigned t,unsigned k){
     /* A now-empty clip must never cause a dangling preset launch. */
     for(unsigned p=0;p<SL_PRESETS;p++)if(s->combo[p][t]==SL_PLAY+k)s->combo[p][t]=SL_KEEP;
 }
-static uint32_t crc(const uint8_t *p,uint32_t n){uint32_t c=~0u;while(n--){c^=*p++;for(unsigned j=0;j<8;j++)c=(c>>1)^(0xedb88320u&(0u-(c&1u)));}return ~c;}
+
 static uint32_t get32(const uint8_t *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static int clip_ok(const uint8_t *a){
     if(!a[0]){for(unsigned i=0;i<19;i++)if(a[i])return 0;return 1;}
     char tmp[13];return !a[8]&&!a[17]&&a[18]<SQ_TRACKS&&!mp_name((const char *)a,tmp)&&!mp_name((const char *)a+9,tmp);
 }
 static int check(const uint8_t *in,uint32_t size){
-    if(size!=SL_WIRE_SIZE||memcmp(in,"MSC1",4)||in[4]>4||in[5]>63||in[6]>15||in[7]>101||in[8]||in[9]||in[10]||in[11]||crc(in,size-4)!=get32(in+size-4))return -1;
+    if(size!=SL_WIRE_SIZE||memcmp(in,"MSC1",4)||in[4]>4||in[5]>63||in[6]>15||in[7]>101||in[8]||in[9]||in[10]||in[11]||stream_crc32(in,size-4)!=get32(in+size-4))return -1;
     for(unsigned i=0;i<SQ_TRACKS*SL_KEYS;i++)if(!clip_ok(in+12+i*19u))return -1;
     const uint8_t *combo=in+12+SQ_TRACKS*SL_KEYS*19u;
     for(unsigned p=0;p<SL_PRESETS;p++)for(unsigned t=0;t<SQ_TRACKS;t++){
@@ -36,7 +37,7 @@ int sl_encode(const sl_scene *s,uint8_t *out,uint32_t cap){
     unsigned at=12;for(unsigned t=0;t<SQ_TRACKS;t++)for(unsigned k=0;k<SL_KEYS;k++){
         const sl_clip *c=&s->clip[t][k];memcpy(out+at,c->bank,9);memcpy(out+at+9,c->name,9);out[at+18]=c->lane;at+=19;
     }
-    memcpy(out+at,s->combo,sizeof s->combo);at+=sizeof s->combo;uint32_t c=crc(out,at);
+    memcpy(out+at,s->combo,sizeof s->combo);at+=sizeof s->combo;uint32_t c=stream_crc32(out,at);
     for(unsigned j=0;j<4;j++)out[at++]=(uint8_t)(c>>(8*j));
     return check(out,at)?-1:(int)at;
 }

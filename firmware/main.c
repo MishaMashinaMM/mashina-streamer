@@ -81,7 +81,7 @@ static uint8_t pattern_wire[MP_WIRE_MAX];
 _Static_assert(SL_WIRE_SIZE<=MP_WIRE_MAX,"shared file scratch");
 static mp_list pattern_banks,pattern_files;
 typedef struct {mf_entry file;uint32_t parent,age;} pattern_slot;
-static pattern_slot pattern_cache[SQ_PATTERNS];
+static pattern_slot pattern_cache[SQ_PATTERNS] __attribute__((section(".pool"),aligned(4)));
 static volatile unsigned pattern_dirty;
 static uint32_t pattern_age,pattern_root;
 static unsigned pattern_op,pattern_confirm,pattern_char,pattern_loading,pattern_initialized;
@@ -108,8 +108,8 @@ static uint32_t matrix_key_time;
 #define KEY_PREV_LONG (1u<<19)
 #define KEY_PLAY_LONG (1u<<20)
 
-static sg_motion song_motion,song_motion_undo;
-static uint16_t song_motion_cursor[SG_AUTO_KEYS];
+static sg_motion song_motion __attribute__((section(".pool"),aligned(4))),song_motion_undo __attribute__((section(".pool"),aligned(4)));
+static uint16_t song_motion_cursor[SG_AUTO_KEYS] __attribute__((section(".pool"),aligned(4)));
 static uint32_t song_motion_lanes[SQ_TRACKS];
 static uint32_t song_motion_origin,song_motion_last;
 static unsigned song_motion_started,song_auto_mode;
@@ -149,8 +149,13 @@ static void scene_handle_key(unsigned);
 static void scene_service(void);
 static void scene_led_update(void);
 static sq_transport sequence_transport;
-static sq_capture sequence_capture;
-static uint8_t sequence_capture_owner[2][128];
+static sq_capture sequence_capture __attribute__((section(".pool"),aligned(4)));
+static uint8_t sequence_capture_owner[2][64] __attribute__((section(".pool"),aligned(4)));
+static unsigned capture_owner(unsigned src,unsigned note){return (sequence_capture_owner[src][note>>1]>>((note&1u)*4u))&15u;}
+static void capture_set_owner(unsigned src,unsigned note,unsigned ch){
+    unsigned shift=(note&1u)*4u;uint8_t *p=&sequence_capture_owner[src][note>>1];
+    *p=(uint8_t)((*p&~(15u<<shift))|((ch&15u)<<shift));
+}
 static volatile unsigned sequence_record,sequence_step_keys,sequence_step_route;
 static volatile uint32_t sequence_revision;
 static unsigned sequence_pattern;
@@ -178,8 +183,14 @@ static unsigned sequence_export_confirm,sequence_drag,sequence_drag_start,sequen
 static uint32_t sequence_delete_at;
 static char sequence_filename[13];
 
-/* Persistent markers survive audition; detection scratch reuses the idle arena.
- * The linker calculates the capacity from the unallocated portion of POOL. */
+/* Markers survive audition; CHOP is capped at 200 slices. The remaining
+ * physical pool is a shared lease for history, TAKE and SONG transactions. */
+#define CHOP_MAX_SLICES 200u
+/* Duplicate stages its matrix inside the final wire payload; a maximal
+ * document fits alongside all motion events without a second matrix copy.
+ * Pattern history is now the largest of the mutually exclusive leases. */
+_Static_assert(sizeof matrix_data+SM_DOC_HEADER+4u+SM_DOC_MOTION_SIZE*SQ_POOL_EVENTS<=36000u,"song workspace exceeds linker reserve");
+_Static_assert(sizeof(sqe_work)<=36000u&&sizeof(lt_work)<=36000u,"shared lease exceeds linker reserve");
 extern uint32_t _chop_start[],_chop_end[];
 /* EDIT owns the entire marker region; history/clipboard are session-only
  * and relinquished before entering EDIT. No additional static audio RAM. */
@@ -469,11 +480,11 @@ static void midi_dispatch(unsigned gated){
                 else capture_next=1;
                 if(sequence_transport.armed&&capture_next&&(player.clock_tick+!player.clock_edge)%pv_bar(&player)==0){capture_next=0;phase=0;}
                 unsigned target=sequence_record==2u?sequence_transport.replace_track:active_slot;
-                if(type==PV_OFF||type==PV_LOCAL_OFF){if(sequence_capture_owner[local][note]==ch&&sequence_capture.note[local][note].active){sq_record_off(&sequence_bank,&sequence_transport,&sequence_capture,local,note,next);sequence_revision++;}}
+                if(type==PV_OFF||type==PV_LOCAL_OFF){if(capture_owner(local,note)==ch&&sq_capture_active(&sequence_capture,local,note)){sq_record_off(&sequence_bank,&sequence_transport,&sequence_capture,local,note,next);sequence_revision++;}}
                 else if(type==PV_PANIC)sq_record_finish(&sequence_bank,&sequence_transport,&sequence_capture,next);
                 else if((type==PV_ON&&ch==tracks[target].channel)||(type==PV_LOCAL_ON&&ch==target)){
                     if(sq_record_on_timed(&sequence_bank,&sequence_transport,&sequence_capture,local,target,note,local?127u:packed>>16,capture_next,phase)==1){
-                        sequence_capture_owner[local][note]=(uint8_t)ch;pattern_dirty|=1u<<sequence_transport.pattern;sequence_revision++;
+                        capture_set_owner(local,note,ch);pattern_dirty|=1u<<sequence_transport.pattern;sequence_revision++;
                     }
                 }
             }
@@ -1293,10 +1304,9 @@ static int pattern_focus_ref_locked(const char *bank,const char *name){
     mf_entry found;if(mf_find_file(&vol,pattern_files.parent,file,&found)!=1)return -1;
     return mp_list_focus(&vol,&pattern_files,found.cluster);
 }
-static unsigned pattern_steps_locked(const mf_entry *e){
-    mf_file f;if(!e||e->size<16u||e->size>MP_WIRE_MAX||mf_open(&vol,&f,e)||mf_read_at(&f,0,pattern_wire,e->size)||mp_validate(pattern_wire,e->size)<0)return 0;
-    unsigned steps=1;for(unsigned t=0;t<SQ_TRACKS;t++)if(pattern_wire[4+t]>steps)steps=pattern_wire[4+t];
-    return steps;
+static int pattern_view_locked(const mf_entry *e,mp_view *v){
+    mf_file f;if(!e||e->size<16u||e->size>MP_WIRE_MAX||mf_open(&vol,&f,e)||mf_read_at(&f,0,pattern_wire,e->size))return -1;
+    return mp_inspect(pattern_wire,e->size,v);
 }
 static void pattern_name_edit(int delta){
     static const char alphabet[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_- ";
@@ -3596,7 +3606,7 @@ void fm1_cstart(void){
     fm1_wdt_feed();splash_draw();uint32_t splash_at=fm1_ticks();
     fm1_adc_init();
     (void)fm1_adc_read(FM1_ADC_MASTER);
-    sc_bind(&chop,_chop_start,(unsigned)(((uintptr_t)_chop_end-(uintptr_t)_chop_start)/sizeof(uint32_t)));
+    sc_bind(&chop,_chop_start,CHOP_MAX_SLICES+1u);
     reset_tracks();cc_defaults(&macros);sq_init(&sequence_bank);sq_bind(&sequence_transport,&sequence_bank);pattern_reset();
     /* Absolute crystal-clock deadline; slow frames are skipped, never extend
        the splash by accumulating frame delays. Before audio/UART/TIMER5 start. */

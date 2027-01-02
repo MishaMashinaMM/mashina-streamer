@@ -1,7 +1,7 @@
 name: STREAMER FM1 target and FWSC audit
 on:
   push:
-    branches: [main, v021-development, v023-development, v024-development, v025-development]
+    branches: [main, v021-development, v023-development, v024-development, v025-development, v030-optimization]
     paths: ['firmware/**', 'core/**', 'tools/**', 'Makefile', 'tests/package_chip_gate.c', 'docs/**', 'LICENSES/**', '.github/workflows/target.yml']
   workflow_dispatch:
 permissions:
@@ -53,7 +53,7 @@ jobs:
       - name: Upload gated hardware-test candidate
         uses: actions/upload-artifact@v4
         with:
-          name: MASHINA-STREAMER-v0.25.0
+          name: MASHINA-STREAMER-v0.30.0
           path: build/stream-fwsc/
           if-no-files-found: error
           retention-days: 14

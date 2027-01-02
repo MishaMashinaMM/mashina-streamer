@@ -16,15 +16,14 @@ static void ui_seq_overview(const sq_bank *bank,unsigned pattern,unsigned track,
 }
 /* A 12-pitch x 16-step retained piano roll. No framebuffer and no dense
  * note allocation: derive cells from the sparse list. Cache 192 bytes. */
-#define ROLL_ROWS 12u
-#define ROLL_COLS 16u
+#include "pattern_view_cache.h"
 #define ROLL_X 32u
 #define ROLL_Y 51u
 #define ROLL_W 13u
 #define ROLL_H 11u
-static uint8_t roll_old[ROLL_ROWS][ROLL_COLS];
+#define roll_old pattern_view_cache.roll
 static unsigned roll_base=255u,roll_page=255u;
-static void ui_roll_reset(void){memset(roll_old,255,sizeof roll_old);roll_base=roll_page=255u;}
+static void ui_roll_reset(void){pattern_view_owner=0;roll_base=roll_page=255u;}
 static unsigned ui_roll_base(unsigned note){unsigned base=(note/12u)*12u;return base>116u?116u:base;}
 static void ui_roll_name(char s[6],unsigned note){
     static const char names[]="CCDDEFFGGAAB";
@@ -53,6 +52,7 @@ static void ui_roll_cell(unsigned r,unsigned c,unsigned v,unsigned black){
     lcd_sync();lcd_blit(ROLL_X+c*ROLL_W,ROLL_Y+r*ROLL_H,ROLL_W,ROLL_H,px);lcd_sync();UI_TRANSFER_YIELD();
 }
 static void ui_piano_roll(const sq_bank *b,unsigned p,unsigned t,unsigned step,unsigned pitch,unsigned playhead,const sq_capture *capture,uint32_t serial,unsigned beat,unsigned bar){
+    if(pattern_view_owner!=1){memset(roll_old,255,sizeof roll_old);roll_base=roll_page=255u;pattern_view_owner=1;}
     unsigned base=ui_roll_base(pitch),page=(step/ROLL_COLS)*ROLL_COLS,len=b->length[p][t];
     uint8_t cell[ROLL_ROWS][ROLL_COLS]={{0}};
     /* During overdub the audio owner can add events/update durations, but
@@ -60,8 +60,8 @@ static void ui_piano_roll(const sq_bank *b,unsigned p,unsigned t,unsigned step,u
     for(unsigned s=0;s<len&&s<page+ROLL_COLS;s++){
         for(unsigned i=b->head[p][t][s],count=0;i&&i<=SQ_POOL_EVENTS&&count<SQ_EVENTS;i=b->event[i-1u].next,count++){
             const sq_note *a=&b->event[i-1u];unsigned n=a->note,d=a->duration;if(n<base||n>=base+ROLL_ROWS)continue;
-            if(capture)for(unsigned src=0;src<2;src++){const sq_capture_note *h=&capture->note[src][n];
-                if(h->active&&h->pattern==p&&h->track==t&&h->step==s){uint32_t held=serial-h->serial+1u;if(held<=SQ_STEPS&&held>d)d=held;}}
+            if(capture)for(unsigned src=0;src<2;src++){sq_capture_note h=sq_capture_get(capture,src,n);
+                if(h.active&&h.pattern==p&&h.track==t&&h.step==s){uint32_t held=serial-h.serial+1u;if(held<=SQ_STEPS&&held>d)d=held;}}
             unsigned end=s+d;if(end>len)end=len;if(end>page+ROLL_COLS)end=page+ROLL_COLS;
             for(unsigned j=s<page?page:s;j<end;j++)cell[base+11u-n][j-page]=(uint8_t)(j==s?1u:2u);
         }

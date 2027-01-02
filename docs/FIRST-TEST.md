@@ -1,4 +1,4 @@
-# MASHINA STREAMER v0.25.0 — first hardware test
+# MASHINA STREAMER v0.30.0 — first hardware test
 
 Treat installation as destructive. Back up FM1 and the FAT32 USB stick. Use MASHINA LOADER and its normal verification/same-device backup procedure with the verified app-only FWSC. Start a fresh project on a spare backed-up stick; previous SONG/SCENE formats are not imported. Read USER-MANUAL.html.
 
@@ -10,3 +10,5 @@ Treat installation as destructive. Back up FM1 and the FAT32 USB stick. Use MASH
 6. Compare CPU, USB underruns, dropped events and DMA late counts under ordinary playback and several concurrent streams; check display changes stay local on every encoder turn. Verify normal exclusive USB/Wi-Fi REC. Report unexpected behavior and supply the exact steps to reproduce it.
 
 No final-mix WAV capture or Wi-Fi OUT. Main remains unchanged until hardware testing.
+
+7. Compare the same project at the same BPM and sample rates against v0.25.0: six-track LIVE row launch, repeated launches, six wet tracks, filter automation, dense overdub, pattern history and SONG DUP+PATS with motion. Verify CHOP 200 equal slices; automatic detection beyond 200 must report a full marker list without changing the prior result.

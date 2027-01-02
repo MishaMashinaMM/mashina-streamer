@@ -13,10 +13,9 @@ void sm_row_init(sm_row *r,unsigned steps){
     memset(r,0,sizeof *r);r->repeat=1;r->steps=(uint8_t)(steps&&steps<=SG_ROW_STEPS_MAX?steps:16u);
 }
 int sm_ref_from_pattern(sm_ref *out,const char *bank,const char *name,const uint8_t *wire,uint32_t len){
-    char file[13];int n=mp_validate(wire,len);
-    if(n<=0||mp_name(bank,file)||mp_name(name,file))return SM_INVALID;
-    sm_ref r={0};memcpy(r.bank,bank,strlen(bank));memcpy(r.name,name,strlen(name));
-    for(int i=0;i<n;i++)r.mask|=(uint8_t)(1u<<(wire[12u+5u*(unsigned)i]&7u));
+    mp_view v;if(mp_inspect(wire,len,&v)<=0)return SM_INVALID;
+    char file[13];if(mp_name(bank,file)||mp_name(name,file))return SM_INVALID;
+    sm_ref r={0};memcpy(r.bank,bank,strlen(bank));memcpy(r.name,name,strlen(name));r.mask=v.mask;
     *out=r;return SM_OK;
 }
 int sm_is_multi(const sm_row *r){return many(r->cell[0].mask)!=0;}
@@ -224,14 +223,30 @@ int sm_stage_begin(sm_stage *s,sq_bank *b,const sq_transport *q,const sm_row *r,
 }
 int sm_stage_feed(sm_stage *s,sq_bank *b,const sq_transport *q,const sm_row *r,unsigned dest,const uint8_t *wire,unsigned len){
     if(!s->valid||q->bank!=b||!stage_safe(q,s->slot)||dest>=SQ_TRACKS||!(s->wanted&(1u<<dest)))return SM_INVALID;
-    unsigned lane;const sm_ref *ref=sm_source(r,dest,&lane);sm_ref actual;
-    if(!ref||sm_ref_from_pattern(&actual,ref->bank,ref->name,wire,len)||actual.mask!=ref->mask){
+    mp_view v;if(mp_inspect(wire,len,&v)<0){sm_stage_discard(s,b,q);return SM_INVALID;}
+    return sm_stage_feed_view(s,b,q,r,dest,&v);
+}
+unsigned sm_stage_source_targets(const sm_stage *s,const sm_row *r,unsigned dest){
+    unsigned lane;const sm_ref *source=sm_source(r,dest,&lane);
+    if(!source)return 0;
+    if(sm_is_multi(r))return s->wanted&~s->ready;
+    unsigned targets=0;
+    for(unsigned t=0;t<SQ_TRACKS;t++)if((s->wanted&~s->ready)&(1u<<t)){
+        const sm_ref *ref=sm_source(r,t,&lane);
+        if(ref&&ref->mask==source->mask&&!strcmp(ref->bank,source->bank)&&!strcmp(ref->name,source->name))targets|=1u<<t;
+    }
+    return targets;
+}
+int sm_stage_feed_view(sm_stage *s,sq_bank *b,const sq_transport *q,const sm_row *r,unsigned dest,const mp_view *v){
+    if(!s->valid||q->bank!=b||!stage_safe(q,s->slot)||dest>=SQ_TRACKS||!(s->wanted&(1u<<dest)))return SM_INVALID;
+    unsigned lane;const sm_ref *ref=sm_source(r,dest,&lane);
+    if(!ref||!ref_valid(ref)||!v->mask||v->mask!=ref->mask){
         sm_stage_discard(s,b,q);return SM_INVALID;
     }
-    unsigned p=SQ_SCENE_FIRST+s->slot,targets=sm_is_multi(r)?s->wanted:(1u<<dest);
+    unsigned p=SQ_SCENE_FIRST+s->slot,targets=sm_stage_source_targets(s,r,dest);
     for(unsigned t=0;t<SQ_TRACKS;t++)if(targets&(1u<<t)){
         unsigned source_lane;sm_source(r,t,&source_lane);
-        int rc=mp_lane_decode(b,p,t,wire,len,source_lane);
+        int rc=mp_lane_decode_view(b,p,t,v,source_lane);
         if(rc){sm_stage_discard(s,b,q);return rc==SM_CONFLICT?SM_FULL:SM_INVALID;}
         s->ready|=(uint8_t)(1u<<t);
     }return SM_OK;

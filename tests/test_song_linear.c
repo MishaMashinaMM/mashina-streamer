@@ -44,5 +44,13 @@ int main(void){
     assert(!sm_stage_begin(&stage,&bank,&q,&r0,0));
     assert(!sm_stage_feed(&stage,&bank,&q,&r0,0,a,na));b[nb-1]^=1;
     assert(sm_stage_feed(&stage,&bank,&q,&r0,1,b,nb)<0&&!stage.valid&&!mp_lane_count(&bank,SQ_SCENE_FIRST,0)&&!q.armed);
-    puts("linear matrix stage, exact repeat chain, multi routing, blank row and failure atomicity PASS");return 0;
+    /* Same single-lane source on multiple destinations is loaded only once. */
+    sm_row repeat;sm_row_init(&repeat,4);
+    assert(!sm_assign(&repeat,1,&ra,1)&&!sm_assign(&repeat,6,&ra,1));
+    assert(!sm_stage_begin(&stage,&bank,&q,&repeat,0));
+    assert(sm_stage_source_targets(&stage,&repeat,0)==33);
+    assert(!sm_stage_feed(&stage,&bank,&q,&repeat,0,a,na)&&stage.ready==33);
+    assert(mp_lane_count(&bank,SQ_SCENE_FIRST,0)==1&&mp_lane_count(&bank,SQ_SCENE_FIRST,5)==1);
+    sm_stage_discard(&stage,&bank,&q);
+    puts("linear matrix stage, exact repeat chain, multi routing, repeated source, blank row and failure atomicity PASS");return 0;
 }

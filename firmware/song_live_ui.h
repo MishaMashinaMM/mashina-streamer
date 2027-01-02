@@ -29,9 +29,10 @@ static void ui_song_matrix(void){
     unsigned w=live?35:28,x=21;
     textline(31,live?(scene_mode?"SEQ 7/9 // LIVE ARMED":"SEQ 7/9 // LIVE"):"SEQ 4/9 // SONG ARRANGE",BLUE,1);
     textline(43,live?"ROW   T1    T2    T3    T4    T5    T6":"ROW T1   T2   T3   T4   T5   T6   R   L",BLUE,1);
+    unsigned row_cursor=0;int row_ok=!rows||!sm_db_row_offset(&matrix,first,&row_cursor);
     for(unsigned j=0;j<MATRIX_VISIBLE;j++){
         unsigned row=first+j,exists=row<rows;sm_row r;sm_row_init(&r,16);
-        if(exists)sm_db_row(&matrix,row,&r);
+        if(exists&&row_ok&&sm_db_next_row(&matrix,&row_cursor,&r))row_ok=0;
         unsigned multi=sm_is_multi(&r),pending=!live&&row==sel&&candidate_valid==1;
         if(pending){const sm_ref *ref=&r.cell[multi?0:song_col];if(ref->mask==candidate.mask&&!strcmp(ref->bank,candidate.bank)&&!strcmp(ref->name,candidate.name))pending=0;}
         unsigned cm=pending&&(candidate.mask&(candidate.mask-1u)),conflict=0,other=0;
