@@ -6,8 +6,10 @@
 #define SG_BANKS 11u
 #define SG_KEYS 16u
 #define SG_PHYSICAL 27u
-#define SG_WIRE_MAX (12u+SG_BANKS*SG_KEYS*2u+SG_ROWS*19u+4u)
-typedef struct {char bank[9],name[9];uint8_t repeat;} sg_row;
+#define SG_ROW_STEPS_MAX 255u
+#define SG_WIRE_BASE (12u+SG_BANKS*SG_KEYS*2u+4u)
+#define SG_WIRE_MAX (SG_WIRE_BASE+SG_ROWS*20u)
+typedef struct {char bank[9],name[9];uint8_t repeat,steps;} sg_row; /* 0 = legacy bar-rounded duration */
 typedef struct {
     uint16_t count;
     uint8_t quant,once,channel,base;
@@ -22,6 +24,8 @@ static inline sg_ref sg_index_ref(const sg_index *i,unsigned row){return (sg_ref
 void sg_init(sg_song *);
 int sg_add(sg_song *,const char *bank,const char *filename,unsigned repeats);
 int sg_remove(sg_song *,unsigned row);
+int sg_repeat_last(sg_song *);
+int sg_replace(sg_song *,unsigned row,const char *bank,const char *filename,unsigned steps);
 int sg_move(sg_song *,unsigned row,unsigned to);
 int sg_assign(sg_song *,unsigned bank,unsigned key,unsigned row);
 int sg_key(unsigned physical,unsigned *black,unsigned *idx);

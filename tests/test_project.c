@@ -242,7 +242,7 @@ int main(void){
     static sg_dup_work dup;
     static sq_bank motion_bank;static sg_motion motion,decoded_motion;
     static uint8_t motion_bytes[SG_MOTION_MAX];
-    song=song_loaded;
+    song=song_loaded;song.row[0].steps=23;
     assert(!sg_add(&song,"LIVE","PAT00001.MPT",3)&&!sg_add(&song,"STUDIO","PAT00001.MPT",4));
     sq_init(&motion_bank);assert(sg_motion_put(&motion,&motion_bank,0,32,17,1)==1);
     assert(sg_motion_put(&motion,&motion_bank,0,64,SG_AUTO_RELEASE,0)==1);

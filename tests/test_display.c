@@ -84,6 +84,18 @@ int main(void){
     reset_counts();save_name("PRQJECT1","  ^");assert(area==12*16&&min_y==113&&max_y==129&&min_x==30&&max_x==42);
     reset_counts();save_name("PRQJECT","  ^");assert(area==12*16&&min_x==90&&max_x==102);
     for(unsigned j=113;j<129;j++)for(unsigned i=90;i<102;i++)assert(fb[j][i]==0);
+    /* Medium text retains independent compact-cell geometry and patches
+       exactly one 7x16 cell, without erasing the adjacent field/frame. */
+    ui_cache_reset();ui_clear(0,240);
+    ui_border(0,44,120,22,0x5e9f);ui_border(120,44,120,22,0x5e9f);
+    text_region(4,49,112,"K1 FILE:SONG0001",0xffff,0,UI_MEDIUM,0);
+    text_region(124,49,112,"K2 ACTION:LOAD",0xffff,0,UI_MEDIUM,0);
+    reset_counts();text_region(4,49,112,"K1 FILE:SONG0001",0xffff,0,UI_MEDIUM,0);assert(!transfers);
+    reset_counts();text_region(4,49,112,"K1 FILE:SONG0002",0xffff,0,UI_MEDIUM,0);
+    assert(area==7u*16u&&min_y==49&&max_y==65&&min_x>=4&&max_x<=116);
+    assert(fb[54][119]==pixel_swap(0x5e9f)&&fb[54][120]==pixel_swap(0x5e9f));
+    reset_counts();text_region(124,49,112,"K2 ACTION:LOAD",0xffff,0,UI_MEDIUM,0);assert(!transfers);
+    ui_clear(60,1);reset_counts();text_region(4,49,112,"K1 FILE:SONG0002",0xffff,0,UI_MEDIUM,0);assert(area==112u*16u);
     /* SEL progress border cannot resurrect through new browser text. */
     ui_cache_reset();ui_clear(0,240);
     ui_border(0,38,240,149,0x5e9f);ui_border(8,122,224,18,0x5e9f);

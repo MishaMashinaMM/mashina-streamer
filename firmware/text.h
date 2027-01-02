@@ -31,6 +31,9 @@ static unsigned glyph(char c){if(c>='A'&&c<='Z')return (unsigned)(c-'A');if(c>='
 #endif
 #include "../core/sample_edit.h"
 #define UI_LINES 20u
+#define UI_MEDIUM 3u /* 7-pixel advance, 10-pixel glyph, two 8-pixel bands */
+static unsigned ui_text_advance(unsigned scale){return scale==UI_MEDIUM?7u:6u*scale;}
+static unsigned ui_text_height(unsigned scale){return scale==UI_MEDIUM?16u:8u*scale;}
 #define UI_EDIT_LINES 14u
 #define UI_BOXES 7u
 typedef struct {uint16_t fg,bg;uint8_t x,y,w,scale,anchor;uint8_t cells[40];} ui_line;
@@ -59,7 +62,7 @@ static void ui_cache_reset(void){
 static void ui_text_invalidate(unsigned y,unsigned h){
     for(unsigned i=0;i<ui_line_count();i++){
         ui_line *l=&ui_lines[i];
-        if(l->scale&&l->y<y+h&&y<(unsigned)l->y+8u*l->scale)l->scale=0;
+        if(l->scale&&l->y<y+h&&y<(unsigned)l->y+ui_text_height(l->scale))l->scale=0;
     }
 }
 static void ui_clear(unsigned y,unsigned h){
@@ -108,27 +111,35 @@ static void overlay_boxes(unsigned x,unsigned y,unsigned w){
 /* A region has independent x/y/width, so adjacent cells may use different
    scales without invalidating each other. Anchor is pixel-precise. */
 static void draw_cells(unsigned x,unsigned y,unsigned w,unsigned origin,const uint8_t *cells,unsigned first,unsigned end,uint16_t color,uint16_t bg,unsigned scale){
-    unsigned h=8u*scale;
+    unsigned h=ui_text_height(scale),advance=ui_text_advance(scale);
     uint16_t fg=pixel_swap(color),back=pixel_swap(bg);
     for(unsigned band=0;band<h;band+=8u){
         lcd_sync();
         for(unsigned i=0;i<w*8u;i++)rowpixels[i]=back;
         for(unsigned j=first;j<end;j++){
             const uint8_t *g=font[cells[j]];
-            for(unsigned r=0;r<7;r++)for(unsigned a=0;a<5;a++)if(g[r]&(16u>>a))
-                for(unsigned dy=0;dy<scale;dy++)for(unsigned dx=0;dx<scale;dx++){
-                    unsigned yy=r*scale+dy,xx=origin+j*6u*scale+a*scale+dx;
+            if(scale!=UI_MEDIUM){
+                for(unsigned r=0;r<7;r++)for(unsigned a=0;a<5;a++)if(g[r]&(16u>>a))
+                    for(unsigned dy=0;dy<scale;dy++)for(unsigned dx=0;dx<scale;dx++){
+                        unsigned yy=r*scale+dy,xx=origin+j*advance+a*scale+dx;
+                        if(yy>=band&&yy<band+8u&&xx>=x&&xx<x+w)rowpixels[(yy-band)*w+xx-x]=fg;
+                    }
+            }else for(unsigned r=0;r<7;r++)for(unsigned a=0;a<5;a++)if(g[r]&(16u>>a)){
+                unsigned y0=r*3u/2u,y1=(r+1u)*3u/2u,x0=a*6u/5u,x1=(a+1u)*6u/5u;
+                for(unsigned yy=y0;yy<y1;yy++)for(unsigned dx=x0;dx<x1;dx++){
+                    unsigned xx=origin+j*advance+dx;
                     if(yy>=band&&yy<band+8u&&xx>=x&&xx<x+w)rowpixels[(yy-band)*w+xx-x]=fg;
                 }
+            }
         }
         overlay_boxes(x,y+band,w);lcd_blit(x,y+band,w,8,rowpixels);lcd_sync();UI_TRANSFER_YIELD();
     }
 }
 static void text_region(unsigned x,unsigned y,unsigned w,const char *s,uint16_t color,uint16_t bg,unsigned scale,unsigned centered){
-    unsigned n=w/(6u*scale),len=0;
+    unsigned advance=ui_text_advance(scale),n=w/advance,len=0;
     uint8_t cells[40];memset(cells,40,sizeof cells);
     while(len<n&&s[len]){cells[len]=(uint8_t)glyph(s[len]);len++;}
-    unsigned anchor=centered&&len?(w-(len*6u-1u)*scale)/2u:0;
+    unsigned anchor=centered&&len?(w-(len*advance-(scale==UI_MEDIUM?1u:scale)))/2u:0;
     unsigned origin=x+anchor;
     ui_line *l=0,*free_slot=0;
     for(unsigned i=0;i<ui_line_count();i++){
@@ -141,7 +152,7 @@ static void text_region(unsigned x,unsigned y,unsigned w,const char *s,uint16_t 
     else for(unsigned j=0;j<n;){
         if(cells[j]==l->cells[j]){j++;continue;}
         unsigned first=j++;while(j<n&&cells[j]!=l->cells[j])j++;
-        unsigned px=origin+first*6u*scale,pw=(j-first)*6u*scale;
+        unsigned px=origin+first*advance,pw=(j-first)*advance;
         if(px<x+w){if(pw>x+w-px)pw=x+w-px;draw_cells(px,y,pw,origin,cells,first,j,color,bg,scale);}
     }
     l->x=(uint8_t)x;l->y=(uint8_t)y;l->w=(uint8_t)w;l->scale=(uint8_t)scale;l->anchor=(uint8_t)anchor;l->fg=color;l->bg=bg;memcpy(l->cells,cells,sizeof cells);

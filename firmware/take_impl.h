@@ -222,7 +222,7 @@ static void take_finalize_files(void){
     take_active_name[0]=0;
     if(arr_saved&&!fault){(void)take_select_file(&mpr,parent);}
     else if(arr_saved&&!vol.write_failed&&!sie_fault){(void)take_select_file(&mpr,parent);}
-    take_status=fault==4?"USB ERROR / CHECK STICK":fault?(arr_saved?"INTERRUPTED | PREFIX SAVED":"INTERRUPTED | NO TAKE"):
+    take_status=fault==4?"USB ERROR / CHECK STICK":fault?(arr_saved?"INTERRUPTED // PREFIX SAVED":"INTERRUPTED // NO TAKE"):
         arr_saved?"PERFORMANCE SAVED":"NO EVENTS / EMPTY TAKE";
     buffering=0;
     if(vol.write_failed||sie_fault){disconnect("USB ERROR - CHECK STICK");return;}
@@ -262,7 +262,7 @@ static void take_arm(void){
     take_recording=1;fm1_icfg_set(ie);fm1_irq_on();
     take_row=0;scene_bank_mode=0;
     seq_page=take_source==PR_SONG?6u:8u;song_routes();
-    take_status=take_type==LT_ARR?"ARMED | LAUNCH A CLIP":"ARMED | FX/GLO: AUTOMATION";dirty=1;
+    take_status=take_type==LT_ARR?"ARMED // LAUNCH A CLIP":"ARMED // FX/GLO: AUTOMATION";dirty=1;
 }
 static void take_load_failed(void){take_finish("TAKE STOPPED: CLIP NOT READY");}
 static void take_loaded(unsigned slot,unsigned kind){
@@ -437,7 +437,7 @@ static void take_play_action(void){
     memset(w->resident,0,sizeof w->resident);memset(w->stage,0,sizeof w->stage);memset(w->cache,0,sizeof w->cache);w->resolve_state=w->resolve_next=w->play_valid=0;
     w->motion_rd=w->motion_wr=w->motion_horizon=w->motion_eof=w->motion_index=0;memset(w->motion_mask,0,sizeof w->motion_mask);memset(w->ramp_mask,0,sizeof w->ramp_mask);
     take_fault=0;take_play_row=take_clock_started=take_queued=take_final=take_ready_mask=0;
-    take_playing=1;scene_mode=w->info.type!=LT_MOTION&&w->info.mode==PR_SCENE;seq_page=TAKE_ARR_PAGE;song_routes();take_status="REPLAY | PLAY: STOP";dirty=1;
+    take_playing=1;scene_mode=w->info.type!=LT_MOTION&&w->info.mode==PR_SCENE;seq_page=TAKE_ARR_PAGE;song_routes();take_status="REPLAY // PLAY: STOP";dirty=1;
 }
 static int take_files_locked(void){
     mf_entry p,e;if(song_project(&p))return -1;
@@ -470,8 +470,8 @@ static void take_file_action(unsigned b){
     if((op==1||op==2)&&!take_active_name[0]){take_status="NO ARRANGEMENT";return;}
     if(op==5&&take_dirty){take_status="SAVE / CANCEL EDIT FIRST";return;}
     if(!take_confirm){
-        if(op==5){memset(take_name,0,9);memcpy(take_name,sel->name,strlen(sel->name)-4u);take_char=0;take_confirm=1;take_status="EDIT NAME | OCT+ RENAME";}
-        else if(op==2){unsigned paused;if(!sel_lock(&paused)){take_status="STOP SOUND FIRST";return;}int rc=lt_next_name(&vol,w->parent,take_name);buffering=0;resume_performance(paused);if(rc){take_status="TAKE NAME ERROR";return;}take_char=0;take_confirm=1;take_status="EDIT NAME | OCT+ SAVE";}
+        if(op==5){memset(take_name,0,9);memcpy(take_name,sel->name,strlen(sel->name)-4u);take_char=0;take_confirm=1;take_status="EDIT NAME // OCT+ RENAME";}
+        else if(op==2){unsigned paused;if(!sel_lock(&paused)){take_status="STOP SOUND FIRST";return;}int rc=lt_next_name(&vol,w->parent,take_name);buffering=0;resume_performance(paused);if(rc){take_status="TAKE NAME ERROR";return;}take_char=0;take_confirm=1;take_status="EDIT NAME // OCT+ SAVE";}
         else{take_confirm=2;take_status=(op==0&&take_dirty)?"DISCARD EDIT? OCT+ AGAIN":"OCT+ AGAIN TO CONFIRM";}return;
     }
     unsigned paused;if(!sel_lock(&paused)){take_status="STOP SOUND FIRST";return;}
@@ -547,7 +547,7 @@ static void take_buttons(unsigned b){
         char name[9]={0};memcpy(name,f->name,strlen(f->name)-4u);
         take_command(&w->selected.cmd[t],bank->name,name,w->info.mode==PR_SONG?0:scene_src_lane,w->selected.cmd[t].op&LT_ONCE);w->change=LT_EDIT_ROW;
     }else return;
-    take_dirty=1;take_status="EDIT STAGED | SAVE IN TAKE FILE";
+    take_dirty=1;take_status="EDIT STAGED // SAVE IN TAKE FILE";
 }
 static void ui_take(void){
     char s[48];unsigned n;
@@ -558,7 +558,7 @@ static void ui_take(void){
         text_region(0,70,240,s,GREEN,0,2,1);textline(130,"REC: FINISH",WHITE,2);return;
     }
     lt_edit *w=take_work?&take_work->edit:0;
-    if(seq_page==TAKE_FILE_PAGE){
+    if(seq_page==TAKE_FILE_PAGE&&!take_playing){
         for(unsigned j=0;j<MP_ROWS;j++){
             n=0;s[0]=0;unsigned selected=w&&j==w->files.selected;
             if(w&&j<w->files.count){
@@ -570,20 +570,20 @@ static void ui_take(void){
                     unsigned seconds=w->browser_duration[j];num_add(s,&n,seconds/60u);str_add(s,&n,":");if(seconds%60u<10u)str_add(s,&n,"0");num_add(s,&n,seconds%60u);str_add(s,&n,"  ");num_add(s,&n,w->browser_bpm[j]);
                 }else str_add(s,&n,"INVALID");
             }
-            text_region(6,43+j*15u,228,s,selected?GREEN:WHITE,0,1,0);
+            text_region(6,43+j*10u,228,s,selected?GREEN:WHITE,0,1,0);
         }
-        n=0;s[0]=0;str_add(s,&n,"K2 ");str_add(s,&n,take_file_actions[take_file_op]);
-        if(take_confirm==1){str_add(s,&n," | K4 ");str_add(s,&n,take_name);}
-        else if(take_dirty)str_add(s,&n," | UNSAVED");
-        textline(171,s,BLUE,1);
-        textline(190,take_confirm==1?"K3 CHAR | K4 NAME | OCT+ SAVE":"K1: BROWSE | PLAY: REPLAY",WHITE,1);
-        textline(207,"OCT+: APPLY | OCT-: CANCEL",BLUE,1);return;
+        char base[9]={0};if(w&&w->files.count){const char *name=w->files.row[w->files.selected].name;memcpy(base,name,strlen(name)-4u);}
+        compact_cell_at(0,124,"K1 FILE",base[0]?base:"NONE");compact_cell_at(1,124,"K2 ACTION",take_file_actions[take_file_op]);
+        n=0;s[0]=0;num_add(s,&n,take_char+1u);compact_cell_at(2,124,"K3 CHAR",take_confirm==1?s:"--");
+        compact_cell_at(3,124,"K4 NAME",take_confirm==1?take_name:"--");
+        seq_feedback(169,take_status,take_dirty?RED:GREEN);
+        textline(215,take_confirm==1?"OCT+ SAVE // OCT- CANCEL":"OCT+ APPLY // OCT- CANCEL // PLAY",BLUE,1);return;
     }
     if(take_playing){n=0;s[0]=0;str_add(s,&n,"REPLAY ROW ");num_add(s,&n,take_play_row+1u);str_add(s,&n," / ");num_add(s,&n,w->info.count);text_region(0,70,240,s,GREEN,0,2,1);textline(130,"PLAY: STOP",WHITE,2);return;}
-    pattern_cell(0,"K1 ARM SOURCE",take_source==PR_SONG?"SONG":"SCENE");
-    n=0;s[0]=0;if(w&&w->selected_valid&&!lt_is_motion(&w->selected)){str_add(s,&n,"#");num_add(s,&n,take_row+1u);}else str_add(s,&n,"NONE");pattern_cell(1,"K2 LAUNCH",s);
-    pattern_cell(2,"K3 ACTION",take_actions[take_action]);
-    n=0;s[0]=0;uint32_t at=w&&w->selected_valid&&!lt_is_motion(&w->selected)?(take_action==2?(w->change==LT_EDIT_END?w->max_time:w->info.end):w->selected.at):0;num_add(s,&n,at/SQ_PHASES);str_add(s,&n,"+");num_add(s,&n,at%SQ_PHASES);pattern_cell(3,take_action==2?"K4 END":"K4 TIME",s);
+    compact_cell(0,"K1 SOURCE",take_source==PR_SONG?"SONG":"SCENE");
+    n=0;s[0]=0;if(w&&w->selected_valid&&!lt_is_motion(&w->selected)){str_add(s,&n,"#");num_add(s,&n,take_row+1u);}else str_add(s,&n,"NONE");compact_cell(1,"K2 LAUNCH",s);
+    compact_cell(2,"K3 ACTION",take_actions[take_action]);
+    n=0;s[0]=0;uint32_t at=w&&w->selected_valid&&!lt_is_motion(&w->selected)?(take_action==2?(w->change==LT_EDIT_END?w->max_time:w->info.end):w->selected.at):0;num_add(s,&n,at/SQ_PHASES);str_add(s,&n,"+");num_add(s,&n,at%SQ_PHASES);compact_cell(3,take_action==2?"K4 END":"K4 TIME",s);
     for(unsigned j=0;j<4;j++){
         n=0;s[0]=0;if(w&&j<w->arrangement_count){
             const lt_row *r=j?&w->arrangement[j]:&w->selected;
@@ -591,10 +591,11 @@ static void ui_take(void){
             num_add(s,&n,r->at/SQ_PHASES);str_add(s,&n,"+");num_add(s,&n,r->at%SQ_PHASES);str_add(s,&n," ");
             if((cmd->op&~LT_ONCE)==PR_PLAY){str_add(s,&n,cmd->bank);str_add(s,&n,"/");str_add(s,&n,cmd->name);}else str_add(s,&n,cmd->op==PR_STOP?"STOP":"KEEP");
         }
-        text_region(6,132+j*11u,228,s,j?WHITE:GREEN,0,1,0);
+        text_region(6,93+j*11u,228,s,j?WHITE:GREEN,0,1,0);
     }
-    n=0;s[0]=0;str_add(s,&n,take_type==LT_ARR?"ARR | ":take_type==LT_MOTION?"AUTO | ":"BOTH | ");str_add(s,&n,take_dirty?"SAVE EDIT":"AUTO SAVE");textline(178,s,GREEN,1);
-    textline(201,"ALGO: REC TYPE | OCT+: ACTION",BLUE,1);textline(215,"PLAY: REPLAY | SELECT: PAGE",BLUE,1);
+    n=0;s[0]=0;str_add(s,&n,take_type==LT_ARR?"ARR // ":take_type==LT_MOTION?"AUTO // ":"BOTH // ");str_add(s,&n,take_dirty?"SAVE EDIT":"AUTO SAVE");textline(139,s,GREEN,UI_MEDIUM);
+    seq_feedback(163,take_status,take_dirty?RED:GREEN);
+    textline(201,"ALGO: REC TYPE // OCT+: ACTION",BLUE,1);textline(215,"PLAY: REPLAY // SELECT: PAGE",BLUE,1);
 }
 
 /* ARP TAKE AUTO operates only on the selected MPR's automation rows.
@@ -664,7 +665,7 @@ static void take_auto_knobs(const int32_t *k){
         }else lt_motion_row(&w->selected,w->selected.at,take_auto_key(),mode==2?SG_AUTO_RELEASE:value==SG_AUTO_RELEASE?cc_get(auto_target,&tracks[active_slot],&project_eq,&macros):value);
         w->change=LT_EDIT_ROW;take_dirty=1;
     }
-    if(take_dirty)take_status="EDIT STAGED | SAVE IN TAKE FILE";
+    if(take_dirty)take_status="EDIT STAGED // SAVE IN TAKE FILE";
     dirty=1;
 }
 static void take_auto_buttons(unsigned b){
@@ -678,8 +679,8 @@ static void take_auto_buttons(unsigned b){
         take_status="EDIT CANCELLED";dirty=1;return;
     }
     if(!w->selected_valid||!lt_is_motion(&w->selected)||w->selected.cmd[0].lane!=take_auto_key())return;
-    if(!take_dirty){w->change=LT_EDIT_DELETE;take_dirty=1;take_status="DELETE STAGED | SAVE / OCT- UNDO";}
-    else take_status="EDIT STAGED | SAVE IN TAKE FILE";
+    if(!take_dirty){w->change=LT_EDIT_DELETE;take_dirty=1;take_status="DELETE STAGED // SAVE / OCT- UNDO";}
+    else take_status="EDIT STAGED // SAVE IN TAKE FILE";
     dirty=1;
 }
 static void take_clear_action(unsigned b){
@@ -692,16 +693,16 @@ static void take_clear_action(unsigned b){
         dirty=1;return;
     }
     if(take_dirty){auto_status="SAVE / CANCEL TAKE EDIT FIRST";dirty=1;return;}
-    if(!auto_confirm){auto_confirm=1;auto_status="OCT+ AGAIN TO CLEAR | OCT- CANCEL";dirty=1;return;}
+    if(!auto_confirm){auto_confirm=1;auto_status="OCT+ AGAIN TO CLEAR // OCT- CANCEL";dirty=1;return;}
     auto_confirm=0;
     w->clear_first=auto_scope==3?0:active_slot*SQ_AUTO_TARGETS+(auto_scope<2?auto_target:0);
     w->clear_last=auto_scope==3?SG_AUTO_KEYS:auto_scope==2?(active_slot+1u)*SQ_AUTO_TARGETS:w->clear_first+1u;
     w->clear_at=auto_scope?UINT32_MAX:auto_step_pick;
-    w->change=LT_EDIT_CLEAR;take_dirty=1;auto_status="CLEAR STAGED | SAVE / OCT- UNDO";dirty=1;
+    w->change=LT_EDIT_CLEAR;take_dirty=1;auto_status="CLEAR STAGED // SAVE / OCT- UNDO";dirty=1;
 }
 static void ui_take_auto(void){
     char s[48]={0};unsigned n=0;
-    str_add(s,&n,"TAKE AUTO 3/4 | T");num_add(s,&n,active_slot+1u);textline(31,s,BLUE,1);
+    str_add(s,&n,"TAKE AUTO 3/4 // T");num_add(s,&n,active_slot+1u);textline(31,s,BLUE,1);
     lt_edit *w=take_work?&take_work->edit:0;
     unsigned valid=w&&w->selected_valid&&lt_is_motion(&w->selected)&&w->selected.cmd[0].lane==take_auto_key();
     pattern_cell(0,"K1 TARGET",cc_specs[auto_target].name);
@@ -711,6 +712,6 @@ static void ui_take_auto(void){
     n=0;s[0]=0;if(valid){num_add(s,&n,w->selected.at/SQ_PHASES);str_add(s,&n,"+");num_add(s,&n,w->selected.at%SQ_PHASES);}else str_add(s,&n,"--");pattern_cell(3,"K4 TIME",s);
     textline(144,valid?(value==SG_AUTO_RELEASE?"RELEASE":lt_motion_length(&w->selected)?"LINEAR":"HOLD"):"NO POINT SELECTED",GREEN,1);
     textline(160,take_dirty?"UNSAVED CHANGE":take_active_name[0]?take_active_name:"LOAD TAKE ON SEQ TAKE FILE",WHITE,1);
-    textline(180,"PRESET: TRACK | ALGO: SHAPE",BLUE,1);
-    textline(204,"PLAY: RUN | OCT+: DEL | OCT- UNDO",WHITE,1);
+    textline(180,"PRESET: TRACK // ALGO: SHAPE",BLUE,1);
+    textline(204,"PLAY: RUN // OCT+: DEL // OCT- UNDO",WHITE,1);
 }

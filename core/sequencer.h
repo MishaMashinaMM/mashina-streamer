@@ -49,6 +49,7 @@ typedef struct {
     volatile uint8_t mute_mask,solo_mask;
     volatile uint16_t division;
     volatile uint16_t remaining,queued_limit;
+    uint8_t cycle,queued_cycle,cycle_pos,cycle_sound; /* explicit song row; zero = ordinary playback */
     volatile uint32_t launch_serial,launch_time,deadline;
     volatile uint8_t timed,timed_stop,timed_due,timed_prep;
     volatile uint8_t scene,scene_active,scene_mask,scene_once,scene_queued_once;
@@ -115,6 +116,7 @@ unsigned sq_first_note(const sq_bank *,unsigned pattern,unsigned track,unsigned 
 /* Wait for the next downbeat, then count 0/1/2 complete bars before launch. */
 void sq_start_counted(sq_transport *,unsigned pattern,unsigned bar,unsigned bars);
 void sq_request(sq_transport *,unsigned pattern,unsigned division,unsigned ticks,unsigned chain);
+void sq_request_cycle(sq_transport *,unsigned pattern,unsigned division,unsigned steps,unsigned repeats,unsigned chain);
 void sq_cancel_queue(sq_transport *);
 void sq_stop(sq_transport *,sq_emit,void *);
 void sq_mixer(sq_transport *,unsigned mute,unsigned solo,sq_emit,void *);

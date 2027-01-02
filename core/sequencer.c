@@ -93,7 +93,11 @@ unsigned sq_first_note(const sq_bank *b,unsigned p,unsigned t,unsigned fallback)
 void sq_bind(sq_transport *q,sq_bank *b){memset(q,0,sizeof *q);q->bank=b;q->auto_enabled=1;}
 void sq_request(sq_transport *q,unsigned p,unsigned division,unsigned ticks,unsigned chain){
     if(!q->bank||q->scene||p>=SQ_PATTERNS||division>4u*SQ_MAX_BAR||ticks>UINT16_MAX||(chain&&(!q->running||!q->finite)))return;
-    q->timed=q->timed_stop=q->timed_due=q->timed_prep=0;q->replace_armed=0;q->queued=(uint8_t)p;q->division=(uint16_t)division;q->count_in=q->count_in_wait=0;q->queued_limit=(uint16_t)ticks;q->chain=(uint8_t)!!chain;q->prepared=0;q->armed=1;
+    q->timed=q->timed_stop=q->timed_due=q->timed_prep=0;q->replace_armed=0;q->queued=(uint8_t)p;q->division=(uint16_t)division;q->count_in=q->count_in_wait=0;q->queued_limit=(uint16_t)ticks;q->queued_cycle=0;q->chain=(uint8_t)!!chain;q->prepared=0;q->armed=1;
+}
+void sq_request_cycle(sq_transport *q,unsigned p,unsigned division,unsigned steps,unsigned repeats,unsigned chain){
+    if(!q->bank||q->scene||p>=SQ_PATTERNS||division>4u*SQ_MAX_BAR||!steps||steps>255u||!repeats||repeats>99u||(chain&&(!q->running||!q->finite)))return;
+    sq_request(q,p,division,steps*repeats,chain);q->queued_cycle=(uint8_t)steps;
 }
 void sq_timed(sq_transport *q,uint32_t deadline,unsigned stop){
     q->deadline=deadline;q->timed_stop=(uint8_t)!!stop;q->timed_due=q->timed_prep=0;q->timed=1;
@@ -155,7 +159,7 @@ static void auto_step(sq_transport *q,sq_emit emit,void *ctx,unsigned p,unsigned
 void sq_stop(sq_transport *q,sq_emit emit,void *ctx){
     for(unsigned t=0;t<SQ_TRACKS;t++)auto_reset(q,emit,ctx,t);
     if(q->armed||q->running||q->scene)emit(ctx,SQ_STOP,0,0,0);
-    q->armed=q->running=q->prepared=q->chain=q->finite=q->scene=q->scene_active=q->scene_mask=q->count_in=q->count_in_wait=0;q->remaining=0;q->timed=q->timed_stop=q->timed_due=q->timed_prep=0;q->replace_armed=q->delayed_count=0;q->phase_mask=q->off_phase_mask=0;
+    q->armed=q->running=q->prepared=q->chain=q->finite=q->scene=q->scene_active=q->scene_mask=q->count_in=q->count_in_wait=0;q->remaining=0;q->cycle=q->queued_cycle=q->cycle_pos=q->cycle_sound=0;q->timed=q->timed_stop=q->timed_due=q->timed_prep=0;q->replace_armed=q->delayed_count=0;q->phase_mask=q->off_phase_mask=0;
     memset(q->release,0,sizeof q->release);memset(q->skip,0,sizeof q->skip);
 }
 static void release_all(sq_transport *q,sq_emit emit,void *ctx){
@@ -217,7 +221,7 @@ static void prepare_pattern(sq_transport *q,unsigned grid,sq_emit emit,void *ctx
         q->prepared=1;
         for(unsigned t=0;t<SQ_TRACKS;t++)launch(q,emit,ctx,q->queued,t,0,1,&budget);
     }else if(q->running&&(!q->finite||q->remaining)){
-        for(unsigned t=0;t<SQ_TRACKS;t++)launch(q,emit,ctx,q->pattern,t,q->next[t],1,&budget);
+        if(!q->cycle||q->cycle_pos<q->cycle_sound)for(unsigned t=0;t<SQ_TRACKS;t++)launch(q,emit,ctx,q->pattern,t,q->cycle&&!q->cycle_pos?0:q->next[t],1,&budget);
     }
 }
 unsigned sq_next_phase(const sq_transport *q){
@@ -257,15 +261,22 @@ void sq_tick(sq_transport *q,unsigned grid,sq_emit emit,void *ctx){
         if(!q->prepared)emit(ctx,SQ_CLEAR_STAGE,0,0,0);
         release_all(q,emit,ctx);for(unsigned t=0;t<SQ_TRACKS;t++)auto_reset(q,emit,ctx,t);
         q->pattern=q->queued;q->running=1;q->armed=q->prepared=q->chain=q->count_in=q->count_in_wait=0;
-        q->remaining=q->queued_limit;q->finite=!!q->remaining;q->launch_serial++;q->timed=q->timed_due=q->timed_prep=0;
+        q->remaining=q->queued_limit;q->finite=!!q->remaining;
+        q->cycle=q->queued_cycle;q->cycle_pos=0;q->cycle_sound=0;
+        if(q->cycle){for(unsigned t=0;t<SQ_TRACKS;t++)if(q->bank->length[q->pattern][t]>q->cycle_sound)q->cycle_sound=q->bank->length[q->pattern][t];if(q->cycle_sound>q->cycle)q->cycle_sound=q->cycle;}q->launch_serial++;q->timed=q->timed_due=q->timed_prep=0;
         memset(q->skip,0,sizeof q->skip);memset(q->next,0,sizeof q->next);
     }else if(ending){
-        release_all(q,emit,ctx);for(unsigned t=0;t<SQ_TRACKS;t++)auto_reset(q,emit,ctx,t);q->phase_mask=q->off_phase_mask=0;q->running=q->finite=0;
+        release_all(q,emit,ctx);for(unsigned t=0;t<SQ_TRACKS;t++)auto_reset(q,emit,ctx,t);q->phase_mask=q->off_phase_mask=0;q->running=q->finite=0;q->cycle=q->cycle_pos=0;
         if(q->chain){sq_cancel_queue(q);q->dropped++;}
     }
     unsigned budget=SQ_EDGE_MAX;
     if(q->running){
         q->serial++;
+        if(q->cycle&&!start&&(!q->cycle_pos||q->cycle_pos==q->cycle_sound)){
+            release_all(q,emit,ctx);for(unsigned t=0;t<SQ_TRACKS;t++)auto_reset(q,emit,ctx,t);
+            if(!q->cycle_pos)memset(q->next,0,sizeof q->next);
+        }
+        if(!q->cycle||q->cycle_pos<q->cycle_sound){
         for(unsigned t=0;t<SQ_TRACKS;t++)release_tick(q,emit,ctx,t);
         for(unsigned t=0;t<SQ_TRACKS;t++){
             unsigned len=q->bank->length[q->pattern][t],step=q->next[t];
@@ -274,6 +285,8 @@ void sq_tick(sq_transport *q,unsigned grid,sq_emit emit,void *ctx){
             launch(q,emit,ctx,q->pattern,t,step,0,&budget);
             q->next[t]=(uint8_t)(step+1u==len?0u:step+1u);
         }
+        }
+        if(q->cycle&&++q->cycle_pos==q->cycle)q->cycle_pos=0;
         if(q->finite&&q->remaining)q->remaining--;
     }
     memset(q->skip,0,sizeof q->skip);
