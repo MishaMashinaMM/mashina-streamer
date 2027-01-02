@@ -62,6 +62,13 @@ void sm_finished(sm_active *,unsigned track,unsigned origin);
  * Caller stages every launch lane in its inactive cache slot first. */
 void sm_active_from_transport(sm_active *,const sq_transport *);
 int sm_queue_plan(sq_transport *,const sm_plan *,const uint8_t slots[SQ_TRACKS],unsigned division);
+/* Foreground-only linear row stage. Two existing reserved lane sets are
+ * ping-ponged; never expose an incomplete row to the sample clock. */
+typedef struct {uint8_t slot,wanted,ready,valid;} sm_stage;
+int sm_stage_begin(sm_stage *,sq_bank *,const sq_transport *,const sm_row *,unsigned slot);
+int sm_stage_feed(sm_stage *,sq_bank *,const sq_transport *,const sm_row *,unsigned dest,const uint8_t *,unsigned len);
+int sm_stage_queue(sm_stage *,sq_transport *,const sm_row *,unsigned division,unsigned chain);
+void sm_stage_discard(sm_stage *,sq_bank *,const sq_transport *);
 /* Variable-sized, endian-independent wire components for the unified song
  * serializer. Outer MSG transaction will own file CRC and automation. */
 int sm_row_encode(const sm_row *,uint8_t *,unsigned cap);

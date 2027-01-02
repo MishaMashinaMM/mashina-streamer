@@ -203,6 +203,45 @@ int sm_queue_plan(sq_transport *q,const sm_plan *p,const uint8_t slots[SQ_TRACKS
     for(unsigned t=0;t<SQ_TRACKS;t++)keys[t]=(p->launch&(1u<<t))?p->row:SQ_SCENE_STOP;
     return sq_scene_request(q,mask,slots,keys,p->once,division);
 }
+static int stage_safe(const sq_transport *q,unsigned slot){
+    return slot<2&&q->bank&&!q->scene&&
+        !(q->running&&q->pattern==SQ_SCENE_FIRST+slot)&&
+        !(q->armed&&q->queued==SQ_SCENE_FIRST+slot);
+}
+void sm_stage_discard(sm_stage *s,sq_bank *b,const sq_transport *q){
+    if(s->valid&&stage_safe(q,s->slot))for(unsigned t=0;t<SQ_TRACKS;t++)mp_lane_clear(b,SQ_SCENE_FIRST+s->slot,t);
+    s->valid=s->ready=s->wanted=0;
+}
+int sm_stage_begin(sm_stage *s,sq_bank *b,const sq_transport *q,const sm_row *r,unsigned slot){
+    if(q->bank!=b||!stage_safe(q,slot)||!sm_row_valid(r))return SM_INVALID;
+    *s=(sm_stage){.slot=(uint8_t)slot,.valid=1};
+    unsigned p=SQ_SCENE_FIRST+slot;
+    for(unsigned t=0;t<SQ_TRACKS;t++){
+        unsigned lane;mp_lane_clear(b,p,t);
+        if(sm_source(r,t,&lane))s->wanted|=(uint8_t)(1u<<t);
+        else sq_length(b,p,t,1); /* empty tracks do not extend the row */
+    }return SM_OK;
+}
+int sm_stage_feed(sm_stage *s,sq_bank *b,const sq_transport *q,const sm_row *r,unsigned dest,const uint8_t *wire,unsigned len){
+    if(!s->valid||q->bank!=b||!stage_safe(q,s->slot)||dest>=SQ_TRACKS||!(s->wanted&(1u<<dest)))return SM_INVALID;
+    unsigned lane;const sm_ref *ref=sm_source(r,dest,&lane);sm_ref actual;
+    if(!ref||sm_ref_from_pattern(&actual,ref->bank,ref->name,wire,len)||actual.mask!=ref->mask){
+        sm_stage_discard(s,b,q);return SM_INVALID;
+    }
+    unsigned p=SQ_SCENE_FIRST+s->slot,targets=sm_is_multi(r)?s->wanted:(1u<<dest);
+    for(unsigned t=0;t<SQ_TRACKS;t++)if(targets&(1u<<t)){
+        unsigned source_lane;sm_source(r,t,&source_lane);
+        int rc=mp_lane_decode(b,p,t,wire,len,source_lane);
+        if(rc){sm_stage_discard(s,b,q);return rc==SM_CONFLICT?SM_FULL:SM_INVALID;}
+        s->ready|=(uint8_t)(1u<<t);
+    }return SM_OK;
+}
+int sm_stage_queue(sm_stage *s,sq_transport *q,const sm_row *r,unsigned division,unsigned chain){
+    if(!s->valid||s->ready!=s->wanted||!sm_row_valid(r)||!stage_safe(q,s->slot))return SM_INVALID;
+    int rc=sq_request_staged_cycle(q,SQ_SCENE_FIRST+s->slot,division,r->steps,r->repeat,chain);
+    if(!rc)s->valid=0;
+    return rc;
+}
 int sm_row_encode(const sm_row *r,uint8_t *out,unsigned cap){
     if(!sm_row_valid(r)||cap<4)return SM_INVALID;
     unsigned n=4;for(unsigned t=0;t<SQ_TRACKS;t++)if(r->cell[t].mask)n+=20;

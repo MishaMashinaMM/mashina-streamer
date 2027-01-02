@@ -91,13 +91,22 @@ unsigned sq_first_note(const sq_bank *b,unsigned p,unsigned t,unsigned fallback)
     return fallback;
 }
 void sq_bind(sq_transport *q,sq_bank *b){memset(q,0,sizeof *q);q->bank=b;q->auto_enabled=1;}
+static void request_ready(sq_transport *q,unsigned p,unsigned division,unsigned ticks,unsigned chain){
+    q->timed=q->timed_stop=q->timed_due=q->timed_prep=0;q->replace_armed=0;q->queued=(uint8_t)p;q->division=(uint16_t)division;q->count_in=q->count_in_wait=0;q->queued_limit=(uint16_t)ticks;q->queued_cycle=0;q->chain=(uint8_t)!!chain;q->prepared=0;q->armed=1;
+}
 void sq_request(sq_transport *q,unsigned p,unsigned division,unsigned ticks,unsigned chain){
     if(!q->bank||q->scene||p>=SQ_PATTERNS||division>4u*SQ_MAX_BAR||ticks>UINT16_MAX||(chain&&(!q->running||!q->finite)))return;
-    q->timed=q->timed_stop=q->timed_due=q->timed_prep=0;q->replace_armed=0;q->queued=(uint8_t)p;q->division=(uint16_t)division;q->count_in=q->count_in_wait=0;q->queued_limit=(uint16_t)ticks;q->queued_cycle=0;q->chain=(uint8_t)!!chain;q->prepared=0;q->armed=1;
+    request_ready(q,p,division,ticks,chain);
 }
 void sq_request_cycle(sq_transport *q,unsigned p,unsigned division,unsigned steps,unsigned repeats,unsigned chain){
     if(!q->bank||q->scene||p>=SQ_PATTERNS||division>4u*SQ_MAX_BAR||!steps||steps>255u||!repeats||repeats>99u||(chain&&(!q->running||!q->finite)))return;
     sq_request(q,p,division,steps*repeats,chain);q->queued_cycle=(uint8_t)steps;
+}
+int sq_request_staged_cycle(sq_transport *q,unsigned p,unsigned division,unsigned steps,unsigned repeats,unsigned chain){
+    if(!q->bank||q->scene||p<SQ_SCENE_FIRST||p>=SQ_STORAGE_PATTERNS||division>4u*SQ_MAX_BAR||
+       !steps||steps>255u||!repeats||repeats>99u||q->armed||
+       (q->running&&q->pattern==p)||(chain&&(!q->running||!q->finite)))return -1;
+    request_ready(q,p,division,steps*repeats,chain);q->queued_cycle=(uint8_t)steps;return 0;
 }
 void sq_timed(sq_transport *q,uint32_t deadline,unsigned stop){
     q->deadline=deadline;q->timed_stop=(uint8_t)!!stop;q->timed_due=q->timed_prep=0;q->timed=1;

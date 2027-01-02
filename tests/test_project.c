@@ -2,6 +2,7 @@
 #include "project.h"
 #include "patterns.h"
 #include "song.h"
+#include "song_store.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -290,6 +291,43 @@ int main(void){
     assert(sg_duplicate(&v,songroot.cluster,pattern_root.cluster,"BAD",&song,&motion,&motion_bank,&refs,&dup,pattern_data,&unused,0,0)==SG_DUP_SOURCE);
     assert(!mf_write_end(&v)&&!mf_find_dir(&v,pattern_root.cluster,"BAD",&unused)&&!mf_find_file(&v,songroot.cluster,"BAD.MSG",&unused));
     puts("song duplicate shared/private, repeated and colliding references, independent motion, CRC and no-overwrite PASS");
+
+    /* The unified MSG4 transaction copies source patterns and LIVE mappings
+       together, including deduplication and source-bank name collisions. */
+    static uint8_t store_data[4096],stage_data[4096],docwire[32768],matrix_index[128];
+    sm_db store,staged;sm_db_init(&store,store_data,sizeof store_data);sm_db_init(&staged,stage_data,sizeof stage_data);
+    sm_row matrix_row;sm_row_init(&matrix_row,23);sm_ref rr;
+    const char *banks[]={"LIVE","STUDIO"},*names[]={"PAT00001","PAT00001"};
+    for(unsigned t=0;t<2;t++){
+        mf_entry dir,pat;char file[13];assert(!mp_name(names[t],file));
+        assert(mf_find_dir(&v,pattern_root.cluster,banks[t],&dir)==1&&mf_find_file(&v,dir.cluster,file,&pat)==1);
+        assert(!mf_open(&v,&f,&pat)&&!mf_read_at(&f,0,pattern_data,pat.size));
+        assert(!sm_ref_from_pattern(&rr,banks[t],names[t],pattern_data,pat.size));
+        /* Current fixture has several active lanes; each full pattern is a row. */
+        sm_row_init(&matrix_row,23);assert(!sm_assign(&matrix_row,t+1,&rr,0)&&!sm_db_add(&store,&matrix_row));
+    }
+    assert(!sm_db_add(&store,&matrix_row)&&store.refs==2);
+    sm_binding mapping={1,0,SM_TOGGLE,SM_CC,15,24,32};assert(!sm_db_learn(&store,&mapping,0));
+    assert(!sm_db_resolve(&v,pattern_root.cluster,&store,matrix_index,sizeof matrix_index));
+    sg_ref src_ref;unsigned id,source_lane;
+    for(unsigned t=0;t<6;t++)if(sm_db_cell_id(&store,0,t,&id,&source_lane)==1){
+        sm_ref classified;assert(!sm_db_ref(&store,id,&classified));
+        assert(id==0&&(classified.mask&(1u<<source_lane))&&sm_db_index_ref(&store,matrix_index,sizeof matrix_index,id,&src_ref)==1);
+    }
+    mf_entry unified,unified_copy;
+    assert(!mf_write_begin(&v,wr,sync_cb));
+    assert(!sm_doc_save(&v,songroot.cluster,"UNIFIED",&store,&motion,&motion_bank,docwire,sizeof docwire,0,&unified));
+    assert(!sm_doc_duplicate(&v,songroot.cluster,pattern_root.cluster,"UMATRIX",&store,&motion,&motion_bank,1,&staged,docwire,sizeof docwire,pattern_data,&unified_copy,0,0));
+    assert(sm_doc_duplicate(&v,songroot.cluster,pattern_root.cluster,"UMATRIX",&store,&motion,&motion_bank,1,&staged,docwire,sizeof docwire,pattern_data,&unused,0,0)==SG_DUP_EXISTS);
+    assert(!mf_write_end(&v));
+    assert(!mf_open(&v,&f,&unified_copy)&&!mf_read_at(&f,0,docwire,unified_copy.size)&&
+           !sm_doc_decode(&staged,&decoded_motion,&motion_bank,docwire,unified_copy.size));
+    sm_ref first_ref,second_ref;assert(!sm_db_ref(&staged,0,&first_ref)&&!sm_db_ref(&staged,1,&second_ref));
+    assert(!strcmp(first_ref.bank,"UMATRIX")&&!strcmp(second_ref.bank,"UMATRIX")&&strcmp(first_ref.name,second_ref.name));
+    sm_binding learned;assert(sm_db_lookup(&staged,SM_CC,15,24,32,&learned)==1&&learned.row==1&&learned.action==SM_TOGGLE);
+    assert(staged.rows==3&&staged.refs==2&&sg_motion_get(&decoded_motion,&motion_bank,0,32)->velocity==17);
+    assert(!sm_db_resolve(&v,pattern_root.cluster,&staged,matrix_index,sizeof matrix_index));
+    puts("unified MSG4 guarded FAT save, private pattern duplication and LIVE mappings PASS");
 
     identical_fats();
     puts("pattern banks: 24+ independent files, naming, paging, rename/delete, checked decode and SAVE AS copy PASS");

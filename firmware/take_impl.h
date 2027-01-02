@@ -121,16 +121,16 @@ static void take_command(lt_cmd *c,const char *bank,const char *name,unsigned la
     *c=(lt_cmd){.op=(uint8_t)(PR_PLAY|(once?LT_ONCE:0)),.lane=(uint8_t)lane};
     memcpy(c->bank,bank,strlen(bank));memcpy(c->name,name,strlen(name));
 }
-static int take_song_pending(unsigned slot){
-    if(pattern_dirty&(1u<<slot))return -1;
-    const sg_row *r=&song.row[song_pending];lt_row *p=&take_work->cap.pending;*p=(lt_row){0};
-    take_command(&p->cmd[0],r->bank,r->name,0,song.once);return 0;
-}
+static int take_song_pending(unsigned slot){(void)slot;return -1;}
 static int take_scene_pending(void){
     lt_row *p=&take_work->cap.pending;*p=(lt_row){0};
     for(unsigned t=0;t<6;t++)if(scene_want_mask&(1u<<t)){
         unsigned k=scene_wanted[t];if(k==SL_STOP)p->cmd[t].op=PR_STOP;
-        else{const sl_clip *r=&scene.clip[t][k-SL_PLAY];take_command(&p->cmd[t],r->bank,r->name,r->lane,scene.once&(1u<<t));}
+        else{sm_ref name;sg_ref ref;unsigned lane;mf_entry e;
+            if(matrix_lookup(k-SL_PLAY,t,&name,&ref,&lane))return -1;
+            e=(mf_entry){.cluster=ref.cluster,.size=ref.size};mp_name(name.name,e.name);
+            for(unsigned i=0;i<SQ_PATTERNS;i++)if((pattern_dirty&(1u<<i))&&pattern_equal(&pattern_cache[i],ref.parent,&e))return -1;
+            take_command(&p->cmd[t],name.bank,name.name,lane,scene_once_mask&(1u<<t));}
     }return 0;
 }
 static int take_write_event(lt_capture *c){
@@ -238,8 +238,8 @@ static void take_finish(const char *why){
 static void take_arm(void){
     if(take_dirty&&take_confirm!=1){take_confirm=1;take_status="DISCARD EDIT? OCT+ AGAIN";return;}
     if(!project_name[0]||!mounted||!sel_quiet()||sequence_record||auto_mode==1||song_run||scene_mode||pattern_loading){take_status="SAVE PROJECT / STOP SOUND FIRST";return;}
-    if(take_source==PR_SONG&&(take_type!=LT_MOTION||song.count)){song_prepare();if((!song_indexed||!song.count)){take_status="PREPARE SONG FIRST";return;}}
-    else if(take_source==PR_SCENE&&take_type!=LT_MOTION){scene_prepare();if(!scene_indexed){take_status="PREPARE SCENE FIRST";return;}}
+    take_source=PR_SCENE;
+    if(take_type!=LT_MOTION){scene_prepare();if(!scene_indexed||!live_rows()||matrix_check_rows(0,live_rows())){take_status="ARRANGE / FIX SONG FIRST";return;}}
     if(render_gate!=1u||!player.sequence||!take_lease()){take_status="WAIT MIDI / WORKSPACE";return;}
     unsigned paused;if(!sel_lock(&paused)){take_status="STOP SOUND FIRST";return;}
     lt_capture *c=&take_work->cap;memset(c,0,sizeof *c);
@@ -260,8 +260,8 @@ static void take_arm(void){
     /* Snapshot the actual clock after the idle reservation. */
     uint32_t now=pv_clock_time(&player);take_origin=now-now%SQ_PHASES;
     take_recording=1;fm1_icfg_set(ie);fm1_irq_on();
-    take_row=0;scene_bank_mode=0;
-    seq_page=take_source==PR_SONG?6u:8u;song_routes();
+    take_row=0;
+    seq_page=8;scene_mode=1;song_routes();
     take_status=take_type==LT_ARR?"ARMED // LAUNCH A CLIP":"ARMED // FX/GLO: AUTOMATION";dirty=1;
 }
 static void take_load_failed(void){take_finish("TAKE STOPPED: CLIP NOT READY");}
@@ -506,7 +506,7 @@ static void take_knobs(const int32_t *k){
         return;
     }
     if(k[6]){take_type=clamped(take_type,k[6],LT_BOTH);take_confirm=0;}
-    if(k[0]){take_source=clamped(take_source,k[0],1);take_confirm=0;}
+
     if(k[2]){take_action=clamped(take_action,k[2],6);take_confirm=0;}
     if(!take_work||!take_work->edit.info.count)return;
     lt_edit *w=&take_work->edit;
@@ -545,13 +545,13 @@ static void take_buttons(unsigned b){
         const mf_entry *bank=pattern_selected(&pattern_banks),*f=pattern_selected(&pattern_files);
         if(!bank||!f){take_status="SELECT PATTERN ON BANK PAGE";return;}
         char name[9]={0};memcpy(name,f->name,strlen(f->name)-4u);
-        take_command(&w->selected.cmd[t],bank->name,name,w->info.mode==PR_SONG?0:scene_src_lane,w->selected.cmd[t].op&LT_ONCE);w->change=LT_EDIT_ROW;
+        take_command(&w->selected.cmd[t],bank->name,name,w->info.mode==PR_SONG?0:w->selected.cmd[t].lane,w->selected.cmd[t].op&LT_ONCE);w->change=LT_EDIT_ROW;
     }else return;
     take_dirty=1;take_status="EDIT STAGED // SAVE IN TAKE FILE";
 }
 static void ui_take(void){
     char s[48];unsigned n;
-    text_region(0,25,240,seq_page==TAKE_ARR_PAGE?"TAKE ARR 11/12":"TAKE FILE 12/12",BLUE,0,2,1);
+    text_region(0,25,240,seq_page==TAKE_ARR_PAGE?"TAKE ARR 8/9":"TAKE FILE 9/9",BLUE,0,2,1);
     if(take_recording||take_finalize){
         lt_capture *c=&take_work->cap;n=0;s[0]=0;
         str_add(s,&n,"ROWS ");num_add(s,&n,c->rows+c->event_wr-c->event_rd+c->held_valid+c->launch_held_valid);
@@ -580,7 +580,7 @@ static void ui_take(void){
         textline(215,take_confirm==1?"OCT+ SAVE // OCT- CANCEL":"OCT+ APPLY // OCT- CANCEL // PLAY",BLUE,1);return;
     }
     if(take_playing){n=0;s[0]=0;str_add(s,&n,"REPLAY ROW ");num_add(s,&n,take_play_row+1u);str_add(s,&n," / ");num_add(s,&n,w->info.count);text_region(0,70,240,s,GREEN,0,2,1);textline(130,"PLAY: STOP",WHITE,2);return;}
-    compact_cell(0,"K1 SOURCE",take_source==PR_SONG?"SONG":"SCENE");
+    compact_cell(0,"SOURCE",w&&w->info.count&&w->info.mode==PR_SONG?"SONG (OLD)":"LIVE");
     n=0;s[0]=0;if(w&&w->selected_valid&&!lt_is_motion(&w->selected)){str_add(s,&n,"#");num_add(s,&n,take_row+1u);}else str_add(s,&n,"NONE");compact_cell(1,"K2 LAUNCH",s);
     compact_cell(2,"K3 ACTION",take_actions[take_action]);
     n=0;s[0]=0;uint32_t at=w&&w->selected_valid&&!lt_is_motion(&w->selected)?(take_action==2?(w->change==LT_EDIT_END?w->max_time:w->info.end):w->selected.at):0;num_add(s,&n,at/SQ_PHASES);str_add(s,&n,"+");num_add(s,&n,at%SQ_PHASES);compact_cell(3,take_action==2?"K4 END":"K4 TIME",s);

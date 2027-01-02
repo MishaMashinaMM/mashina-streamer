@@ -29,6 +29,7 @@ static unsigned yields;
 #include "record_ui.h"
 #include "edit_ui.h"
 #include "seq_ui.h"
+#include "matrix_display.h"
 static void reset_counts(void){transfers=area=yields=0;}
 static void save_name(const char *name,const char *cursor){
     textline(31,"SAVE CURRENT: UNSAVED",0x5e9f,1);
@@ -397,5 +398,22 @@ int main(void){
     reset_counts();ui_piano_roll(&sequence,0,0,16,60,16,0,0,2,14);assert(!transfers);
     puts("piano roll: polyphony, long note across viewport, cursor/playhead local patches PASS");
     puts("display retained FX pages, bounded transfers, clamped SELECT and dirty-region checks PASS");
-    return 0;
+        /* Matrix cells change only their fixed 16-pixel region, even when the
+       preceding view was a different page or a merged multi row. */
+    ui_cache_reset();matrix_display_reset();ui_clear(0,240);
+    matrix_cell(1,1,21,28,"DRUM",0xffff,MATRIX_SINGLE,0);
+    matrix_cell(1,2,49,28,"BASS",0xffff,MATRIX_SINGLE,0);
+    reset_counts();matrix_cell(1,1,21,28,"DRUM",0xffff,MATRIX_SINGLE,0);
+    assert(!transfers);
+    matrix_cell(1,2,49,28,"BASS",0xffff,0xf800,0);
+    assert(transfers==2&&area==28*16&&min_x==49&&max_x==77&&min_y==70&&max_y==86);
+    reset_counts();matrix_cell(1,1,21,28,"MULT",0,MATRIX_MULTI,0);
+    matrix_cell(1,2,49,28,"I //",0,MATRIX_MULTI,0);
+    assert(transfers==4&&area==56*16&&min_x==21&&max_x==77);
+    matrix_display_reset();reset_counts();matrix_cell(1,1,21,28,"MULT",0,MATRIX_MULTI,0);
+    assert(transfers==2);
+    reset_counts();matrix_cell(1,1,21,28,"MULT",0,MATRIX_MULTI,1);assert(transfers==3&&area==28*17);
+    reset_counts();matrix_cell(1,1,21,28,"MULT",0,MATRIX_MULTI,1);assert(!transfers);
+    puts("matrix fixed cells, conflict and merged-row retained patches PASS");
+return 0;
 }

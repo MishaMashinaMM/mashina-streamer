@@ -117,6 +117,8 @@ unsigned sq_first_note(const sq_bank *,unsigned pattern,unsigned track,unsigned 
 void sq_start_counted(sq_transport *,unsigned pattern,unsigned bar,unsigned bars);
 void sq_request(sq_transport *,unsigned pattern,unsigned division,unsigned ticks,unsigned chain);
 void sq_request_cycle(sq_transport *,unsigned pattern,unsigned division,unsigned steps,unsigned repeats,unsigned chain);
+/* Reserved RAM-only lane sets, assembled in foreground by SONG matrix. */
+int sq_request_staged_cycle(sq_transport *,unsigned pattern,unsigned division,unsigned steps,unsigned repeats,unsigned chain);
 void sq_cancel_queue(sq_transport *);
 void sq_stop(sq_transport *,sq_emit,void *);
 void sq_mixer(sq_transport *,unsigned mute,unsigned solo,sq_emit,void *);
