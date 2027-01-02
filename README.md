@@ -1,8 +1,8 @@
 # MASHINA STREAMER
 
-**[User Manual — HTML (offline, firmware v0.24.0)](docs/USER-MANUAL.html)** — download the HTML file and open in your browser. Included in all newly packaged FWSC artifacts.
+**[User Manual — HTML (offline, firmware v0.25.0)](docs/USER-MANUAL.html)** — download the HTML file and open in your browser. Included in all newly packaged FWSC artifacts.
 
-Six-track FM1 USB-streaming sampler. v0.24.0 adds dedicated ARP automation (pattern, song, take and scoped clear/undo), MPR3 live launch and parameter capture/replay, song duplication with shared or independent patterns, and CPU/RAM optimizations. v0.23.0 adds pattern parameter automation: record onboard knobs or assigned MIDI CC, edit hold/linear points, and play motion in patterns, songs and scenes. Wi-Fi input REC remains; experimental Wi-Fi OUT is removed. v0.21.1 retains USB-streamed editable MPR arrangements and removes simultaneous output WAV recording after hardware testing. External USB audio and Wi-Fi input recording remain available. New arrangements use inline pattern references and disk-backed rows; capture limits follow FAT32 capacity, safe USB throughput and extent availability, not a fixed launch or reference count. v0.20.0 adds recording, editing, saving and replaying live song/scene launches, automatic piano-roll octave selection, four-row FX and MAP note settings, and a twice-as-loud metronome. v0.19.0 adds pattern edit tools, sequenced-track mute/solo, replace recording, adjustable onset quantization and swing, four-row HOME settings, universal octave/audio CPU/battery status, and a three-times-louder metronome. v0.18.0 introduces a dedicated SEQ navigation mode, polyphonic piano roll, step-key entry, visible pattern management, variable time signature, metronome and optional count-in. v0.17.0 adds independent track scenes (96 clip slots and 48 combination presets); v0.16.0 adds linear song arrangement and live pattern launching; v0.15.1 adds USB-backed named pattern banks; v0.15.0 adds a six-track MIDI pattern sequencer with realtime overdub, independent lengths and MIDI export. v0.14.1 adds independent EDIT audition cursor, hold-to-audition full loops and fixed SEL modal redraw. v0.14.0 adds a shared BPM grid, per-track trigger quantization and tempo-synchronized loop playback. v0.13.0 adds sample loop editing, forward sustain loops, optional natural release tails, seam crossfades and zero-crossing snapping. v0.12.0 adds idle-only SEL file management, instrument renaming/renumbering and RAM-sized chopping without a fixed slice ceiling. v0.11.0 adds permanent per-USB WPA2 identity, storage-limited USB/Wi-Fi recording, adjustable chop spacing, trimmed instrument export, and assisted note-by-note multisampling. v0.10.0 adds Wi-Fi VBAN recording (first hardware-test candidate), internal keyboard, sample chopping and MAP per-note controls/choke groups. v0.9.0 adds threshold-triggered recording, pre-roll, silence auto-stop and trim, adjustable recording limit and saved-take shortcuts. v0.8.4 buffers short recordings before writing, adds an explicitly confirmed USB write benchmark and retains the exact failed bulk packet diagnostic. v0.8.3 adds adaptive recording write pacing, EP4 session cleanup and verified recovery of interrupted recordings. v0.8.2 adds deferred recording readback verification, a wider microphone scheduling window, and specific REC errors. v0.8.1 adds non-destructive EDIT trim, normalization/gain, fades, reverse and new-WAV export. v0.8.0 combines exclusive direct-to-USB recording with checked four-sector writes, USB transaction pacing and retained storage-phase error reporting, improved panel LED timing, the EDIT waveform/trim audition screen, and expanded RAM and application flash budgets. v0.6.0 adds USB performance metrics and 64 MIDI CC macros on LFO, with nine FX pages, independent track effects and tempo-synced delay. Includes automatic MIDI readiness, global EQ, HOME device settings, GLO mixer/tuning, stereo output, selectable mix gain, self-contained USB projects and three simultaneous track modes.
+Six-track FM1 USB-streaming sampler. **v0.25.0** integrates a six-track SONG matrix and its first 16 LIVE rows in one MSG file, per-cell or whole-row local/MIDI CC launching, direct pattern browsing and editing, and nine sequencer pages. Treat each firmware installation as destructive; back up and start fresh. Previous files are not guaranteed compatible. v0.24.0 adds dedicated ARP automation (pattern, song, take and scoped clear/undo), MPR3 live launch and parameter capture/replay, song duplication with shared or independent patterns, and CPU/RAM optimizations. v0.23.0 adds pattern parameter automation: record onboard knobs or assigned MIDI CC, edit hold/linear points, and play motion in patterns, songs and scenes. Wi-Fi input REC remains; experimental Wi-Fi OUT is removed. v0.21.1 retains USB-streamed editable MPR arrangements and removes simultaneous output WAV recording after hardware testing. External USB audio and Wi-Fi input recording remain available. New arrangements use inline pattern references and disk-backed rows; capture limits follow FAT32 capacity, safe USB throughput and extent availability, not a fixed launch or reference count. v0.20.0 adds recording, editing, saving and replaying live song/scene launches, automatic piano-roll octave selection, four-row FX and MAP note settings, and a twice-as-loud metronome. v0.19.0 adds pattern edit tools, sequenced-track mute/solo, replace recording, adjustable onset quantization and swing, four-row HOME settings, universal octave/audio CPU/battery status, and a three-times-louder metronome. v0.18.0 introduces a dedicated SEQ navigation mode, polyphonic piano roll, step-key entry, visible pattern management, variable time signature, metronome and optional count-in. v0.17.0 adds independent track scenes (96 clip slots and 48 combination presets); v0.16.0 adds linear song arrangement and live pattern launching; v0.15.1 adds USB-backed named pattern banks; v0.15.0 adds a six-track MIDI pattern sequencer with realtime overdub, independent lengths and MIDI export. v0.14.1 adds independent EDIT audition cursor, hold-to-audition full loops and fixed SEL modal redraw. v0.14.0 adds a shared BPM grid, per-track trigger quantization and tempo-synchronized loop playback. v0.13.0 adds sample loop editing, forward sustain loops, optional natural release tails, seam crossfades and zero-crossing snapping. v0.12.0 adds idle-only SEL file management, instrument renaming/renumbering and RAM-sized chopping without a fixed slice ceiling. v0.11.0 adds permanent per-USB WPA2 identity, storage-limited USB/Wi-Fi recording, adjustable chop spacing, trimmed instrument export, and assisted note-by-note multisampling. v0.10.0 adds Wi-Fi VBAN recording (first hardware-test candidate), internal keyboard, sample chopping and MAP per-note controls/choke groups. v0.9.0 adds threshold-triggered recording, pre-roll, silence auto-stop and trim, adjustable recording limit and saved-take shortcuts. v0.8.4 buffers short recordings before writing, adds an explicitly confirmed USB write benchmark and retains the exact failed bulk packet diagnostic. v0.8.3 adds adaptive recording write pacing, EP4 session cleanup and verified recovery of interrupted recordings. v0.8.2 adds deferred recording readback verification, a wider microphone scheduling window, and specific REC errors. v0.8.1 adds non-destructive EDIT trim, normalization/gain, fades, reverse and new-WAV export. v0.8.0 combines exclusive direct-to-USB recording with checked four-sector writes, USB transaction pacing and retained storage-phase error reporting, improved panel LED timing, the EDIT waveform/trim audition screen, and expanded RAM and application flash budgets. v0.6.0 adds USB performance metrics and 64 MIDI CC macros on LFO, with nine FX pages, independent track effects and tempo-synced delay. Includes automatic MIDI readiness, global EQ, HOME device settings, GLO mixer/tuning, stereo output, selectable mix gain, self-contained USB projects and three simultaneous track modes.
 Derived from the MASHINA STREAM experimental engine; that repository remains separate.
 
 At power-on, the monochrome MASHINA STREAMER splash displays the firmware version and a vertically pulsating waveform for three seconds before HOME. The bootloader shortcut bypasses the splash.
@@ -281,16 +281,16 @@ the shared pool and 17 simultaneous hardware voice descriptors.
 At most 17 new sequencer onsets per grid boundary; any additional hits
 or not-ready streams are reported in MISS rather than sounding late.
 
-- **SEQ 1/4 Piano roll**: 16 steps × 12 pitches, K1 step, K2 pitch,
+- **SEQ 1/9 Piano roll**: 16 steps × 12 pitches, K1 step, K2 pitch,
   K3 velocity, K4 gate duration. PRESETS changes step batch, ALGORITHM track.
   OCT+ adds; hold OCT+ and turn K1 to extend. OCT- removes the selected note,
   including its body; hold OCT- to clear all onsets at the selected step.
   Chords can occupy the same step. Manual editing requires stopped transport.
-- **SEQ 2/4 SETUP**: K1 working pattern, K2 track length, K3 entry
+- **SEQ 2/9 SETUP**: K1 working pattern, K2 track length, K3 entry
   (OFF / STEP KEYS / OVERDUB / REPLACE), K4 BPM, PRESETS track. STEP KEYS writes
   a chord at the cursor while stopped on the piano roll. Shortening hides
   rather than deletes later steps.
-- **PLAY** on any SEQ page starts on a shared musical downbeat, stops
+- **PLAY** on the pattern pages starts on a shared musical downbeat, stops
   sequence voices only, or cancels a queued start. K1 selects a new
   pattern on the next bar while running. Live MIDI remains independently
   routed. Gate lengths act on GATE samples; ONE SHOT completes normally.
@@ -306,7 +306,7 @@ or not-ready streams are reported in MISS rather than sounding late.
   the currently playing pattern until the downbeat. REPLACE latches the
   selected lane and clears it only at the actual recording downbeat; cancel
   count-in without loss, or undo the take after stopping.
-- **SEQ 3/4 EDIT TOOLS**: NOTE/STEP/RANGE/TRACK scopes, copy/paste,
+- **SEQ 3/9 EDIT TOOLS**: NOTE/STEP/RANGE/TRACK scopes, copy/paste,
   five-action undo/redo of the active working pattern, full-pattern
   duplication, transpose, velocity scale/randomization and delete.
   K1 scope, K2 range end, K3 action, K4 amount, PRESETS track, ALGO start,
@@ -317,7 +317,7 @@ or not-ready streams are reported in MISS rather than sounding late.
   steps. Both save with the project; recorded offsets persist in MPT2
   pattern files and MIDI export. History/clipboard reuse the CHOP workspace and are discarded before
   sample EDIT; no permanent reduction to CHOP or audio RAM.
-- **SEQ 4/4 BANKS**: first SAVE AS a project. K1 browses banks, K2 browses
+- **SEQ 6/9 BANKS**: first SAVE AS a project. K1 browses banks, K2 browses
   pattern files in the selected bank, K3 chooses action and OCT+ executes.
   The bank shows its total pattern count. NEW BANK proposes BANK001;
   use PRESETS to choose a character and K4 to edit it, then OCT+ to create.
@@ -343,7 +343,7 @@ or not-ready streams are reported in MISS rather than sounding late.
   projects initialize their previous sequence data as unsaved RAM patterns.
   Exclusive storage operations stop sequence transport; ordinary live MIDI
   returns automatically. The selected pattern and transport are session-only.
-- **MIDI export**: first save a project, stop all sound, then on SEQ 2/4
+- **MIDI export**: first save a project, stop all sound, then on SEQ 2/9
   press OCT+ twice (OCT- cancels). A new `P01_0001.MID` etc. is created
   in the active project folder, never overwriting existing files.
   Standard MIDI File type 1 contains a tempo/time signature track and
@@ -353,91 +353,26 @@ or not-ready streams are reported in MISS rather than sounding late.
   audio or FX data in MIDI export. SAVE AS preserves pattern data, not prior MIDI export files; re-export from the new project if needed. Song arrangement and LIVE mode are available in v0.16.
 
 
-## Songs and live pattern launching (v0.16)
+## SONG ARRANGE and LIVE (v0.25)
 
-SEQ SELECT continues beyond SEQ 4/4 to three SONG pages. Save a project
-and its named patterns first. Songs reference saved pattern bank/name pairs,
-not RAM slots or FAT cluster numbers. If a pattern is renamed or deleted,
-the old song reference is missing until repaired (REPLACE the row).
+One song contains up to 256 rows with six destination cells each. Single-track
+patterns (teal) can be layered on any track; multitrack patterns (amber) occupy
+the whole row. Browse bank/pattern with K1/K2; SEQ commits, PLAY auditions.
+PRESETS selects row, ALGORITHM selects track, K3 repeats, K4 length.
+Hold SEQ to edit the candidate; hold again to return. Hold SEQ + PRESETS moves
+a row. OCT+ duplicates (hold for empty row), OCT− deletes (hold to clear).
+Long PLAY plays from the selected row; PLAY stops. Song playback is read-only.
 
-- **SONG 1/3 ARRANGE**: choose a saved pattern in SEQ 4/4, then SELECT to
-  ARRANGE. K1 selects an arrangement row; K2 sets 1–99 repetitions; K3
-  selects ADD/REMOVE/MOVE UP/MOVE DOWN/REPLACE, OCT+ applies. K4 BPM,
-  PRESETS sets the external launch keyboard's first MIDI note (default
-  53/F3). PLAY runs from the first row, then stops after the last repeat.
-  Each repetition spans the longest lane rounded up to a bar in the project meter; shorter
-  lanes repeat independently. The next row is loaded during playback.
-  If it is not ready for the transition, playback stops at the planned end
-  rather than playing an incorrect pattern or starting off-grid.
-- **SONG 2/3 LIVE**: 11 black keys latch one of 11 independent live banks;
-  16 white keys launch the assigned pattern in that bank (176 assignments).
-  K1 selects a song row, OCT+ arms assignment, press the desired black
-  key then white key. K2/K3 can also select bank/key. OCT- cancels assignment
-  or clears a selected mapping while stopped. Black keys never launch or
-  stop a pattern. K4 chooses NOW, BEAT, 1 BAR, 2 BARS, 4 BARS; ALGORITHM
-  selects LOOP or ONCE. NOW launches at the next audio rendering opportunity
-  after the pattern is ready, with later steps on the shared grid. ONCE uses
-  one cycle regardless of arrangement repeat count. PRESETS selects the
-  reserved external MIDI launch channel (default 16). Use the 27 consecutive
-  notes from the configured base; physical FM1 keys use their black/white
-  layout independently of keyboard octave. Other MIDI channels remain
-  playable. PLAY stops the sequence, or launches the selected assigned key
-  when stopped. Dim assigned keys, bright active bank/playing key, blinking
-  queued key. A selected live bank warms up to three assigned patterns as
-  cache/headroom permits; manual launches take priority.
-- **SONG 3/3 FILE**: K1 selects a song file; K2 chooses LOAD/NEW/SAVE/SAVE AS/
-  DELETE/REFRESH. OCT+ twice for explicit confirmation; first SAVE or SAVE AS
-  opens editable SON00001-style naming, based on the highest existing generic
-  song name. K3 chooses character, K4 edits it. OCT- cancels. Song files are
-  checked portable MSG1 files in `STREAMER/PROJECTS/<PROJECT>/SONGS/<NAME>.MSG`.
-  A song holds up to 256 arrangement rows, all 176 live key assignments,
-  launch settings and dedicated MIDI channel/base. Song SAVE is separate
-  from project SAVE; unsaved song edits must be saved or explicitly discarded
-  before replacing/loading an existing project. Project SAVE AS copies all
-  saved song files and pattern banks.
-- Named pattern and song edits, directory indexing and file writes require
-  quiet audio. Ready song references can load pattern data with bounded
-  foreground USB reads after audio refill, never in an interrupt. Song
-  transport stops during exclusive storage/preview and resumes ordinary live
-  MIDI automatically. Pattern storage remains USB-limited; RAM cache and
-  per-pattern capacity are as described above.
+LIVE uses the current song's first 16 rows, even when unsaved. PRESETS/ALGORITHM
+select row/target; K1 action, K2 ONCE/LOOP, K3 launch grid, K4 REPLACE/LAYER.
+SEQ learns a local black/white key combination or exact channel/CC/value.
+Learn LAUNCH, STOP, TOGGLE, STOP TRACK or STOP ALL; conflicting triggers
+require confirmation. PLAY arms/disarms. Independent clips can layer across
+rows; whole-row launch is atomic, and STOP ROW acts on that row's active lanes.
+LIVE uses natural pattern lengths rather than arrangement repeat/length.
 
-## Independent track scenes (v0.17)
-
-SEQ SELECT pages 8–10 add SCENE LIVE, COMBINATIONS and FILE alongside the
-existing SONG ARRANGE/LIVE modes. Each scene has 6 tracks × 16 clip slots
-(96 total), and 3 banks × 16 combinations (48 total). The USB pattern
-library is not restricted to 96 files.
-
-1. In SEQ, create a pattern. In PATTERN BANKS select SAVE LANE to save only
-   the previously selected sequencer track as a new named MPT, or use a
-   previously saved full pattern. The source lane can be extracted from
-   any saved MPT and routed to any destination track.
-2. Select that saved pattern in PATTERN BANKS, then go to SCENE LIVE.
-   K1 chooses its source lane. OCT+ arms assignment; press one of the
-   first six black keys to choose the destination track, then one of the
-   16 white keys to assign the clip. OCT- clears a selected slot while stopped.
-3. Black keys 1–6 latch a track; white keys launch that track's clip
-   without changing other tracks. Black 7 stops the selected track;
-   black 8 stops all lanes. K4 sets NOW/BEAT/1 BAR/2 BARS/4 BARS;
-   ALGORITHM sets ONCE/LOOP on the selected track; PRESETS sets MIDI channel.
-   PLAY starts the selected clip or stops the scene session immediately.
-4. COMBINATIONS: K1 sets A1–C16, K2 selects a track, K3 sets KEEP,
-   STOP, or an assigned clip. K4 sets global BPM. OCT+ captures the active
-   six-track combination (silent tracks become STOP); OCT- clears to KEEP.
-   Black 9–11 on LIVE latch A–C; white keys trigger combinations atomically.
-   PRESETS on COMBINATIONS sets the external MIDI base (27 consecutive keys).
-5. FILE: LOAD/NEW/SAVE/SAVE AS/DELETE/REFRESH, with OCT+ confirmation
-   and OCT- cancellation. Saved scenes live in
-   `STREAMER/PROJECTS/<PROJECT>/SCENES/<NAME>.MSC`; default names SCN00001
-   etc. are allocated from the highest existing generic number.
-   Project SAVE AS copies scene files, pattern banks and song files.
-
-All lanes share the BPM grid but retain independent lengths and playheads.
-Unchanged tracks continue without restarting. The foreground stages
-requested clips from USB and the audio owner commits them together at an
-eligible boundary; a cold clip may wait for loading and the next boundary.
-The shared 3072-event pool and 17-onset per-edge budget still apply; an
-oversized combination fails without replacing active lanes. Missing or
-renamed source patterns need reassignment. MIDI trigger channel is reserved
-during scene performance; other MIDI channels continue playing normally.
+SONG FILE (also opened by OCT+ from LIVE) saves the song, LIVE setup and
+song automation together: `STREAMER/PROJECTS/<PROJECT>/SONGS/<NAME>.MSG`
+(MSG4). DUP SONG shares patterns; DUP+PATS copies distinct pattern references
+to a new bank. No separate scene file. Previous SONG/SCENE files are not
+imported. See the linked user manual for all controls, storage and TAKE workflows.

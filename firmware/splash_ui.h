@@ -2,7 +2,7 @@
 #ifndef STREAM_SPLASH_UI_H
 #define STREAM_SPLASH_UI_H
 
-#define STREAMER_VERSION "V0.24.0"
+#define STREAMER_VERSION "V0.25.0"
 #define SPLASH_MS 3000u
 #define SPLASH_FRAME_MS 75u /* 40 frames in two 1.5 s cycles */
 #define SPLASH_FRAMES (SPLASH_MS/SPLASH_FRAME_MS)

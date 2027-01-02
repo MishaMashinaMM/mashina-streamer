@@ -24,7 +24,7 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 PRODUCT = "FM-1_9510"
-FILENAME = "MASHINA-STREAMER-v0.24.0.fwsc"
+FILENAME = "MASHINA-STREAMER-v0.25.0.fwsc"
 TAG = b"MASHINA-STREAM-APP-ONLY-V1".ljust(32, b"\0")
 APP_FIRST, APP_END, CAPACITY = 0x4000, 0x93000, 0x100000
 
@@ -149,7 +149,7 @@ def main():
             f"STREAMER app-only candidate; target {len(app)} B; FWSC {len(raw)} B\n"
             f"Loader {LOADER_REF}\nSDK {SDK_REF} (all three file hashes verified)\n"
             "Allowed flash range: 0x4000..0x92fff; no embedded OTA loader.\n"
-            +"\n".join(report)+"\nv0.24.0 adds ARP pattern/song/take automation and clear/undo, MPR3 ARR/AUTO/BOTH, song duplication with shared or independent patterns, and reduced automation CPU/RAM overhead. No final-mix WAV capture; exclusive REC remains. Test with a backed-up spare FAT32 USB. New-chip writes not validated.\n")
+            +"\n".join(report)+"\nv0.25.0 adds the six-track SONG arranger, unified LIVE mapping and launch actions in MSG4, direct pattern editing and nine SEQ pages. Treat installation as destructive; no legacy migration. No final-mix WAV capture; exclusive REC remains. Test with a backed-up spare FAT32 USB. New-chip writes not validated.\n")
         shutil.copy(build/"stream-layout.txt",staged/"TARGET-LAYOUT.txt")
         shutil.copy(ROOT/"docs/FIRST-TEST.md",staged/"READ-ME-FIRST.md")
         shutil.copy(check_manual.MANUAL,staged/"USER-MANUAL.html")

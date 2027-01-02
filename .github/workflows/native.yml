@@ -1,7 +1,7 @@
 name: STREAMER native checks
 on:
   push:
-    branches: [main, v018-development, v019-development, v020-development, v021-development, v023-development, v024-development]
+    branches: [main, v018-development, v019-development, v020-development, v021-development, v023-development, v024-development, v025-development]
   pull_request:
     branches: [main]
   workflow_dispatch:

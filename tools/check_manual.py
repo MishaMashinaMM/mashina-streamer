@@ -12,7 +12,7 @@ REQUIRED = {
     "start", "controls", "storage", "home", "sel", "glo", "env", "fx",
     "lfo", "rec", "wifi", "multisample", "edit", "chop", "loop", "save",
     "seq", "seq-length", "pattern-banks", "song", "arrange", "song-live",
-    "song-file", "scene", "scene-live", "combos", "scene-file",
+    "song-file", "scene-live", "combos",
     "takes", "automation", "midi", "trouble", "formats",
 }
 
